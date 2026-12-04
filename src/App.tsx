@@ -7,6 +7,7 @@ import { DashboardView } from './components/DashboardView';
 import { RainRadarCanvas } from './components/RainRadarCanvas';
 import { ForecastView } from './components/ForecastView';
 import { LocationsView } from './components/LocationsView';
+import { AndroidAutoPreviewView } from './components/AndroidAutoPreviewView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -180,6 +181,8 @@ export default function App() {
       ? 'Rain Radar'
       : activeView === 'forecast'
       ? 'Hourly & 7-Day'
+      : activeView === 'aa-preview'
+      ? 'Android Auto Preview'
       : 'Routes & Cities';
 
   return (
@@ -338,6 +341,16 @@ export default function App() {
                 onSelectCity={handleSelectCity}
                 onAddCity={handleAddCity}
                 onRemoveCity={handleRemoveCity}
+              />
+            )}
+
+            {activeView === 'aa-preview' && (
+              <AndroidAutoPreviewView
+                cities={cities}
+                activeCity={activeCity}
+                units={units}
+                onSelectCity={handleSelectCity}
+                onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
               />
             )}
           </div>

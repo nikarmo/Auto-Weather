@@ -8,6 +8,7 @@ import {
   VolumeX,
   Sun,
   Moon,
+  CarFront,
 } from 'lucide-react';
 import type { AutoView, UnitSystem } from '../types/weather';
 
@@ -31,6 +32,7 @@ const NAV_ITEMS: Array<{
   { id: 'radar', label: 'Radar', icon: Radar },
   { id: 'forecast', label: 'Forecast', icon: CalendarClock },
   { id: 'locations', label: 'Cities', icon: MapPin },
+  { id: 'aa-preview', label: 'AA Car', icon: CarFront },
 ];
 
 export function AutoRail({
@@ -140,7 +142,7 @@ export function AutoRail({
       {/* Mobile / Narrow Tablet Bottom Thumb Dock (compact <= 68px height) */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 px-2 bg-white/95 dark:bg-[#0E1219]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-4 items-center gap-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 px-2 bg-white/95 dark:bg-[#0E1219]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-5 items-center gap-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

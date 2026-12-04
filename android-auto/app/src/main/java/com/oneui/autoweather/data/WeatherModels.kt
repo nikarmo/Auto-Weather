@@ -32,6 +32,14 @@ data class RainMinutePoint(
     val wiperSpeed: String,
 )
 
+data class HourlyForecastItem(
+    val time: String,
+    val tempC: Int,
+    val condition: WeatherCondition,
+    val rainChance: Int,
+    val rainMm: Double,
+)
+
 data class DailyForecastItem(
     val day: String,
     val date: String,
@@ -63,9 +71,12 @@ data class WeatherCityData(
     val drivingAdvisory: String,
     val visibilityKm: Double,
     val windKmh: Int,
+    val windGustKmh: Int,
     val windDirection: String,
     val humidity: Int,
+    val dewPointC: Int,
     val nowcast60m: List<RainMinutePoint>,
+    val hourly: List<HourlyForecastItem>,
     val daily: List<DailyForecastItem>,
 )
 

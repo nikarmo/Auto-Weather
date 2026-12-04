@@ -1,5 +1,6 @@
 package com.oneui.autoweather.data
 
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,11 +30,20 @@ object MockWeatherRepository {
             drivingAdvisory = "Expect spray on expressway lanes; allow extra following distance.",
             visibilityKm = 6.4,
             windKmh = 24,
+            windGustKmh = 36,
             windDirection = "SW",
             humidity = 86,
+            dewPointC = 8,
             nowcast60m = buildNowcast(
                 rates = listOf(0.0, 0.2, 1.4, 3.2, 5.4, 6.8, 6.4, 5.1, 3.9, 2.8, 1.9, 1.2),
                 probs = listOf(15, 45, 72, 85, 92, 95, 94, 88, 82, 74, 66, 58)
+            ),
+            hourly = listOf(
+                HourlyForecastItem("Now", 11, WeatherCondition.DRIZZLE, 65, 0.8),
+                HourlyForecastItem("12:00", 11, WeatherCondition.RAIN, 95, 4.9),
+                HourlyForecastItem("13:00", 12, WeatherCondition.HEAVY_RAIN, 90, 6.2),
+                HourlyForecastItem("14:00", 12, WeatherCondition.RAIN, 80, 3.1),
+                HourlyForecastItem("15:00", 13, WeatherCondition.DRIZZLE, 55, 1.0),
             ),
             daily = listOf(
                 DailyForecastItem("Today", "Dec 3", WeatherCondition.RAIN, "Afternoon Rain", 7, 13, 95, 18.4, "11:30 – 15:30"),
@@ -64,11 +74,20 @@ object MockWeatherRepository {
             drivingAdvisory = "Damp tarmac and headlight glare near Thames bridges.",
             visibilityKm = 7.8,
             windKmh = 19,
+            windGustKmh = 28,
             windDirection = "W",
             humidity = 88,
+            dewPointC = 7,
             nowcast60m = buildNowcast(
                 rates = listOf(1.8, 1.6, 1.3, 0.9, 0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 probs = listOf(85, 80, 72, 58, 40, 22, 12, 10, 8, 8, 5, 5)
+            ),
+            hourly = listOf(
+                HourlyForecastItem("Now", 9, WeatherCondition.DRIZZLE, 85, 1.4),
+                HourlyForecastItem("20:00", 9, WeatherCondition.CLOUDY, 25, 0.1),
+                HourlyForecastItem("21:00", 8, WeatherCondition.CLOUDY, 15, 0.0),
+                HourlyForecastItem("22:00", 8, WeatherCondition.PARTLY_CLOUDY, 10, 0.0),
+                HourlyForecastItem("23:00", 7, WeatherCondition.PARTLY_CLOUDY, 10, 0.0),
             ),
             daily = listOf(
                 DailyForecastItem("Today", "Dec 3", WeatherCondition.DRIZZLE, "Evening Drizzle", 6, 11, 85, 5.2, "Ending 19:45"),
@@ -99,11 +118,20 @@ object MockWeatherRepository {
             drivingAdvisory = "Crosswind alert on Bayshore elevated bridges; reduce speed.",
             visibilityKm = 3.2,
             windKmh = 38,
+            windGustKmh = 54,
             windDirection = "SSE",
             humidity = 91,
+            dewPointC = 13,
             nowcast60m = buildNowcast(
                 rates = listOf(3.6, 4.2, 5.1, 6.8, 8.9, 10.6, 11.4, 10.8, 9.2, 7.1, 5.4, 3.8),
                 probs = listOf(90, 92, 95, 98, 99, 100, 100, 98, 95, 90, 84, 78)
+            ),
+            hourly = listOf(
+                HourlyForecastItem("Now", 15, WeatherCondition.RAIN, 95, 4.8),
+                HourlyForecastItem("05:00", 15, WeatherCondition.THUNDERSTORM, 100, 11.4),
+                HourlyForecastItem("06:00", 14, WeatherCondition.HEAVY_RAIN, 95, 8.2),
+                HourlyForecastItem("07:00", 15, WeatherCondition.RAIN, 80, 3.4),
+                HourlyForecastItem("08:00", 16, WeatherCondition.DRIZZLE, 55, 0.9),
             ),
             daily = listOf(
                 DailyForecastItem("Today", "Dec 3", WeatherCondition.THUNDERSTORM, "Early Storm, Sunny PM", 12, 18, 100, 31.5, "04:00 – 08:30"),
@@ -134,11 +162,20 @@ object MockWeatherRepository {
             drivingAdvisory = "Watch for surface runoff near tunnel exits and coastal viaducts.",
             visibilityKm = 4.5,
             windKmh = 29,
+            windGustKmh = 42,
             windDirection = "WSW",
             humidity = 94,
+            dewPointC = 5,
             nowcast60m = buildNowcast(
                 rates = listOf(4.4, 4.6, 4.9, 5.2, 4.8, 4.5, 4.3, 4.6, 5.0, 4.7, 4.2, 3.9),
                 probs = listOf(98, 98, 98, 99, 98, 96, 95, 96, 98, 96, 94, 92)
+            ),
+            hourly = listOf(
+                HourlyForecastItem("Now", 6, WeatherCondition.RAIN, 98, 4.5),
+                HourlyForecastItem("21:00", 6, WeatherCondition.HEAVY_RAIN, 95, 5.1),
+                HourlyForecastItem("22:00", 5, WeatherCondition.RAIN, 90, 3.8),
+                HourlyForecastItem("23:00", 5, WeatherCondition.RAIN, 85, 2.9),
+                HourlyForecastItem("00:00", 5, WeatherCondition.DRIZZLE, 70, 1.4),
             ),
             daily = listOf(
                 DailyForecastItem("Today", "Dec 3", WeatherCondition.HEAVY_RAIN, "Persistent Rain", 4, 7, 98, 34.8, "All evening"),
@@ -169,11 +206,20 @@ object MockWeatherRepository {
             drivingAdvisory = "Clear driving visibility across US-101 and Bay Bridge.",
             visibilityKm = 16.0,
             windKmh = 18,
+            windGustKmh = 26,
             windDirection = "WNW",
             humidity = 64,
+            dewPointC = 9,
             nowcast60m = buildNowcast(
                 rates = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1),
                 probs = listOf(5, 5, 5, 5, 5, 8, 8, 10, 10, 12, 12, 18)
+            ),
+            hourly = listOf(
+                HourlyForecastItem("Now", 16, WeatherCondition.PARTLY_CLOUDY, 5, 0.0),
+                HourlyForecastItem("12:00", 17, WeatherCondition.CLEAR, 5, 0.0),
+                HourlyForecastItem("13:00", 18, WeatherCondition.CLEAR, 5, 0.0),
+                HourlyForecastItem("14:00", 18, WeatherCondition.PARTLY_CLOUDY, 10, 0.0),
+                HourlyForecastItem("15:00", 17, WeatherCondition.PARTLY_CLOUDY, 15, 0.0),
             ),
             daily = listOf(
                 DailyForecastItem("Today", "Dec 3", WeatherCondition.PARTLY_CLOUDY, "Evening Showers", 10, 18, 75, 4.6, "18:00 – 20:30"),
@@ -196,7 +242,7 @@ object MockWeatherRepository {
     private val _canvasMode = MutableStateFlow(CarCanvasMode.ONE_UI_DASHBOARD)
     val canvasMode: StateFlow<CarCanvasMode> = _canvasMode.asStateFlow()
 
-    private val listeners = mutableSetOf<() -> Unit>()
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun addChangeListener(listener: () -> Unit) {
         listeners.add(listener)

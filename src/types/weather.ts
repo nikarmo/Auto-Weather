@@ -14,7 +14,7 @@ export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water';
 
 export type WiperSpeed = 'Off' | 'Intermittent' | 'Normal' | 'High';
 
-export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations';
+export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations' | 'aa-preview';
 
 export type UnitSystem = 'metric' | 'imperial';
 
