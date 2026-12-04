@@ -517,11 +517,17 @@ object MockWeatherRepository {
         notifyListeners()
     }
 
-    fun refreshCurrentLocation(onComplete: ((Boolean, String) -> Unit)? = null) {
-        val ctx = appContext
+    fun refreshCurrentLocation(
+        contextOverride: Context? = null,
+        onComplete: ((Boolean, String) -> Unit)? = null,
+    ) {
+        val ctx = contextOverride?.applicationContext ?: appContext
         if (ctx == null) {
             onComplete?.invoke(false, AppStrings.tr("App context unavailable.", "Brak dostępu do aplikacji."))
             return
+        }
+        if (appContext == null) {
+            appContext = ctx
         }
         if (!LocationHelper.hasLocationPermission(ctx)) {
             val msg = AppStrings.tr(
@@ -540,67 +546,94 @@ object MockWeatherRepository {
             _isLocating.value = true
             _statusMessage.value = null
             notifyListeners()
+            var finalSuccess = false
+            var finalMessage = ""
             try {
-                val coords = LocationHelper.getCurrentCoordinates(ctx)
-                if (coords == null) {
-                    val msg = AppStrings.tr(
-                        "Unable to get GPS fix. Make sure Location is turned on.",
-                        "Brak sygnału GPS. Sprawdź, czy Lokalizacja jest włączona.",
-                    )
-                    _statusMessage.value = msg
-                    notifyListeners()
-                    onComplete?.invoke(false, msg)
-                    return@launch
+                when (val fetchResult = LocationHelper.fetchCurrentLocation(ctx)) {
+                    is LocationFetchResult.PermissionMissing -> {
+                        finalMessage = AppStrings.tr(
+                            "Grant location permission in Auto Weather on your phone.",
+                            "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
+                        )
+                        _statusMessage.value = finalMessage
+                    }
+                    is LocationFetchResult.LocationDisabled -> {
+                        finalMessage = AppStrings.tr(
+                            "Location is turned off on your phone. Enable GPS in Settings.",
+                            "Lokalizacja na telefonie jest wyłączona. Włącz GPS w Ustawieniach.",
+                        )
+                        _statusMessage.value = finalMessage
+                    }
+                    is LocationFetchResult.NoFixAvailable -> {
+                        finalMessage = AppStrings.tr(
+                            "No GPS fix yet. Check signal or set a mock location in the emulator.",
+                            "Brak sygnału GPS. Sprawdź zasięg lub ustaw lokalizację w emulatorze.",
+                        )
+                        _statusMessage.value = finalMessage
+                    }
+                    is LocationFetchResult.Success -> {
+                        val lat = fetchResult.lat
+                        val lng = fetchResult.lng
+                        val resolved = runCatching {
+                            LiveWeatherApiClient.reverseGeocode(
+                                lat = lat,
+                                lng = lng,
+                                provider = activeProvider,
+                                owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                            )
+                        }.getOrElse {
+                            PlaceSearchResult(
+                                name = AppStrings.tr("Current Location", "Bieżąca lokalizacja"),
+                                region = String.format(Locale.US, "%.2f°, %.2f°", lat, lng),
+                                country = "",
+                                lat = lat,
+                                lng = lng,
+                                placeType = AppStrings.tr("Current Location", "Bieżąca lokalizacja"),
+                            )
+                        }
+                        val regionText = resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
+                        val baseGps = buildPlaceholderCity(
+                            id = CURRENT_LOCATION_ID,
+                            name = resolved.name,
+                            region = regionText,
+                            routeCorridor = String.format(
+                                Locale.US,
+                                "%s · %.2f°, %.2f°",
+                                AppStrings.tr("Current GPS", "Bieżący GPS"),
+                                lat,
+                                lng,
+                            ),
+                            lat = lat,
+                            lng = lng,
+                            isCurrentLocation = true,
+                        )
+
+                        val others = _cities.value.filterNot { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
+                        val withGps = listOf(baseGps) + others
+                        _cities.value = withGps
+                        _selectedCity.value = baseGps
+                        prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
+                        persistSavedPlaces(withGps)
+
+                        refreshActiveCity()
+                        refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+                        finalSuccess = true
+                        finalMessage = AppStrings.tr(
+                            "Current location: ${resolved.name}",
+                            "Bieżąca lokalizacja: ${resolved.name}",
+                        )
+                    }
                 }
-                val (lat, lng) = coords
-                val resolved = LiveWeatherApiClient.reverseGeocode(
-                    lat = lat,
-                    lng = lng,
-                    provider = activeProvider,
-                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
-                )
-                val regionText = resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
-                val baseGps = buildPlaceholderCity(
-                    id = CURRENT_LOCATION_ID,
-                    name = resolved.name,
-                    region = regionText,
-                    routeCorridor = String.format(
-                        Locale.US,
-                        "%s · %.2f°, %.2f°",
-                        AppStrings.tr("Current GPS", "Bieżący GPS"),
-                        lat,
-                        lng,
-                    ),
-                    lat = lat,
-                    lng = lng,
-                    isCurrentLocation = true,
-                )
-
-                val others = _cities.value.filterNot { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
-                val withGps = listOf(baseGps) + others
-                _cities.value = withGps
-                _selectedCity.value = baseGps
-                prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
-                persistSavedPlaces(withGps)
-                notifyListeners()
-
-                refreshActiveCity()
-                refreshRadarIfNeeded(lastRadarDarkMode, force = true)
-                onComplete?.invoke(
-                    true,
-                    AppStrings.tr("Current location: ${resolved.name}", "Bieżąca lokalizacja: ${resolved.name}"),
-                )
             } catch (e: Throwable) {
-                val msg = e.message ?: AppStrings.tr(
+                finalMessage = e.message ?: AppStrings.tr(
                     "Unable to check current GPS location.",
                     "Nie udało się sprawdzić bieżącej lokalizacji GPS.",
                 )
-                _statusMessage.value = msg
-                notifyListeners()
-                onComplete?.invoke(false, msg)
+                _statusMessage.value = finalMessage
             } finally {
                 _isLocating.value = false
                 notifyListeners()
+                onComplete?.invoke(finalSuccess, finalMessage)
             }
         }
     }

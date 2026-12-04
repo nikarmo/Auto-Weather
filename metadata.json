@@ -1,6 +1,6 @@
 {
   "name": "One UI Auto Weather",
   "description": "An Android Auto weather and rain forecast infotainment app crafted with Samsung One UI ergonomics, interactive rain radar, and driving safety insights.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

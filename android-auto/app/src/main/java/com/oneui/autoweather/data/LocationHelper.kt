@@ -5,22 +5,40 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import java.util.concurrent.Executors
-import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
+
+sealed class LocationFetchResult {
+    data class Success(val lat: Double, val lng: Double) : LocationFetchResult()
+    data object PermissionMissing : LocationFetchResult()
+    data object LocationDisabled : LocationFetchResult()
+    data object NoFixAvailable : LocationFetchResult()
+}
 
 /**
- * Pure-Android GPS / Network location helper using android.location.LocationManager
+ * Pure-Android GPS / Network / Fused location helper using android.location.LocationManager
  * (no Google Play Services dependency required).
+ * Designed to work reliably on both real Android Auto head units and the Desktop Head Unit (DHU)
+ * emulator across Android API 26-35.
  */
 object LocationHelper {
 
-    private val locationExecutor = Executors.newSingleThreadExecutor()
+    private const val FRESH_CACHE_MAX_AGE_MS = 2 * 60 * 1000L
+    private const val FRESH_FIX_TIMEOUT_MS = 6_500L
+    private val locationExecutor = Executors.newCachedThreadPool()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     fun hasLocationPermission(context: Context): Boolean {
         val fine = ContextCompat.checkSelfPermission(
@@ -34,76 +52,197 @@ object LocationHelper {
         return fine || coarse
     }
 
-    @SuppressLint("MissingPermission")
-    suspend fun getCurrentCoordinates(context: Context): Pair<Double, Double>? {
-        if (!hasLocationPermission(context)) return null
-
+    fun isLocationEnabled(context: Context): Boolean {
         val manager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            ?: return null
+            ?: return false
+        return runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)
+    }
 
-        // 1. Try fresh single-shot location on Android 11+ (API 30+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val providers = buildList {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    add(LocationManager.FUSED_PROVIDER)
-                }
-                add(LocationManager.GPS_PROVIDER)
-                add(LocationManager.NETWORK_PROVIDER)
-            }
-            for (provider in providers) {
-                val enabled = runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
-                if (!enabled) continue
-                val fresh = withTimeoutOrNull(5500L) {
-                    requestSingleLocationApi30(manager, provider)
-                }
-                if (fresh != null && fresh.latitude.isFinite() && fresh.longitude.isFinite()) {
-                    return fresh.latitude to fresh.longitude
-                }
-            }
-        }
-
-        // 2. Fall back to the most recent cached fix across available providers
-        val candidateProviders = runCatching { manager.getProviders(true) }.getOrNull().orEmpty() +
-            listOf(
-                LocationManager.GPS_PROVIDER,
-                LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER,
-            )
-
-        var bestLocation: Location? = null
-        for (provider in candidateProviders.distinct()) {
-            val loc = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
-            if (!loc.latitude.isFinite() || !loc.longitude.isFinite()) continue
-            if (bestLocation == null || loc.time > bestLocation.time) {
-                bestLocation = loc
-            }
-        }
-
-        return bestLocation?.let { it.latitude to it.longitude }
+    private fun isValidLocation(loc: Location?): Boolean {
+        if (loc == null) return false
+        if (!loc.latitude.isFinite() || !loc.longitude.isFinite()) return false
+        if (loc.latitude < -90.0 || loc.latitude > 90.0) return false
+        if (loc.longitude < -180.0 || loc.longitude > 180.0) return false
+        // Ignore uninitialized (0.0, 0.0) fixes emitted by fresh emulators
+        if (abs(loc.latitude) < 0.0001 && abs(loc.longitude) < 0.0001) return false
+        return true
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun requestSingleLocationApi30(
-        manager: LocationManager,
-        provider: String,
-    ): Location? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return suspendCancellableCoroutine { cont ->
-            val signal = CancellationSignal()
-            cont.invokeOnCancellation {
-                runCatching { signal.cancel() }
+    private fun findBestCachedLocation(manager: LocationManager): Location? {
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
             }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+            runCatching { manager.allProviders }.getOrNull()?.let { addAll(it) }
+        }.distinct()
+
+        var best: Location? = null
+        for (provider in providers) {
+            val loc = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (!isValidLocation(loc)) continue
+            if (best == null || loc.time > best.time) {
+                best = loc
+            }
+        }
+        return best
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun fetchCurrentLocation(context: Context): LocationFetchResult {
+        if (!hasLocationPermission(context)) {
+            return LocationFetchResult.PermissionMissing
+        }
+
+        val manager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return LocationFetchResult.NoFixAvailable
+
+        val cached = findBestCachedLocation(manager)
+        val locationOn = runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)
+
+        // 1. If a fresh fix (<= 2 min old) is already cached (e.g. from Android Auto / Maps), use it immediately
+        if (cached != null) {
+            val ageMs = System.currentTimeMillis() - cached.time
+            if (ageMs in 0..FRESH_CACHE_MAX_AGE_MS) {
+                return LocationFetchResult.Success(cached.latitude, cached.longitude)
+            }
+        }
+
+        if (!locationOn) {
+            return if (cached != null) {
+                LocationFetchResult.Success(cached.latitude, cached.longitude)
+            } else {
+                LocationFetchResult.LocationDisabled
+            }
+        }
+
+        // 2. Race all enabled providers in parallel so a stalled indoor GPS provider never blocks Network/Fused
+        val fresh = withTimeoutOrNull(FRESH_FIX_TIMEOUT_MS) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                requestFirstFreshApi30(manager)
+            } else {
+                requestFirstFreshLegacy(manager)
+            }
+        }
+
+        if (isValidLocation(fresh) && fresh != null) {
+            return LocationFetchResult.Success(fresh.latitude, fresh.longitude)
+        }
+
+        // 3. Re-check cached location (passive/GPS/network may have updated during the race)
+        val fallback = findBestCachedLocation(manager) ?: cached
+        if (isValidLocation(fallback) && fallback != null) {
+            return LocationFetchResult.Success(fallback.latitude, fallback.longitude)
+        }
+
+        return LocationFetchResult.NoFixAvailable
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun requestFirstFreshApi30(manager: LocationManager): Location? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+
+        val candidateProviders = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }.filter { provider ->
+            runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+
+        if (candidateProviders.isEmpty()) return null
+
+        val result = CompletableDeferred<Location?>()
+        val signals = mutableListOf<CancellationSignal>()
+        var remaining = candidateProviders.size
+        val lock = Any()
+
+        for (provider in candidateProviders) {
+            val signal = CancellationSignal()
+            signals.add(signal)
             try {
                 manager.getCurrentLocation(provider, signal, locationExecutor) { location ->
-                    if (cont.isActive) {
-                        cont.resume(location)
+                    if (isValidLocation(location)) {
+                        result.complete(location)
+                    } else {
+                        synchronized(lock) {
+                            remaining -= 1
+                            if (remaining <= 0 && !result.isCompleted) {
+                                result.complete(null)
+                            }
+                        }
                     }
                 }
             } catch (_: Throwable) {
-                if (cont.isActive) {
-                    cont.resume(null)
+                synchronized(lock) {
+                    remaining -= 1
+                    if (remaining <= 0 && !result.isCompleted) {
+                        result.complete(null)
+                    }
                 }
             }
+        }
+
+        return try {
+            result.await()
+        } finally {
+            signals.forEach { runCatching { it.cancel() } }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun requestFirstFreshLegacy(manager: LocationManager): Location? {
+        val candidateProviders = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+        ).filter { provider ->
+            runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+
+        if (candidateProviders.isEmpty()) return null
+
+        val result = CompletableDeferred<Location?>()
+        val finished = AtomicBoolean(false)
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (isValidLocation(location) && finished.compareAndSet(false, true)) {
+                    runCatching { manager.removeUpdates(this) }
+                    result.complete(location)
+                }
+            }
+
+            @Deprecated("Deprecated in Android API 29")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+
+        mainHandler.post {
+            var registeredAny = false
+            for (provider in candidateProviders) {
+                val ok = runCatching {
+                    manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                    true
+                }.getOrDefault(false)
+                if (ok) registeredAny = true
+            }
+            if (!registeredAny && finished.compareAndSet(false, true)) {
+                result.complete(null)
+            }
+        }
+
+        return try {
+            result.await()
+        } finally {
+            finished.set(true)
+            mainHandler.post { runCatching { manager.removeUpdates(listener) } }
         }
     }
 }

@@ -103,7 +103,7 @@ private fun OneUiCompanionScreen() {
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             placeFeedback = null
-            MockWeatherRepository.refreshCurrentLocation { _, msg ->
+            MockWeatherRepository.refreshCurrentLocation(context) { _, msg ->
                 placeFeedback = msg
             }
         } else {
@@ -117,7 +117,7 @@ private fun OneUiCompanionScreen() {
     fun triggerCurrentLocationCheck() {
         if (MockWeatherRepository.hasLocationPermission(context)) {
             placeFeedback = null
-            MockWeatherRepository.refreshCurrentLocation { _, msg ->
+            MockWeatherRepository.refreshCurrentLocation(context) { _, msg ->
                 placeFeedback = msg
             }
         } else {

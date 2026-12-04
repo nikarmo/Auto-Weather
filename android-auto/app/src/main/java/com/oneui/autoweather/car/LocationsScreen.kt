@@ -1,5 +1,6 @@
 package com.oneui.autoweather.car
 
+import android.Manifest
 import android.os.Handler
 import android.os.Looper
 import androidx.car.app.CarContext
@@ -67,6 +68,24 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private fun triggerGpsRefresh() {
+        MockWeatherRepository.refreshCurrentLocation(carContext) { ok, msg ->
+            mainHandler.post {
+                try {
+                    CarToast.makeText(
+                        carContext,
+                        msg,
+                        if (ok) CarToast.LENGTH_SHORT else CarToast.LENGTH_LONG
+                    ).show()
+                } catch (_: Throwable) {}
+                if (ok && !isPopping) {
+                    isPopping = true
+                    popSafely()
+                }
+            }
+        }
+    }
+
     override fun onGetTemplate(): Template {
         val activeCity = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
@@ -91,12 +110,12 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             val gpsTitle = when {
                 isLocating -> AppStrings.tr("Checking Current Location (GPS)…", "Sprawdzanie lokalizacji (GPS)…")
                 hasLocationPerm -> AppStrings.tr("Use Current Location (GPS)", "Użyj bieżącej lokalizacji (GPS)")
-                else -> AppStrings.tr("Current Location (Enable on Phone)", "Bieżąca lokalizacja (Włącz na telefonie)")
+                else -> AppStrings.tr("Current Location (Allow GPS)", "Bieżąca lokalizacja (Zezwól na GPS)")
             }
             val gpsSubtext = if (hasLocationPerm) {
                 AppStrings.tr("Refresh live GPS position & weather here", "Odśwież pozycję GPS i pogodę tutaj")
             } else {
-                AppStrings.tr("Open Auto Weather on your phone to allow GPS", "Otwórz Pogoda Auto na telefonie, aby włączyć GPS")
+                AppStrings.tr("Tap to grant location permission on your phone", "Dotknij, aby nadać uprawnienia GPS na telefonie")
             }
 
             listBuilder.addItem(
@@ -107,28 +126,42 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                         if (isPopping || MockWeatherRepository.isLocating.value) return@setOnClickListener
                         if (!MockWeatherRepository.hasLocationPermission(carContext)) {
                             try {
-                                CarToast.makeText(
-                                    carContext,
-                                    AppStrings.tr(
-                                        "Allow location permission in Auto Weather on your phone",
-                                        "Zezwól na lokalizację w Pogoda Auto na telefonie",
-                                    ),
-                                    CarToast.LENGTH_LONG
-                                ).show()
-                            } catch (_: Throwable) {}
+                                carContext.requestPermissions(
+                                    listOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    )
+                                ) { granted, _ ->
+                                    if (granted.isNotEmpty()) {
+                                        triggerGpsRefresh()
+                                    } else {
+                                        try {
+                                            CarToast.makeText(
+                                                carContext,
+                                                AppStrings.tr(
+                                                    "Allow location permission in Auto Weather on your phone",
+                                                    "Zezwól na lokalizację w Pogoda Auto na telefonie",
+                                                ),
+                                                CarToast.LENGTH_LONG
+                                            ).show()
+                                        } catch (_: Throwable) {}
+                                    }
+                                }
+                            } catch (_: Throwable) {
+                                try {
+                                    CarToast.makeText(
+                                        carContext,
+                                        AppStrings.tr(
+                                            "Open Auto Weather on your phone to allow GPS",
+                                            "Otwórz Pogoda Auto na telefonie, aby włączyć GPS",
+                                        ),
+                                        CarToast.LENGTH_LONG
+                                    ).show()
+                                } catch (_: Throwable) {}
+                            }
                             return@setOnClickListener
                         }
-                        MockWeatherRepository.refreshCurrentLocation { ok, msg ->
-                            mainHandler.post {
-                                try {
-                                    CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
-                                } catch (_: Throwable) {}
-                                if (ok && !isPopping) {
-                                    isPopping = true
-                                    popSafely()
-                                }
-                            }
-                        }
+                        triggerGpsRefresh()
                     }
                     .build()
             )

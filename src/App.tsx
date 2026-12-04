@@ -369,14 +369,18 @@ export default function App() {
         const position = await new Promise<GeolocationPosition>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: false,
-            timeout: 10000,
-            maximumAge: 120000,
+            timeout: 12000,
+            maximumAge: 300000,
           });
         });
 
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        const resolved = await reverseGeocodeCoords(lat, lng, provider);
+        const resolved = await reverseGeocodeCoords(lat, lng, provider).catch(() => ({
+          name: tr('Current Location', 'Bieżąca lokalizacja'),
+          region: `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+          country: '',
+        }));
 
         const baseCity = createCustomCityData(
           resolved.name,
