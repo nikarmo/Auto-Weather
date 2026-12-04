@@ -1,0 +1,342 @@
+import type {
+  RainIntensity,
+  RainMinutePoint,
+  RoadCondition,
+  WeatherCondition,
+} from '../types/weather';
+
+/**
+ * Automatic English / Polish localization driven by the browser/device language.
+ * When the phone or browser language is Polish (pl / pl-PL), the app automatically
+ * switches to Polish; otherwise it renders in English.
+ */
+export function isPolishLocale(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const primary = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+  return primary.toLowerCase().startsWith('pl');
+}
+
+export function getApiLang(): 'pl' | 'en' {
+  return isPolishLocale() ? 'pl' : 'en';
+}
+
+export function getLocaleTag(): 'pl-PL' | 'en-US' {
+  return isPolishLocale() ? 'pl-PL' : 'en-US';
+}
+
+export function tr(en: string, pl: string): string {
+  return isPolishLocale() ? pl : en;
+}
+
+export function translateCondition(condition: WeatherCondition, fallbackEn = ''): string {
+  if (!isPolishLocale()) {
+    if (fallbackEn) return fallbackEn;
+    switch (condition) {
+      case 'clear':
+        return 'Clear Skies';
+      case 'partly-cloudy':
+        return 'Partly Cloudy';
+      case 'cloudy':
+        return 'Overcast';
+      case 'drizzle':
+        return 'Light Drizzle';
+      case 'rain':
+        return 'Steady Rain';
+      case 'heavy-rain':
+        return 'Heavy Rain';
+      case 'thunderstorm':
+        return 'Thunderstorm';
+      case 'fog':
+        return 'Fog & Mist';
+    }
+  }
+  switch (condition) {
+    case 'clear':
+      return 'Bezchmurnie';
+    case 'partly-cloudy':
+      return 'Częściowe zachmurzenie';
+    case 'cloudy':
+      return 'Pochmurno';
+    case 'drizzle':
+      return 'Lekka mżawka';
+    case 'rain':
+      return 'Opady deszczu';
+    case 'heavy-rain':
+      return 'Silny deszcz';
+    case 'thunderstorm':
+      return 'Burza';
+    case 'fog':
+      return 'Mgła i zamglenia';
+  }
+}
+
+export function translateRoadCondition(road: RoadCondition | string): string {
+  if (!isPolishLocale()) return road;
+  switch (road) {
+    case 'Dry':
+      return 'Sucha';
+    case 'Damp':
+      return 'Wilgotna';
+    case 'Wet':
+      return 'Mokra';
+    case 'Standing Water':
+      return 'Kałuże';
+    default:
+      return road;
+  }
+}
+
+export function translateWiper(wiper: string): string {
+  if (!isPolishLocale()) return wiper;
+  switch (wiper) {
+    case 'Off':
+      return 'Wył.';
+    case 'Intermittent':
+      return 'Przerywane';
+    case 'Normal':
+      return 'Normalne';
+    case 'High':
+      return 'Szybkie';
+    default:
+      return wiper;
+  }
+}
+
+export function translateIntensity(intensity: RainIntensity): string {
+  if (!isPolishLocale()) {
+    switch (intensity) {
+      case 'none':
+        return 'Dry';
+      case 'light':
+        return 'Light Rain';
+      case 'moderate':
+        return 'Moderate Rain';
+      case 'heavy':
+        return 'Heavy Rain';
+    }
+  }
+  switch (intensity) {
+    case 'none':
+      return 'Sucho';
+    case 'light':
+      return 'Lekki deszcz';
+    case 'moderate':
+      return 'Umiark. deszcz';
+    case 'heavy':
+      return 'Silny deszcz';
+  }
+}
+
+export function translateVisibilityStatus(visKm: number): string {
+  if (visKm < 5) return tr('Reduced', 'Ograniczona');
+  if (visKm < 9) return tr('Moderate', 'Umiarkowana');
+  return tr('Clear', 'Dobra');
+}
+
+export function translateWindDir(dir: string): string {
+  if (!isPolishLocale()) return dir;
+  return dir
+    .replace(/W/g, 'Z')
+    .replace(/E/g, 'W')
+    .replace(/N/g, 'Pn')
+    .replace(/S/g, 'Pd');
+}
+
+export function translateDayName(day: string): string {
+  if (!isPolishLocale()) return day;
+  switch (day) {
+    case 'Today':
+      return 'Dziś';
+    case 'Mon':
+      return 'Pon';
+    case 'Tue':
+      return 'Wt';
+    case 'Wed':
+      return 'Śr';
+    case 'Thu':
+      return 'Czw';
+    case 'Fri':
+      return 'Pt';
+    case 'Sat':
+      return 'Sob';
+    case 'Sun':
+      return 'Ndz';
+    default:
+      return day;
+  }
+}
+
+export function translateHourLabel(label: string): string {
+  if (!isPolishLocale()) return label;
+  return label.toLowerCase() === 'now' ? 'Teraz' : label;
+}
+
+export function translateRainWindow(windowText: string): string {
+  if (!isPolishLocale()) return windowText;
+  const lower = windowText.toLowerCase();
+  if (lower === 'dry all day') return 'Sucho cały dzień';
+  if (lower === 'most of day') return 'Większość dnia';
+  if (lower === 'showers likely') return 'Możliwe opady';
+  if (lower === 'intermittent showers') return 'Przelotne opady';
+  if (lower === 'late evening') return 'Późny wieczór';
+  if (lower === 'morning') return 'Rano';
+  if (lower === 'all evening') return 'Cały wieczór';
+  if (lower === 'before sunrise') return 'Przed świtem';
+  if (lower === 'evening') return 'Wieczorem';
+  if (windowText.startsWith('Around ')) return `Około ${windowText.slice('Around '.length)}`;
+  return windowText;
+}
+
+export function translateRainHeadline(headline: string): string {
+  if (!isPolishLocale()) return headline;
+  const lower = headline.toLowerCase();
+  if (lower === 'no rain expected this hour') return 'Brak deszczu w tej godzinie';
+  if (lower === 'steady rain for the next hour') return 'Ciągły deszcz przez godzinę';
+  if (lower === 'heavy rain for the next hour') return 'Silny deszcz przez godzinę';
+  if (lower.startsWith('rain starting in ')) {
+    const mins = headline.slice('Rain starting in '.length).replace(/\s*min$/i, '');
+    return `Deszcz za ${mins} min`;
+  }
+  if (lower.startsWith('light rain ending in ')) {
+    const mins = headline.slice('Light rain ending in '.length).replace(/\s*min$/i, '');
+    return `Koniec mżawki za ${mins} min`;
+  }
+  if (lower.startsWith('rain ending in ')) {
+    const mins = headline.slice('Rain ending in '.length).replace(/\s*min$/i, '');
+    return `Koniec deszczu za ${mins} min`;
+  }
+  if (lower.startsWith('heavy downpour in ')) {
+    const mins = headline.slice('Heavy downpour in '.length).replace(/\s*min$/i, '');
+    return `Ulewa za ${mins} min`;
+  }
+  return headline;
+}
+
+export function translatePlaceType(raw?: string): string {
+  if (!raw) return '';
+  if (!isPolishLocale()) return raw;
+  switch (raw.toLowerCase()) {
+    case 'city':
+      return 'Miasto';
+    case 'town':
+      return 'Miasteczko';
+    case 'village':
+      return 'Wieś';
+    case 'airport':
+    case 'aerodrome':
+      return 'Lotnisko';
+    case 'suburb':
+    case 'neighbourhood':
+      return 'Dzielnica';
+    case 'current location':
+      return 'Bieżąca lokalizacja';
+    default:
+      return 'Miejsce';
+  }
+}
+
+export function deriveLocalizedRainHeadline(
+  nowcast: RainMinutePoint[],
+  cityName: string
+): { headline: string; subtext: string } {
+  const current = nowcast[0]?.mmPerHour ?? 0;
+  const peakPoint = nowcast.reduce(
+    (best, pt) => (pt.mmPerHour > best.mmPerHour ? pt : best),
+    nowcast[0]
+  );
+  const peak = peakPoint?.mmPerHour ?? 0;
+
+  if (peak < 0.15) {
+    return {
+      headline: tr('No rain expected this hour', 'Brak deszczu w tej godzinie'),
+      subtext: tr(
+        `Dry pavement expected across ${cityName} for the next 60 minutes.`,
+        `Sucha nawierzchnia w ${cityName} przez najbliższe 60 minut.`
+      ),
+    };
+  }
+
+  if (current < 0.15) {
+    const startPt = nowcast.find((p) => p.mmPerHour >= 0.15);
+    const startMin = startPt?.minuteOffset ?? 15;
+    return {
+      headline: tr(`Rain starting in ${startMin} min`, `Deszcz za ${startMin} min`),
+      subtext: tr(
+        `Precipitation peaking at ${peak.toFixed(1)} mm/h around +${peakPoint.minuteOffset}m.`,
+        `Maks. opady około ${peak.toFixed(1)} mm/h w okolicach +${peakPoint.minuteOffset}m.`
+      ),
+    };
+  }
+
+  const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.15);
+  if (endPt) {
+    return {
+      headline: isPolishLocale()
+        ? `${current >= 2.2 ? 'Koniec deszczu' : 'Koniec mżawki'} za ${endPt.minuteOffset} min`
+        : `${current >= 2.2 ? 'Rain' : 'Light rain'} ending in ${endPt.minuteOffset} min`,
+      subtext: tr(
+        `Tapering from ${current.toFixed(1)} mm/h; drier pavement expected after +${endPt.minuteOffset}m.`,
+        `Słabnie z ${current.toFixed(1)} mm/h; suchsze drogi po +${endPt.minuteOffset}m.`
+      ),
+    };
+  }
+
+  return {
+    headline:
+      peak >= 6.5
+        ? tr('Heavy rain for the next hour', 'Silny deszcz przez godzinę')
+        : tr('Steady rain for the next hour', 'Ciągły deszcz przez godzinę'),
+    subtext: tr(
+      `Continuous rainfall peaking around ${peak.toFixed(1)} mm/h across ${cityName}.`,
+      `Ciągłe opady do ${peak.toFixed(1)} mm/h w ${cityName}.`
+    ),
+  };
+}
+
+export function deriveLocalizedDrivingAdvisory(
+  road: RoadCondition,
+  visKm: number,
+  gustKmh: number,
+  tempC: number
+): string {
+  if (tempC <= 1 && road !== 'Dry') {
+    return tr(
+      'Near-freezing wet roads; watch for black ice on bridges and overpasses.',
+      'Mokra droga blisko 0°C; uwaga na gołoledź na mostach i wiaduktach.'
+    );
+  }
+  if (road === 'Standing Water') {
+    return tr(
+      'Heavy spray and pooling risk; reduce expressway speed to avoid hydroplaning.',
+      'Dużo wody na jezdni i ryzyko aquaplaningu; zwolnij na trasie.'
+    );
+  }
+  if (visKm < 3.5) {
+    return tr(
+      `Reduced visibility (${visKm.toFixed(1)} km); use dipped headlights and widen following distance.`,
+      `Ograniczona widoczność (${visKm.toFixed(1)} km); włącz światła mijania i zachowaj dystans.`
+    );
+  }
+  if (gustKmh >= 45) {
+    return tr(
+      `Strong crosswind gusts up to ${Math.round(gustKmh)} km/h on bridges and open highways.`,
+      `Silne podmuchy wiatru do ${Math.round(gustKmh)} km/h na mostach i otwartych odcinkach.`
+    );
+  }
+  if (road === 'Wet') {
+    return tr(
+      'Wet tarmac with moderate tire spray; allow extra braking distance.',
+      'Mokry asfalt; zachowaj większy odstęp przy hamowaniu.'
+    );
+  }
+  if (road === 'Damp') {
+    return tr(
+      'Slightly slick surface markings; intermittent wipers recommended.',
+      'Lekko śliska nawierzchnia; zalecane wycieraczki przerywane.'
+    );
+  }
+  return tr(
+    'Good driving visibility and dry road surface along main routes.',
+    'Dobra widoczność i sucha nawierzchnia na głównych trasach.'
+  );
+}

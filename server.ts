@@ -19,7 +19,20 @@ const OWM_ONECALL_BASE = 'https://api.openweathermap.org/data/3.0/onecall';
 const OWM_CURRENT_BASE = 'https://api.openweathermap.org/data/2.5/weather';
 const OWM_FORECAST_BASE = 'https://api.openweathermap.org/data/2.5/forecast';
 const OWM_GEOCODE_BASE = 'https://api.openweathermap.org/geo/1.0/direct';
+const OWM_REVERSE_GEOCODE_BASE = 'https://api.openweathermap.org/geo/1.0/reverse';
 const OWM_TILE_BASE = 'https://tile.openweathermap.org/map/precipitation_new';
+const NOMINATIM_SEARCH_BASE = 'https://nominatim.openstreetmap.org/search';
+const NOMINATIM_REVERSE_BASE = 'https://nominatim.openstreetmap.org/reverse';
+function parseLang(raw: unknown): 'pl' | 'en' {
+  return raw === 'pl' ? 'pl' : 'en';
+}
+
+function getNominatimHeaders(lang: 'pl' | 'en'): Record<string, string> {
+  return {
+    'User-Agent': 'AutoWeather/1.2',
+    'Accept-Language': lang,
+  };
+}
 
 function getOwmApiKey(): string {
   return (process.env.OPENWEATHER_API_KEY || '').trim();
@@ -40,13 +53,17 @@ function parseIntInRange(raw: unknown, min: number, max: number): number | null 
   return num;
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 10000): Promise<{ status: number; data: unknown }> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 10000,
+  extraHeaders?: Record<string, string>
+): Promise<{ status: number; data: unknown }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...(extraHeaders || {}) },
     });
     const text = await res.text();
     let parsed: unknown = null;
@@ -79,6 +96,7 @@ async function startServer() {
   // 2. Live Weather proxy (Open-Meteo or OpenWeatherMap)
   app.get('/api/weather', async (req: Request, res: Response) => {
     const provider = req.query.provider === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+    const lang = parseLang(req.query.lang);
     const lat = parseFiniteCoord(req.query.lat, -90, 90);
     const lng = parseFiniteCoord(req.query.lng, -180, 180);
 
@@ -148,6 +166,7 @@ async function startServer() {
       oneCallUrl.searchParams.set('lat', lat.toFixed(4));
       oneCallUrl.searchParams.set('lon', lng.toFixed(4));
       oneCallUrl.searchParams.set('units', 'metric');
+      oneCallUrl.searchParams.set('lang', lang);
       oneCallUrl.searchParams.set('appid', apiKey);
 
       const oneCall = await fetchJsonWithTimeout(oneCallUrl.toString());
@@ -162,12 +181,14 @@ async function startServer() {
       currentUrl.searchParams.set('lat', lat.toFixed(4));
       currentUrl.searchParams.set('lon', lng.toFixed(4));
       currentUrl.searchParams.set('units', 'metric');
+      currentUrl.searchParams.set('lang', lang);
       currentUrl.searchParams.set('appid', apiKey);
 
       const forecastUrl = new URL(OWM_FORECAST_BASE);
       forecastUrl.searchParams.set('lat', lat.toFixed(4));
       forecastUrl.searchParams.set('lon', lng.toFixed(4));
       forecastUrl.searchParams.set('units', 'metric');
+      forecastUrl.searchParams.set('lang', lang);
       forecastUrl.searchParams.set('appid', apiKey);
 
       const [curRes, fcRes] = await Promise.all([
@@ -258,7 +279,7 @@ async function startServer() {
     }
   });
 
-  // 5. Geocoding proxy (Open-Meteo or OpenWeatherMap)
+  // 5. Cities & Places Geocoding proxy (Open-Meteo / OpenWeatherMap + Nominatim place fallback)
   app.get('/api/geocode', async (req: Request, res: Response) => {
     const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (rawQuery.length < 2 || rawQuery.length > 80) {
@@ -266,49 +287,230 @@ async function startServer() {
       return;
     }
     const provider = req.query.provider === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+    const lang = parseLang(req.query.lang);
+
+    type PlaceItem = {
+      name: string;
+      region: string;
+      country: string;
+      lat: number;
+      lng: number;
+      placeType?: string;
+    };
+
+    const collected: PlaceItem[] = [];
+    const pushUnique = (item: PlaceItem) => {
+      if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) return;
+      const cleanName = item.name.trim();
+      if (!cleanName) return;
+      const dup = collected.some(
+        (existing) =>
+          existing.name.toLowerCase() === cleanName.toLowerCase() &&
+          Math.abs(existing.lat - item.lat) < 0.06 &&
+          Math.abs(existing.lng - item.lng) < 0.06
+      );
+      if (!dup) {
+        collected.push({
+          ...item,
+          name: cleanName.slice(0, 60),
+          region: item.region.trim().slice(0, 60),
+          country: item.country.trim().slice(0, 50),
+        });
+      }
+    };
 
     try {
       const apiKey = getOwmApiKey();
       if (provider === 'openweathermap' && apiKey) {
         const url = new URL(OWM_GEOCODE_BASE);
         url.searchParams.set('q', rawQuery);
-        url.searchParams.set('limit', '5');
+        url.searchParams.set('limit', '6');
         url.searchParams.set('appid', apiKey);
         const upstream = await fetchJsonWithTimeout(url.toString());
         if (upstream.status >= 200 && upstream.status < 300 && Array.isArray(upstream.data)) {
-          const results = (upstream.data as Array<Record<string, unknown>>).map((item) => ({
-            name: String(item.name || rawQuery),
-            region: String(item.state || item.country || ''),
-            country: String(item.country || ''),
-            lat: Number(item.lat),
-            lng: Number(item.lon),
-          }));
-          res.json({ results: results.filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng)) });
+          (upstream.data as Array<Record<string, unknown>>).forEach((item) => {
+            pushUnique({
+              name: String(item.name || rawQuery),
+              region: String(item.state || item.country || ''),
+              country: String(item.country || ''),
+              lat: Number(item.lat),
+              lng: Number(item.lon),
+              placeType: 'City',
+            });
+          });
+        }
+      }
+
+      if (collected.length < 4) {
+        const url = new URL(OPEN_METEO_GEOCODE_BASE);
+        url.searchParams.set('name', rawQuery);
+        url.searchParams.set('count', '6');
+        url.searchParams.set('language', lang);
+        url.searchParams.set('format', 'json');
+        const upstream = await fetchJsonWithTimeout(url.toString());
+        if (upstream.status >= 200 && upstream.status < 300) {
+          const body = upstream.data as { results?: Array<Record<string, unknown>> };
+          (body.results || []).forEach((item) => {
+            pushUnique({
+              name: String(item.name || rawQuery),
+              region: String(item.admin1 || item.admin2 || item.country || ''),
+              country: String(item.country || ''),
+              lat: Number(item.latitude),
+              lng: Number(item.longitude),
+              placeType: 'City',
+            });
+          });
+        }
+      }
+
+      // Supplement with Nominatim so landmarks, districts, towns, airports, and places resolve accurately
+      if (collected.length < 3) {
+        const nomUrl = new URL(NOMINATIM_SEARCH_BASE);
+        nomUrl.searchParams.set('q', rawQuery);
+        nomUrl.searchParams.set('format', 'jsonv2');
+        nomUrl.searchParams.set('addressdetails', '1');
+        nomUrl.searchParams.set('limit', '5');
+        const nomRes = await fetchJsonWithTimeout(nomUrl.toString(), 8000, getNominatimHeaders(lang));
+        if (nomRes.status >= 200 && nomRes.status < 300 && Array.isArray(nomRes.data)) {
+          (nomRes.data as Array<Record<string, unknown>>).forEach((item) => {
+            const addr = (item.address || {}) as Record<string, unknown>;
+            const displayFirst = String(item.name || String(item.display_name || '').split(',')[0] || rawQuery);
+            const locality =
+              String(
+                addr.city ||
+                  addr.town ||
+                  addr.village ||
+                  addr.municipality ||
+                  addr.state ||
+                  addr.county ||
+                  ''
+              );
+            const country = String(addr.country || '');
+            const region =
+              locality && locality.toLowerCase() !== displayFirst.toLowerCase()
+                ? locality
+                : String(addr.state || addr.county || country || 'Saved Place');
+            const rawType = String(item.type || item.category || 'Place');
+            const prettyType = rawType
+              .replace(/_/g, ' ')
+              .replace(/\b\w/g, (ch) => ch.toUpperCase())
+              .slice(0, 24);
+            pushUnique({
+              name: displayFirst,
+              region,
+              country,
+              lat: Number(item.lat),
+              lng: Number(item.lon),
+              placeType: prettyType,
+            });
+          });
+        }
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ results: collected.slice(0, 6) });
+    } catch {
+      res.status(502).json({ error: 'Unable to search cities and places.' });
+    }
+  });
+
+  // 6. Reverse Geocoding proxy for Current Location (GPS -> readable city/place name)
+  app.get('/api/reverse-geocode', async (req: Request, res: Response) => {
+    const lat = parseFiniteCoord(req.query.lat, -90, 90);
+    const lng = parseFiniteCoord(req.query.lng, -180, 180);
+    if (lat === null || lng === null) {
+      res.status(400).json({ error: 'Invalid latitude or longitude.' });
+      return;
+    }
+    const provider = req.query.provider === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+    const lang = parseLang(req.query.lang);
+
+    try {
+      const apiKey = getOwmApiKey();
+      if (provider === 'openweathermap' && apiKey) {
+        const owmUrl = new URL(OWM_REVERSE_GEOCODE_BASE);
+        owmUrl.searchParams.set('lat', lat.toFixed(5));
+        owmUrl.searchParams.set('lon', lng.toFixed(5));
+        owmUrl.searchParams.set('limit', '1');
+        owmUrl.searchParams.set('appid', apiKey);
+        const owmRes = await fetchJsonWithTimeout(owmUrl.toString(), 8000);
+        if (owmRes.status >= 200 && owmRes.status < 300 && Array.isArray(owmRes.data) && owmRes.data.length > 0) {
+          const first = owmRes.data[0] as Record<string, unknown>;
+          res.setHeader('Cache-Control', 'public, max-age=300');
+          res.json({
+            place: {
+              name: String(first.name || 'Current Location').slice(0, 60),
+              region: String(first.state || first.country || 'GPS Location').slice(0, 60),
+              country: String(first.country || '').slice(0, 50),
+              lat,
+              lng,
+              placeType: 'Current Location',
+            },
+          });
           return;
         }
       }
 
-      const url = new URL(OPEN_METEO_GEOCODE_BASE);
-      url.searchParams.set('name', rawQuery);
-      url.searchParams.set('count', '5');
-      url.searchParams.set('language', 'en');
-      url.searchParams.set('format', 'json');
-      const upstream = await fetchJsonWithTimeout(url.toString());
-      if (upstream.status < 200 || upstream.status >= 300) {
-        res.status(502).json({ error: 'Geocoding service unavailable.' });
+      const nomUrl = new URL(NOMINATIM_REVERSE_BASE);
+      nomUrl.searchParams.set('lat', lat.toFixed(5));
+      nomUrl.searchParams.set('lon', lng.toFixed(5));
+      nomUrl.searchParams.set('format', 'jsonv2');
+      nomUrl.searchParams.set('zoom', '14');
+      nomUrl.searchParams.set('addressdetails', '1');
+      const nomRes = await fetchJsonWithTimeout(nomUrl.toString(), 8000, getNominatimHeaders(lang));
+      if (nomRes.status >= 200 && nomRes.status < 300 && nomRes.data && typeof nomRes.data === 'object') {
+        const body = nomRes.data as Record<string, unknown>;
+        const addr = (body.address || {}) as Record<string, unknown>;
+        const cityLike = String(
+          addr.city ||
+            addr.town ||
+            addr.village ||
+            addr.municipality ||
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.county ||
+            body.name ||
+            'Current Location'
+        ).trim();
+        const region = String(
+          addr.state || addr.region || addr.county || addr.country || 'GPS Location'
+        ).trim();
+        const country = String(addr.country || '').trim();
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json({
+          place: {
+            name: (cityLike || 'Current Location').slice(0, 60),
+            region: (region || 'GPS Location').slice(0, 60),
+            country: country.slice(0, 50),
+            lat,
+            lng,
+            placeType: 'Current Location',
+          },
+        });
         return;
       }
-      const body = upstream.data as { results?: Array<Record<string, unknown>> };
-      const results = (body.results || []).map((item) => ({
-        name: String(item.name || rawQuery),
-        region: String(item.admin1 || item.country || ''),
-        country: String(item.country || ''),
-        lat: Number(item.latitude),
-        lng: Number(item.longitude),
-      }));
-      res.json({ results: results.filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng)) });
+
+      res.json({
+        place: {
+          name: 'Current Location',
+          region: `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+          country: '',
+          lat,
+          lng,
+          placeType: 'Current Location',
+        },
+      });
     } catch {
-      res.status(502).json({ error: 'Unable to search cities.' });
+      res.json({
+        place: {
+          name: 'Current Location',
+          region: `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+          country: '',
+          lat,
+          lng,
+          placeType: 'Current Location',
+        },
+      });
     }
   });
 
@@ -337,7 +539,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`One UI Auto Weather server running on http://0.0.0.0:${PORT}`);
+    console.log(`Auto Weather server running on http://0.0.0.0:${PORT}`);
   });
 }
 

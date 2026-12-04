@@ -8,6 +8,13 @@ import {
   formatTempValue,
 } from '../data/weatherData';
 import { WeatherIcon } from './WeatherIcon';
+import {
+  tr,
+  translateCondition,
+  translateDayName,
+  translateHourLabel,
+  translateRainWindow,
+} from '../i18n/translations';
 
 interface ForecastViewProps {
   city: WeatherCityData;
@@ -27,31 +34,31 @@ export function ForecastView({ city, units }: ForecastViewProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Section 1: Hourly Rain & Temperature Timeline (One UI Horizontal Scroller) */}
+      {/* Section 1: Hourly Rain & Temperature Timeline */}
       <section
-        aria-label="Hourly Rain Forecast"
+        aria-label={tr('Hourly Rain Forecast', 'Godzinowa prognoza opadów')}
         className="bg-white dark:bg-[#151A23] rounded-[28px] p-6 border border-slate-200/80 dark:border-white/[0.06]"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-4 mb-5">
           <div>
             <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-white">
-              Hourly Rain &amp; Temperature
+              {tr('Hourly Rain & Temperature', 'Opady i temperatura godzinowo')}
             </h2>
             <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-              {city.name} · Tap any hour for wind and rainfall totals
+              {city.name} · {tr('Tap any hour for wind and rainfall totals', 'Dotknij godzinę, aby sprawdzić wiatr i sumę opadów')}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700 dark:text-slate-200 tabular-nums">
             <span className="font-mono font-semibold text-blue-600 dark:text-sky-400">
-              {activeHour.time}
+              {translateHourLabel(activeHour.time)}
             </span>
             <span aria-hidden="true">·</span>
             <span>{formatTemp(activeHour.tempC, units)}</span>
             <span aria-hidden="true">·</span>
-            <span>Rain {activeHour.rainChance}% ({formatRainAmount(activeHour.rainMm, units)})</span>
+            <span>{tr('Rain', 'Deszcz')} {activeHour.rainChance}% ({formatRainAmount(activeHour.rainMm, units)})</span>
             <span aria-hidden="true">·</span>
-            <span>Wind {formatSpeed(activeHour.windKmh, units)}</span>
+            <span>{tr('Wind', 'Wiatr')} {formatSpeed(activeHour.windKmh, units)}</span>
           </div>
         </div>
 
@@ -77,7 +84,7 @@ export function ForecastView({ city, units }: ForecastViewProps) {
                   }`}
                 >
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                    {hour.time}
+                    {translateHourLabel(hour.time)}
                   </span>
                   <WeatherIcon condition={hour.condition} size={36} />
                   <span className="font-display text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
@@ -113,17 +120,17 @@ export function ForecastView({ city, units }: ForecastViewProps) {
         </div>
       </section>
 
-      {/* Section 2: 7-Day Samsung One UI Forecast List */}
+      {/* Section 2: 7-Day Forecast List */}
       <section
-        aria-label="7-Day Forecast"
+        aria-label={tr('7-Day Forecast', 'Prognoza 7-dniowa')}
         className="bg-white dark:bg-[#151A23] rounded-[28px] p-6 border border-slate-200/80 dark:border-white/[0.06]"
       >
         <div className="flex items-baseline justify-between gap-4 mb-4">
           <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-white">
-            7-Day Rain Outlook
+            {tr('7-Day Rain Outlook', 'Prognoza opadów na 7 dni')}
           </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            Week range {formatTemp(weekLow, units)} – {formatTemp(weekHigh, units)}
+            {tr('Week range', 'Zakres tygodnia')} {formatTemp(weekLow, units)} – {formatTemp(weekHigh, units)}
           </span>
         </div>
 
@@ -144,10 +151,10 @@ export function ForecastView({ city, units }: ForecastViewProps) {
                   {/* Day & Date */}
                   <div className="col-span-4 sm:col-span-3 min-w-0">
                     <div className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                      {day.day}
+                      {translateDayName(day.day)}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {day.date} · {day.conditionLabel}
+                      {day.date} · {translateCondition(day.condition, day.conditionLabel)}
                     </div>
                   </div>
 
@@ -199,15 +206,18 @@ export function ForecastView({ city, units }: ForecastViewProps) {
                     <span className="inline-flex items-center gap-2">
                       <CloudRain className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                       <span>
-                        Rain window: <strong className="font-semibold text-slate-900 dark:text-white">{day.rainWindow}</strong>
+                        {tr('Rain window:', 'Okno opadów:')}{' '}
+                        <strong className="font-semibold text-slate-900 dark:text-white">
+                          {translateRainWindow(day.rainWindow)}
+                        </strong>
                       </span>
                     </span>
                     <span className="inline-flex items-center gap-2 tabular-nums">
                       <Wind className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                      <span>Peak wind {formatSpeed(day.windKmh, units)}</span>
+                      <span>{tr('Peak wind', 'Maks. wiatr')} {formatSpeed(day.windKmh, units)}</span>
                     </span>
                     <span className="tabular-nums">
-                      Expected rainfall {formatRainAmount(day.rainTotalMm, units)}
+                      {tr('Expected rainfall', 'Prognozowane opady')} {formatRainAmount(day.rainTotalMm, units)}
                     </span>
                   </div>
                 )}

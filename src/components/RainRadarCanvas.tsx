@@ -3,6 +3,7 @@ import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2 } from 'l
 import type { RainViewerManifest, UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import { formatDistance, formatRainRate, classifyRainIntensity } from '../data/weatherData';
 import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
+import { tr, translateIntensity } from '../i18n/translations';
 
 interface RainRadarCanvasProps {
   city: WeatherCityData;
@@ -415,7 +416,7 @@ export function RainRadarCanvas({
   const roundedOffset = Math.round(offsetMinutes);
   const offsetText =
     roundedOffset === 0
-      ? 'Now'
+      ? tr('Now', 'Teraz')
       : roundedOffset > 0
       ? `+${roundedOffset} min`
       : `${roundedOffset} min`;
@@ -433,7 +434,7 @@ export function RainRadarCanvas({
       <div className="px-6 py-4 flex items-center justify-between gap-4 border-b border-slate-100 dark:border-white/[0.06]">
         <div className="min-w-0">
           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white truncate">
-            Rain Radar · {city.name}
+            {tr('Rain Radar', 'Radar opadów')} · {city.name}
           </h3>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             <span className="font-mono font-medium text-blue-600 dark:text-sky-400">
@@ -442,13 +443,13 @@ export function RainRadarCanvas({
             <span aria-hidden="true">·</span>
             <span>
               {provider === 'open-meteo'
-                ? 'RainViewer Live Radar'
+                ? tr('RainViewer Live Radar', 'Radar na żywo RainViewer')
                 : openWeatherConfigured
-                ? 'OpenWeatherMap Radar'
-                : 'Radar Layer'}
+                ? tr('OpenWeatherMap Radar', 'Radar OpenWeatherMap')
+                : tr('Radar Layer', 'Warstwa radaru')}
             </span>
             <span aria-hidden="true">·</span>
-            <span>At vehicle: {formatRainRate(vehicleRate, units)}</span>
+            <span>{tr('At vehicle:', 'Przy aucie:')} {formatRainRate(vehicleRate, units)}</span>
           </div>
         </div>
 
@@ -460,7 +461,7 @@ export function RainRadarCanvas({
               className="min-h-[44px] px-3.5 py-2 rounded-[14px] bg-slate-100 dark:bg-white/[0.07] hover:bg-blue-50 dark:hover:bg-blue-500/20 text-slate-800 dark:text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
-              <span>Full Map</span>
+              <span>{tr('Full Map', 'Pełna mapa')}</span>
             </button>
           ) : (
             <>
@@ -475,7 +476,7 @@ export function RainRadarCanvas({
                 }`}
               >
                 <Route className="w-4 h-4" />
-                <span>Routes</span>
+                <span>{tr('Routes', 'Trasy')}</span>
               </button>
               <button
                 type="button"
@@ -488,7 +489,7 @@ export function RainRadarCanvas({
                 }`}
               >
                 <Wind className="w-4 h-4" />
-                <span>Wind</span>
+                <span>{tr('Wind', 'Wiatr')}</span>
               </button>
             </>
           )}
@@ -540,16 +541,14 @@ export function RainRadarCanvas({
         {!compact && probe && probeRate !== null && (
           <div className="absolute left-4 top-4 px-4 py-3 rounded-[18px] bg-white/92 dark:bg-[#151A23]/92 backdrop-blur-md border border-slate-200 dark:border-white/10">
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Selected Point · {offsetText}
+              {tr('Selected Point', 'Wybrany punkt')} · {offsetText}
             </div>
             <div className="mt-0.5 flex items-baseline gap-2">
               <span className="font-display text-lg font-semibold text-slate-900 dark:text-white tabular-nums">
                 {formatRainRate(probeRate, units)}
               </span>
-              <span className="text-xs font-medium capitalize text-amber-600 dark:text-amber-400">
-                {classifyRainIntensity(probeRate) === 'none'
-                  ? 'Dry'
-                  : `${classifyRainIntensity(probeRate)} rain`}
+              <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                {translateIntensity(classifyRainIntensity(probeRate))}
               </span>
             </div>
           </div>
@@ -557,7 +556,7 @@ export function RainRadarCanvas({
 
         {/* Intensity Scale Legend */}
         <div className="absolute left-4 bottom-3 px-3 py-1.5 rounded-[12px] bg-white/88 dark:bg-[#0D131E]/85 backdrop-blur-md border border-slate-200/70 dark:border-white/[0.08] flex items-center gap-3 text-[11px] font-medium text-slate-700 dark:text-slate-200">
-          <span>Light</span>
+          <span>{tr('Light', 'Lekki')}</span>
           <div
             className="w-24 h-2 rounded-full"
             style={{
@@ -565,7 +564,7 @@ export function RainRadarCanvas({
                 'linear-gradient(90deg, rgba(56,189,248,0.85) 0%, rgba(37,99,235,0.95) 45%, rgba(250,204,21,0.95) 78%, rgba(249,115,22,1) 100%)',
             }}
           />
-          <span>Heavy</span>
+          <span>{tr('Heavy', 'Silny')}</span>
         </div>
       </div>
 
@@ -574,7 +573,7 @@ export function RainRadarCanvas({
         <button
           type="button"
           onClick={() => setIsPlaying((p) => !p)}
-          aria-label={isPlaying ? 'Pause radar animation' : 'Play radar animation'}
+          aria-label={isPlaying ? tr('Pause radar animation', 'Wstrzymaj animację radaru') : tr('Play radar animation', 'Odtwórz animację radaru')}
           className="w-12 h-12 rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
         >
           {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
@@ -591,12 +590,12 @@ export function RainRadarCanvas({
               setIsPlaying(false);
               setOffsetMinutes(Number(e.target.value));
             }}
-            aria-label="Radar forecast timeline in minutes"
+            aria-label={tr('Radar forecast timeline in minutes', 'Oś czasu prognozy radaru w minutach')}
             className="w-full h-2 accent-blue-600 dark:accent-sky-400 cursor-pointer"
           />
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
             <span>-30m</span>
-            <span>Now</span>
+            <span>{tr('Now', 'Teraz')}</span>
             <span>+30m</span>
             <span>+60m</span>
             <span>+90m</span>
@@ -619,7 +618,7 @@ export function RainRadarCanvas({
                     : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.12]'
                 }`}
               >
-                {mark === 0 ? 'Now' : `+${mark}m`}
+                {mark === 0 ? tr('Now', 'Teraz') : `+${mark}m`}
               </button>
             ))}
           </div>

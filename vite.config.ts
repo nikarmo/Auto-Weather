@@ -25,10 +25,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: base,
-          name: 'One UI Auto Weather',
+          name: 'Auto Weather',
           short_name: 'Auto Weather',
           description:
-            'Android Auto weather and rain forecast app with One UI design, interactive rain radar, and driving safety insights.',
+            'Android Auto weather and rain forecast app with glanceable ergonomics, interactive rain radar, and driving safety insights.',
           theme_color: '#090C11',
           background_color: '#090C11',
           display: 'standalone',

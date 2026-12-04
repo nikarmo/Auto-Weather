@@ -18,9 +18,11 @@ import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
+import androidx.car.app.annotations.RequiresCarApi
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import com.oneui.autoweather.data.AppStrings
 import com.oneui.autoweather.data.CarCanvasMode
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.UnitSystem
@@ -142,13 +144,25 @@ class OneUiCarSurfaceRenderer(
     private var surfaceHeight: Int = 0
     private var dpi: Int = 160
     private val visibleArea = Rect()
+    private var surfaceUsesHardware: Boolean? = null
+    private var isRendering: Boolean = false
+
+    private val boldTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    private val regularTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
 
     private val handler = Handler(Looper.getMainLooper())
     private var animTick: Float = 0f
     private var isLoopRunning = false
+    private var lastGestureActionMs: Long = 0L
+    private var scrollAccumX: Float = 0f
+    private var scrollAccumY: Float = 0f
+
+    private val immediateRenderRunnable = Runnable {
+        renderFrame()
+    }
 
     private val repoListener: () -> Unit = {
-        handler.post { renderFrame() }
+        scheduleRender()
     }
 
     private val frameRunnable = object : Runnable {
@@ -157,11 +171,13 @@ class OneUiCarSurfaceRenderer(
             animTick = (animTick + 0.045f) % 1000f
             renderFrame()
             val delayMs = when (MockWeatherRepository.canvasMode.value) {
-                CarCanvasMode.RAIN_RADAR -> 65L
-                CarCanvasMode.ONE_UI_DASHBOARD -> 90L
-                CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.DAY_RAIN, CarCanvasMode.DAY_TEMP -> 250L
+                CarCanvasMode.RAIN_RADAR -> 90L
+                CarCanvasMode.ONE_UI_DASHBOARD -> 110L
+                CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.DAY_RAIN, CarCanvasMode.DAY_TEMP -> 300L
             }
-            handler.postDelayed(this, delayMs)
+            if (isLoopRunning && surface != null) {
+                handler.postDelayed(this, delayMs)
+            }
         }
     }
 
@@ -172,7 +188,7 @@ class OneUiCarSurfaceRenderer(
     override fun onCreate(owner: LifecycleOwner) {
         try {
             carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // Host may not support surface callbacks
         }
         MockWeatherRepository.addChangeListener(repoListener)
@@ -180,49 +196,151 @@ class OneUiCarSurfaceRenderer(
 
     override fun onDestroy(owner: LifecycleOwner) {
         stopLoop()
+        handler.removeCallbacksAndMessages(null)
         MockWeatherRepository.removeChangeListener(repoListener)
         try {
             carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // Ignore cleanup errors
         }
         surface = null
+        surfaceUsesHardware = null
     }
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-        surface = surfaceContainer.surface
+        val nextSurface = surfaceContainer.surface
+        if (nextSurface != surface) {
+            surfaceUsesHardware = null
+        }
+        surface = nextSurface
         surfaceWidth = surfaceContainer.width
         surfaceHeight = surfaceContainer.height
         dpi = surfaceContainer.dpi.coerceAtLeast(120)
-        if (visibleArea.isEmpty) {
-            visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
-        }
-        renderFrame()
+        visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
+        scheduleRender()
         startLoop()
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
-        this.visibleArea.set(visibleArea)
-        renderFrame()
+        if (!visibleArea.isEmpty) {
+            this.visibleArea.set(visibleArea)
+            scheduleRender()
+        }
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
         if (!stableArea.isEmpty) {
             this.visibleArea.set(stableArea)
-            renderFrame()
+            scheduleRender()
         }
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
         stopLoop()
+        handler.removeCallbacks(immediateRenderRunnable)
         surface = null
+        surfaceUsesHardware = null
+    }
+
+    /**
+     * Handles rotary/D-pad Pan Mode nudges and touch swipes:
+     * - On Day Rain / Day Temp: Left/Right steps through the 7 days; Up/Down switches dashboard tabs.
+     * - On One UI / 7-Day Outlook / Radar: Left/Right cycles cleanly through all 5 views.
+     */
+    @RequiresCarApi(2)
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        val now = System.currentTimeMillis()
+        if (now - lastGestureActionMs < 300L) return
+
+        scrollAccumX += distanceX
+        scrollAccumY += distanceY
+        val threshold = 42f
+        val absX = kotlin.math.abs(scrollAccumX)
+        val absY = kotlin.math.abs(scrollAccumY)
+        if (absX < threshold && absY < threshold) return
+
+        val mode = MockWeatherRepository.canvasMode.value
+        val isDayView = mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP
+
+        if (absX >= absY) {
+            val step = if (scrollAccumX > 0f) 1 else -1
+            if (isDayView) {
+                if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+            } else {
+                MockWeatherRepository.cycleCanvasMode(step)
+            }
+        } else {
+            val step = if (scrollAccumY > 0f) 1 else -1
+            MockWeatherRepository.cycleCanvasMode(step)
+        }
+
+        scrollAccumX = 0f
+        scrollAccumY = 0f
+        lastGestureActionMs = now
+    }
+
+    /**
+     * Handles rotary knob rotation while in Pan Mode (clockwise > 1.0, counter-clockwise < 1.0):
+     * - On Day Rain / Day Temp: rotates through the 7 days.
+     * - On other screens: rotates through all 5 weather tabs.
+     */
+    @RequiresCarApi(2)
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (kotlin.math.abs(scaleFactor - 1f) < 0.04f) return
+        val now = System.currentTimeMillis()
+        if (now - lastGestureActionMs < 260L) return
+
+        val step = if (scaleFactor > 1f) 1 else -1
+        val mode = MockWeatherRepository.canvasMode.value
+        if (mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP) {
+            if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+        } else {
+            MockWeatherRepository.cycleCanvasMode(step)
+        }
+        lastGestureActionMs = now
+    }
+
+    /**
+     * Handles direct screen taps on the 7-day selector strip in Day Rain / Day Temp views.
+     */
+    @RequiresCarApi(2)
+    override fun onClick(x: Float, y: Float) {
+        val mode = MockWeatherRepository.canvasMode.value
+        if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
+        val days = MockWeatherRepository.selectedCity.value.daily
+        if (days.isEmpty()) return
+
+        val safeRect = if (visibleArea.width() > 100 && visibleArea.height() > 100) {
+            RectF(visibleArea)
+        } else {
+            RectF(0f, 0f, surfaceWidth.toFloat(), surfaceHeight.toFloat())
+        }
+        val m = CarMetrics(safeRect, dpi)
+        val pad = m.u(12f).coerceIn(8f, min(safeRect.width(), safeRect.height()) * 0.036f)
+        val left = safeRect.left + pad
+        val right = safeRect.right - pad
+        val top = m.contentTop(safeRect, pad)
+        val totalH = (safeRect.bottom - pad - top).coerceAtLeast(160f)
+        val stripH = m.u(42f).coerceIn(34f, totalH * 0.16f)
+
+        if (x in left..right && y in top..(top + stripH + 8f)) {
+            val idx = (((x - left) / (right - left).coerceAtLeast(1f)) * days.size).toInt()
+            if (idx in days.indices) {
+                MockWeatherRepository.selectDay(idx)
+            }
+        }
+    }
+
+    fun scheduleRender() {
+        handler.removeCallbacks(immediateRenderRunnable)
+        handler.post(immediateRenderRunnable)
     }
 
     private fun startLoop() {
         if (isLoopRunning) return
         isLoopRunning = true
         handler.removeCallbacks(frameRunnable)
-        handler.postDelayed(frameRunnable, 80L)
+        handler.postDelayed(frameRunnable, 100L)
     }
 
     private fun stopLoop() {
@@ -230,30 +348,130 @@ class OneUiCarSurfaceRenderer(
         handler.removeCallbacks(frameRunnable)
     }
 
-    private fun dp(value: Float): Float = value * (dpi / 160f)
+    /**
+     * Viewport- and density-adaptive scaling tailored for 7" 800x480 (120-160 dpi),
+     * 7" 1024x600 (160-240 dpi), and widescreen 1280x720+ Android Auto head units.
+     * Prevents tiny unreadable text on low-DPI 800x480 screens and prevents oversized
+     * padding/clipping on high-DPI 1024x600 screens.
+     */
+    private class CarMetrics(safe: RectF, dpi: Int) {
+        val geomScale: Float = min(safe.width() / 860f, safe.height() / 520f).coerceIn(0.66f, 1.38f)
+        val dpiFactor: Float = (dpi / 160f).coerceIn(0.88f, 1.28f)
+        val textScale: Float = (geomScale * 0.60f + dpiFactor * 0.40f).coerceIn(0.84f, 1.34f)
+        val isCompact: Boolean = safe.width() < 760f || safe.height() < 490f
+        val isUltraCompact: Boolean = safe.width() < 560f || safe.height() < 420f
+
+        fun u(value: Float): Float = value * geomScale
+        fun sp(value: Float, minPx: Float = 11f): Float = (value * textScale).coerceAtLeast(minPx)
+
+        fun contentTop(safe: RectF, pad: Float): Float {
+            val minStripClearance = u(50f).coerceIn(44f, 64f)
+            return if (safe.top >= minStripClearance * 0.85f) {
+                safe.top + pad
+            } else {
+                max(safe.top + pad, minStripClearance)
+            }
+        }
+
+        fun actionStripWidth(): Float = u(224f).coerceIn(176f, 270f)
+    }
+
+    private fun ellipsizeToWidth(text: String, paint: Paint, maxWidth: Float): String {
+        if (maxWidth <= 4f || text.isEmpty()) return ""
+        if (paint.measureText(text) <= maxWidth) return text
+        val ellipsis = "…"
+        val ellipsisW = paint.measureText(ellipsis)
+        val avail = (maxWidth - ellipsisW).coerceAtLeast(0f)
+        val count = paint.breakText(text, true, avail, null)
+        return if (count <= 0) ellipsis else text.substring(0, count).trimEnd() + ellipsis
+    }
+
+    private fun drawFittedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        paint: Paint,
+        maxWidth: Float,
+        minTextSize: Float = paint.textSize * 0.78f,
+    ) {
+        if (maxWidth <= 4f || text.isEmpty()) return
+        val originalSize = paint.textSize
+        var measured = paint.measureText(text)
+        if (measured > maxWidth && originalSize > minTextSize) {
+            val ratio = (maxWidth / measured).coerceIn(0.5f, 1f)
+            paint.textSize = (originalSize * ratio).coerceAtLeast(minTextSize)
+            measured = paint.measureText(text)
+        }
+        val finalText = if (measured > maxWidth) ellipsizeToWidth(text, paint, maxWidth) else text
+        canvas.drawText(finalText, x, y, paint)
+        paint.textSize = originalSize
+    }
+
+    private fun compactHourLabel(label: String, narrow: Boolean): String {
+        val localized = AppStrings.localizeHourLabel(label)
+        if (!narrow) return localized
+        return if (localized.endsWith(":00") && localized.length == 5) {
+            localized.substring(0, 2) + "h"
+        } else {
+            localized
+        }
+    }
+
+    /**
+     * Locks a canvas consistently per Surface instance.
+     * Never mixes lockHardwareCanvas() and lockCanvas(null) on the same Surface,
+     * which can trigger native BufferQueue "already connected" crashes during tab transitions.
+     */
+    private fun lockConsistentCanvas(targetSurface: Surface): Canvas? {
+        return when (surfaceUsesHardware) {
+            true -> try {
+                targetSurface.lockHardwareCanvas()
+            } catch (_: Throwable) {
+                null
+            }
+            false -> try {
+                targetSurface.lockCanvas(null)
+            } catch (_: Throwable) {
+                null
+            }
+            null -> try {
+                val hw = targetSurface.lockHardwareCanvas()
+                surfaceUsesHardware = true
+                hw
+            } catch (_: Throwable) {
+                try {
+                    val sw = targetSurface.lockCanvas(null)
+                    surfaceUsesHardware = false
+                    sw
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+    }
 
     fun renderFrame() {
+        if (isRendering) return
         val targetSurface = surface ?: return
         if (!targetSurface.isValid || surfaceWidth <= 0 || surfaceHeight <= 0) return
 
+        val safeRect = if (visibleArea.width() > 100 && visibleArea.height() > 100) {
+            RectF(visibleArea)
+        } else {
+            RectF(0f, 0f, surfaceWidth.toFloat(), surfaceHeight.toFloat())
+        }
+        if (safeRect.width() < 64f || safeRect.height() < 64f) return
+
+        isRendering = true
         var canvas: Canvas? = null
         try {
-            canvas = try {
-                targetSurface.lockHardwareCanvas()
-            } catch (_: Exception) {
-                targetSurface.lockCanvas(null)
-            }
+            canvas = lockConsistentCanvas(targetSurface)
             if (canvas != null) {
                 val city = MockWeatherRepository.selectedCity.value
                 val units = MockWeatherRepository.units.value
                 val mode = MockWeatherRepository.canvasMode.value
                 val theme = CarUiTheme.resolve(carContext.isDarkMode)
-
-                val safeRect = if (visibleArea.width() > 100 && visibleArea.height() > 100) {
-                    RectF(visibleArea)
-                } else {
-                    RectF(0f, 0f, surfaceWidth.toFloat(), surfaceHeight.toFloat())
-                }
 
                 when (mode) {
                     CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, safeRect, city, units, theme)
@@ -277,16 +495,19 @@ class OneUiCarSurfaceRenderer(
                     CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, safeRect, city, units, theme)
                 }
             }
-        } catch (_: Exception) {
-            // Skip frame if surface transitions mid-draw
+        } catch (_: Throwable) {
+            // Skip frame safely if surface transitions mid-draw
         } finally {
             if (canvas != null) {
                 try {
-                    targetSurface.unlockCanvasAndPost(canvas)
-                } catch (_: Exception) {
-                    // Ignore unlock failure
+                    if (targetSurface.isValid) {
+                        targetSurface.unlockCanvasAndPost(canvas)
+                    }
+                } catch (_: Throwable) {
+                    // Ignore unlock failure if surface was destroyed mid-frame
                 }
             }
+            isRendering = false
         }
     }
 
@@ -301,19 +522,20 @@ class OneUiCarSurfaceRenderer(
         theme: CarUiTheme,
     ) {
         canvas.drawColor(theme.bg)
+        val m = CarMetrics(safe, dpi)
 
-        val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
-        val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
+        val pad = m.u(12f).coerceIn(8f, 18f)
+        val gap = m.u(10f).coerceIn(7f, 15f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = max(safe.top + pad, dp(56f))
+        val top = m.contentTop(safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
 
-        val isWide = totalW >= totalH * 1.15f
-        val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
+        val isWide = totalW >= totalH * 1.12f
+        val corner = m.u(20f).coerceIn(13f, 26f)
 
         if (isWide) {
             val leftColW = (totalW - gap) * 0.46f
@@ -324,20 +546,20 @@ class OneUiCarSurfaceRenderer(
             val drivingRect = RectF(left, heroRect.bottom + gap, left + leftColW, bottom)
             val hourlyRect = RectF(heroRect.right + gap, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units, theme)
-            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme)
-            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme)
-            drawHourlyTile(canvas, hourlyRect, corner, city, units, theme)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m)
+            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
+            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
+            drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m)
         } else {
-            val h1 = (totalH - gap * 2f) * 0.38f
-            val h2 = (totalH - gap * 2f) * 0.34f
+            val h1 = (totalH - gap * 2f) * 0.37f
+            val h2 = (totalH - gap * 2f) * 0.33f
             val heroRect = RectF(left, top, right, top + h1)
             val nowcastRect = RectF(left, heroRect.bottom + gap, right, heroRect.bottom + gap + h2)
             val drivingRect = RectF(left, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units, theme)
-            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme)
-            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m)
+            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
+            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme, m)
         }
     }
 
@@ -348,6 +570,7 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         val (skyStart, skyMid, skyEnd) = if (theme.isDark) {
             when (city.condition) {
@@ -373,8 +596,8 @@ class OneUiCarSurfaceRenderer(
             shader = LinearGradient(
                 rect.left,
                 rect.top,
-                rect.right,
-                rect.bottom,
+                rect.right.coerceAtLeast(rect.left + 1f),
+                rect.bottom.coerceAtLeast(rect.top + 1f),
                 intArrayOf(
                     Color.parseColor(skyStart),
                     Color.parseColor(skyMid),
@@ -395,7 +618,7 @@ class OneUiCarSurfaceRenderer(
             canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(85, 224, 242, 254)
-                strokeWidth = dp(1.6f)
+                strokeWidth = m.u(1.6f).coerceAtLeast(1.2f)
                 strokeCap = Paint.Cap.ROUND
             }
             val count = if (city.condition == WeatherCondition.HEAVY_RAIN || city.condition == WeatherCondition.THUNDERSTORM) 10 else 6
@@ -404,68 +627,77 @@ class OneUiCarSurfaceRenderer(
                 val speed = 1.1f + (i % 3) * 0.35f
                 val progress = ((animTick * speed + i * 0.37f) % 1.25f) - 0.15f
                 val sy = rect.top + progress * rect.height()
-                val len = dp(18f)
+                val len = m.u(16f).coerceAtLeast(10f)
                 canvas.drawLine(sx, sy, sx - len * 0.25f, sy + len, streakPaint)
             }
             canvas.restore()
         }
 
-        val p = dp(15f).coerceAtMost(rect.height() * 0.12f)
+        val p = m.u(14f).coerceIn(10f, rect.height() * 0.11f)
         val h = rect.height()
+        val innerW = (rect.width() - p * 2f).coerceAtLeast(40f)
 
         val cityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = (h * 0.135f).coerceIn(dp(13f), dp(22f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.14f).coerceIn(m.sp(15f, 14f), m.sp(24f, 18f))
+            typeface = boldTypeface
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(230, 239, 246, 255)
-            textSize = (h * 0.088f).coerceIn(dp(10f), dp(14f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            color = Color.argb(235, 239, 246, 255)
+            textSize = (h * 0.095f).coerceIn(m.sp(11.5f, 11f), m.sp(15.5f, 13f))
+            typeface = regularTypeface
         }
         val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = (h * 0.42f).coerceIn(dp(30f), dp(66f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textSize = (h * 0.40f).coerceIn(m.sp(34f, 32f), m.sp(66f, 44f))
+            typeface = boldTypeface
         }
         val ratePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#BAE6FD")
             textSize = subPaint.textSize
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
 
         val tx = rect.left + p
         val topY = rect.top + p + cityPaint.textSize * 0.85f
-        canvas.drawText(city.name, tx, topY, cityPaint)
-        canvas.drawText(city.routeCorridor, tx, topY + subPaint.textSize * 1.35f, subPaint)
+        val rateStr = WeatherFormatters.formatRainRate(city.rainRateMmH, units)
+        val rateW = ratePaint.measureText(rateStr) + m.u(8f)
+
+        drawFittedText(canvas, city.name, tx, topY, cityPaint, (innerW - rateW).coerceAtLeast(40f), m.sp(13f, 12.5f))
+        canvas.drawText(rateStr, rect.right - p, topY, ratePaint)
+
+        val iconSize = (h * 0.42f).coerceAtMost(rect.width() * 0.26f).coerceAtLeast(36f)
+        val textColW = (innerW - iconSize - m.u(8f)).coerceAtLeast(innerW * 0.58f)
+        drawFittedText(canvas, city.routeCorridor, tx, topY + subPaint.textSize * 1.32f, subPaint, textColW, m.sp(10.5f, 10.5f))
 
         val tempY = rect.bottom - p - subPaint.textSize * 1.35f
-        canvas.drawText(WeatherFormatters.formatTempShort(city.tempC, units), tx, tempY, tempPaint)
+        drawFittedText(canvas, WeatherFormatters.formatTempShort(city.tempC, units), tx, tempY, tempPaint, textColW, m.sp(26f, 24f))
 
         val condY = rect.bottom - p * 0.72f
-        val feelsLine = "${city.conditionLabel} · Feels ${
-            WeatherFormatters.formatTempShort(city.feelsLikeC, units)
-        } · H ${WeatherFormatters.formatTempShort(city.highC, units)} / L ${
-            WeatherFormatters.formatTempShort(city.lowC, units)
-        }"
-        canvas.drawText(feelsLine, tx, condY, subPaint)
+        val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
+        val highLbl = AppStrings.tr("H", "Max")
+        val lowLbl = AppStrings.tr("L", "Min")
+        val feelsLine = if (m.isCompact) {
+            "$condLabel · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
+                WeatherFormatters.formatTempShort(city.lowC, units)
+            }"
+        } else {
+            "$condLabel · ${AppStrings.tr("Feels", "Odczuw.")} ${
+                WeatherFormatters.formatTempShort(city.feelsLikeC, units)
+            } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
+                WeatherFormatters.formatTempShort(city.lowC, units)
+            }"
+        }
+        drawFittedText(canvas, feelsLine, tx, condY, subPaint, innerW, m.sp(10.5f, 10.5f))
 
-        val iconSize = (h * 0.46f).coerceAtMost(rect.width() * 0.28f)
         drawOneUiWeatherGlyph(
             canvas,
             rect.right - p - iconSize * 0.52f,
-            rect.centerY() - dp(4f),
+            rect.centerY() - m.u(2f),
             iconSize,
             city.condition,
             onLightSurface = false,
-        )
-
-        canvas.drawText(
-            WeatherFormatters.formatRainRate(city.rainRateMmH, units),
-            rect.right - p,
-            topY,
-            ratePaint,
         )
     }
 
@@ -476,74 +708,81 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
+        val p = m.u(13f).coerceIn(9f, rect.height() * 0.11f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
+        val innerW = (right - left).coerceAtLeast(40f)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (h * 0.125f).coerceIn(dp(12f), dp(20f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.125f).coerceIn(m.sp(13.5f, 13f), m.sp(21f, 16f))
+            typeface = boldTypeface
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (h * 0.085f).coerceIn(dp(9.5f), dp(13.5f))
+            textSize = (h * 0.088f).coerceIn(m.sp(11f, 10.5f), m.sp(14f, 12f))
         }
         val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
             textSize = metaPaint.textSize
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
 
         val headerY = rect.top + p + titlePaint.textSize * 0.85f
-        canvas.drawText(city.rainSummaryHeadline, left, headerY, titlePaint)
-
         val peakRate = city.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
-        canvas.drawText("Peak ${WeatherFormatters.formatRainRate(peakRate, units)}", right, headerY, peakPaint)
+        val peakStr = "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)}"
+        val peakW = peakPaint.measureText(peakStr) + m.u(8f)
 
-        val subY = headerY + metaPaint.textSize * 1.35f
-        canvas.drawText("60-min rain intensity · 5-min intervals", left, subY, metaPaint)
+        drawFittedText(canvas, AppStrings.localizeRainHeadline(city.rainSummaryHeadline), left, headerY, titlePaint, (innerW - peakW).coerceAtLeast(40f), m.sp(12f, 11.5f))
+        canvas.drawText(peakStr, right, headerY, peakPaint)
 
-        val chartTop = subY + dp(10f)
-        val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + dp(24f))
-        val chartH = (chartBottom - chartTop).coerceAtLeast(20f)
+        val subY = headerY + metaPaint.textSize * 1.32f
+        drawFittedText(canvas, AppStrings.tr("60-min rain intensity · 5-min bars", "Opady 60 min · słupki co 5 min"), left, subY, metaPaint, innerW, m.sp(10f, 10f))
+
+        val chartTop = subY + m.u(8f).coerceAtLeast(6f)
+        val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + 20f)
+        val chartH = (chartBottom - chartTop).coerceAtLeast(18f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.guideLine
-            strokeWidth = dp(1f)
-            pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
         }
         canvas.drawLine(left, chartTop + chartH * 0.18f, right, chartTop + chartH * 0.18f, guidePaint)
         canvas.drawLine(left, chartTop + chartH * 0.58f, right, chartTop + chartH * 0.58f, guidePaint)
 
         val points = city.nowcast60m
-        val maxRate = max(8.0, peakRate)
-        val count = points.size.coerceAtLeast(1)
-        val barGap = dp(6f)
-        val barW = ((right - left) - barGap * (count - 1)) / count
-        val barR = dp(5f).coerceAtMost(barW * 0.45f)
-        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        if (points.isNotEmpty()) {
+            val maxRate = max(8.0, peakRate)
+            val count = points.size
+            val barGap = m.u(5f).coerceIn(3f, 8f)
+            val barW = (((right - left) - barGap * (count - 1)) / count).coerceAtLeast(4f)
+            val barR = m.u(5f).coerceAtMost(barW * 0.45f)
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        points.forEachIndexed { idx, pt ->
-            val frac = if (pt.mmPerHour < 0.1) 0.1f else (pt.mmPerHour / maxRate).toFloat().coerceIn(0.18f, 1f)
-            val bh = chartH * frac
-            val bx = left + idx * (barW + barGap)
-            barPaint.color = when {
-                pt.mmPerHour >= 6.5 -> Color.parseColor("#F59E0B")
-                pt.mmPerHour >= 2.2 -> Color.parseColor("#2563EB")
-                pt.mmPerHour >= 0.15 -> Color.parseColor("#38BDF8")
-                else -> theme.dryBar
+            points.forEachIndexed { idx, pt ->
+                val frac = if (pt.mmPerHour < 0.1) 0.1f else (pt.mmPerHour / maxRate).toFloat().coerceIn(0.18f, 1f)
+                val bh = chartH * frac
+                val bx = left + idx * (barW + barGap)
+                barPaint.color = when {
+                    pt.mmPerHour >= 6.5 -> Color.parseColor("#F59E0B")
+                    pt.mmPerHour >= 2.2 -> Color.parseColor("#2563EB")
+                    pt.mmPerHour >= 0.15 -> Color.parseColor("#38BDF8")
+                    else -> theme.dryBar
+                }
+                canvas.drawRoundRect(RectF(bx, chartBottom - bh, bx + barW, chartBottom), barR, barR, barPaint)
             }
-            canvas.drawRoundRect(RectF(bx, chartBottom - bh, bx + barW, chartBottom), barR, barR, barPaint)
         }
 
         val axisY = rect.bottom - p * 0.65f
-        val labels = listOf("Now", "+15m", "+30m", "+45m", "+60m")
+        val nowLbl = AppStrings.nowLabel()
+        val labels = if (innerW < 230f) listOf(nowLbl, "+30m", "+60m") else listOf(nowLbl, "+15m", "+30m", "+45m", "+60m")
         labels.forEachIndexed { idx, lbl ->
             val lp = Paint(metaPaint).apply {
                 textAlign = when (idx) {
@@ -565,9 +804,10 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
-        val tileW = (rect.width() - gap) * 0.5f
-        val tileH = (rect.height() - gap) * 0.5f
+        val tileW = ((rect.width() - gap) * 0.5f).coerceAtLeast(40f)
+        val tileH = ((rect.height() - gap) * 0.5f).coerceAtLeast(36f)
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val roadAccent = when (city.roadCondition) {
@@ -576,17 +816,28 @@ class OneUiCarSurfaceRenderer(
             "Damp" -> Color.parseColor("#2563EB")
             else -> theme.dryStatus
         }
-        val visStatus = when {
-            city.visibilityKm < 5.0 -> "Reduced"
-            city.visibilityKm < 9.0 -> "Moderate"
-            else -> "Clear"
+        val visStatus = AppStrings.visibilityStatus(city.visibilityKm)
+        val windDir = AppStrings.windDir(city.windDirection)
+
+        val windDetail = if (tileW < 175f) {
+            "$windDir · ${AppStrings.tr("G", "P")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+        } else {
+            "$windDir · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
         }
 
         val tiles = listOf(
-            Triple("Road Surface", city.roadCondition, "Wipers: ${city.wiperRecommendation}") to roadAccent,
-            Triple("Visibility", WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to theme.textPrimary,
-            Triple("Wind", WeatherFormatters.formatSpeed(city.windKmh, units), "${city.windDirection} · Gusts ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}") to theme.textPrimary,
-            Triple("Humidity", "${city.humidity}%", "Dew pt ${WeatherFormatters.formatTempShort(city.dewPointC, units)}") to theme.textPrimary,
+            Triple(
+                AppStrings.tr("Road Surface", "Nawierzchnia"),
+                AppStrings.roadCondition(city.roadCondition),
+                "${AppStrings.tr("Wipers", "Wycier.")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
+            ) to roadAccent,
+            Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to theme.textPrimary,
+            Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to theme.textPrimary,
+            Triple(
+                AppStrings.tr("Humidity", "Wilgotność"),
+                "${city.humidity}%",
+                "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}",
+            ) to theme.textPrimary,
         )
 
         tiles.forEachIndexed { idx, (info, accent) ->
@@ -598,25 +849,26 @@ class OneUiCarSurfaceRenderer(
 
             drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
 
-            val pad = dp(11f).coerceAtMost(tileH * 0.15f)
+            val pad = m.u(10f).coerceIn(8f, tileH * 0.14f)
+            val availW = (tileW - pad * 2f).coerceAtLeast(32f)
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textSecondary
-                textSize = (tileH * 0.16f).coerceIn(dp(9.5f), dp(13f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.165f).coerceIn(m.sp(11f, 10.5f), m.sp(14f, 12.5f))
+                typeface = boldTypeface
             }
             val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) accent else theme.textPrimary
-                textSize = (tileH * 0.28f).coerceIn(dp(13f), dp(22f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.28f).coerceIn(m.sp(15.5f, 14.5f), m.sp(24f, 19f))
+                typeface = boldTypeface
             }
             val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textDetail
-                textSize = (tileH * 0.15f).coerceIn(dp(9f), dp(12.5f))
+                textSize = (tileH * 0.155f).coerceIn(m.sp(10.5f, 10.5f), m.sp(13.5f, 12f))
             }
 
-            canvas.drawText(info.first, tr.left + pad, tr.top + pad + labelPaint.textSize * 0.85f, labelPaint)
-            canvas.drawText(info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.36f, valuePaint)
-            canvas.drawText(info.third, tr.left + pad, tr.bottom - pad * 0.72f, detailPaint)
+            drawFittedText(canvas, info.first, tr.left + pad, tr.top + pad + labelPaint.textSize * 0.85f, labelPaint, availW, m.sp(10f, 10f))
+            drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, m.sp(13f, 12.5f))
+            drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.72f, detailPaint, availW, m.sp(10f, 10f))
         }
     }
 
@@ -627,86 +879,99 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
+        val p = m.u(13f).coerceIn(9f, rect.height() * 0.11f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
+        val innerW = (right - left).coerceAtLeast(40f)
+
+        val maxSlots = if (innerW < 305f) 4 else 5
+        val slots = city.hourly.take(maxSlots)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (h * 0.125f).coerceIn(dp(12f), dp(19f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.125f).coerceIn(m.sp(13.5f, 13f), m.sp(20f, 16f))
+            typeface = boldTypeface
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (h * 0.085f).coerceIn(dp(9.5f), dp(13f))
+            textSize = (h * 0.088f).coerceIn(m.sp(10.5f, 10.5f), m.sp(13.5f, 12f))
             textAlign = Paint.Align.RIGHT
         }
 
         val headerY = rect.top + p + titlePaint.textSize * 0.85f
-        canvas.drawText("Next 5 Hours", left, headerY, titlePaint)
-        canvas.drawText("Temp · Rain %", right, headerY, subPaint)
+        val subStr = AppStrings.tr("Temp · Rain %", "Temp. · Deszcz %")
+        val subW = subPaint.measureText(subStr) + m.u(8f)
+        drawFittedText(
+            canvas,
+            AppStrings.tr("Next $maxSlots Hours", "Kolejne $maxSlots godz."),
+            left,
+            headerY,
+            titlePaint,
+            (innerW - subW).coerceAtLeast(40f),
+            m.sp(12f, 11.5f),
+        )
+        canvas.drawText(subStr, right, headerY, subPaint)
 
-        val slots = city.hourly.take(5)
         val count = slots.size.coerceAtLeast(1)
-        val slotGap = dp(7f)
-        val slotW = ((right - left) - slotGap * (count - 1)) / count
-        val slotTop = headerY + dp(10f)
-        val advisoryH = (h * 0.16f).coerceIn(dp(18f), dp(26f))
-        val slotBottom = (rect.bottom - p - advisoryH).coerceAtLeast(slotTop + dp(44f))
-        val slotH = slotBottom - slotTop
+        val slotGap = m.u(6f).coerceIn(4f, 9f)
+        val slotW = ((innerW - slotGap * (count - 1)) / count).coerceAtLeast(32f)
+        val slotTop = headerY + m.u(8f).coerceAtLeast(6f)
+        val advisoryH = (h * 0.16f).coerceIn(m.u(18f).coerceAtLeast(16f), m.u(26f).coerceAtLeast(22f))
+        val slotBottom = (rect.bottom - p - advisoryH).coerceAtLeast(slotTop + 42f)
+        val slotH = (slotBottom - slotTop).coerceAtLeast(36f)
+        val narrowSlot = slotW < 58f
 
         val slotBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.slotBg }
         val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (slotH * 0.15f).coerceIn(dp(9f), dp(12.5f))
+            textSize = (slotH * 0.165f).coerceIn(m.sp(10.5f, 10.5f), m.sp(13f, 12f))
             textAlign = Paint.Align.CENTER
         }
         val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (slotH * 0.22f).coerceIn(dp(12f), dp(17f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (slotH * 0.23f).coerceIn(m.sp(13.5f, 13f), m.sp(18.5f, 15.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val chancePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = (slotH * 0.15f).coerceIn(dp(9.5f), dp(12.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (slotH * 0.165f).coerceIn(m.sp(10.5f, 10.5f), m.sp(13f, 12f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
 
         slots.forEachIndexed { idx, slot ->
             val sx = left + idx * (slotW + slotGap)
             val sr = RectF(sx, slotTop, sx + slotW, slotBottom)
-            canvas.drawRoundRect(sr, dp(14f), dp(14f), slotBg)
+            canvas.drawRoundRect(sr, m.u(12f).coerceIn(8f, 15f), m.u(12f).coerceIn(8f, 15f), slotBg)
 
             val cx = sr.centerX()
-            canvas.drawText(slot.time, cx, sr.top + dp(6f) + timePaint.textSize, timePaint)
+            val lbl = compactHourLabel(slot.time, narrowSlot)
+            canvas.drawText(lbl, cx, sr.top + m.u(5f).coerceAtLeast(4f) + timePaint.textSize, timePaint)
 
-            val glyphSize = (slotH * 0.30f).coerceAtMost(slotW * 0.52f)
+            val glyphSize = (slotH * 0.28f).coerceAtMost(slotW * 0.48f).coerceAtLeast(16f)
             drawOneUiWeatherGlyph(canvas, cx, sr.top + slotH * 0.44f, glyphSize, slot.condition, onLightSurface = !theme.isDark)
 
             canvas.drawText(
                 WeatherFormatters.formatTempShort(slot.tempC, units),
                 cx,
-                sr.bottom - chancePaint.textSize * 1.45f - dp(4f),
+                sr.bottom - chancePaint.textSize * 1.42f - m.u(3f).coerceAtLeast(2f),
                 tempPaint,
             )
-            canvas.drawText("${slot.rainChance}%", cx, sr.bottom - dp(6f), chancePaint)
+            canvas.drawText("${slot.rainChance}%", cx, sr.bottom - m.u(5f).coerceAtLeast(4f), chancePaint)
         }
 
         val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.advisoryText
-            textSize = (h * 0.088f).coerceIn(dp(10f), dp(13.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.092f).coerceIn(m.sp(11f, 10.5f), m.sp(14f, 12.5f))
+            typeface = boldTypeface
         }
-        val advText = city.drivingAdvisory
-        val maxChars = ((right - left) / (advPaint.textSize * 0.54f)).toInt().coerceAtLeast(24)
-        val clippedAdv = if (advText.length > maxChars) advText.take(maxChars - 1) + "…" else advText
-        canvas.drawText(clippedAdv, left, rect.bottom - p * 0.65f, advPaint)
+        drawFittedText(canvas, city.drivingAdvisory, left, rect.bottom - p * 0.65f, advPaint, innerW, m.sp(10.5f, 10f))
     }
 
     /**
@@ -721,54 +986,69 @@ class OneUiCarSurfaceRenderer(
     ) {
         canvas.drawColor(theme.bg)
 
-        val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
-        val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
+        val m = CarMetrics(safe, dpi)
+        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = max(safe.top + pad, dp(56f))
+        val top = m.contentTop(safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = dp(16f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(16f, 13.5f)
+            typeface = boldTypeface
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = dp(12f)
+            textSize = m.sp(12.5f, 11f)
         }
-        val headerBaseline = top - dp(16f)
-        if (headerBaseline > safe.top + dp(14f)) {
-            val title = "${city.name} · 7-Day Rain Outlook"
-            canvas.drawText(title, left + dp(4f), headerBaseline, headerBarPaint)
-            val titleW = headerBarPaint.measureText(title)
-            if (left + titleW + dp(180f) < right) {
-                canvas.drawText(city.routeCorridor, left + titleW + dp(14f), headerBaseline, headerSubPaint)
+        val headerBaseline = top - m.u(14f).coerceIn(10f, 18f)
+        if (headerBaseline > safe.top + headerBarPaint.textSize * 0.85f) {
+            val availHeaderW = (totalW - m.actionStripWidth() - m.u(10f)).coerceAtLeast(110f)
+            val title = if (m.isUltraCompact) {
+                "${city.name} · ${AppStrings.tr("7-Day", "7 dni")}"
+            } else {
+                "${city.name} · ${AppStrings.tr("7-Day Outlook", "Prognoza 7-dniowa")}"
+            }
+            val titleW = min(headerBarPaint.measureText(title), availHeaderW)
+            drawFittedText(canvas, title, left + m.u(4f), headerBaseline, headerBarPaint, availHeaderW, m.sp(12.5f, 12f))
+            val subAvailW = availHeaderW - titleW - m.u(14f)
+            if (subAvailW > m.u(90f)) {
+                drawFittedText(
+                    canvas,
+                    city.routeCorridor,
+                    left + m.u(4f) + titleW + m.u(12f),
+                    headerBaseline,
+                    headerSubPaint,
+                    subAvailW,
+                    m.sp(10.5f, 10f),
+                )
             }
         }
 
-        val isWide = totalW >= totalH * 1.15f
+        val isWide = totalW >= totalH * 1.12f && totalW >= 540f
         if (isWide) {
-            val leftColW = (totalW - gap) * 0.57f
+            val leftColW = (totalW - gap) * 0.58f
             val rightTopH = (totalH - gap) * 0.56f
 
             val listRect = RectF(left, top, left + leftColW, bottom)
             val volRect = RectF(listRect.right + gap, top, right, top + rightTopH)
             val highlightsRect = RectF(listRect.right + gap, volRect.bottom + gap, right, bottom)
 
-            drawSevenDayTempCard(canvas, listRect, corner, city, units, 7, theme)
-            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme)
-            drawOutlookHighlightTiles(canvas, highlightsRect, corner, gap * 0.85f, city, units, theme)
+            drawSevenDayTempCard(canvas, listRect, corner, city, units, 7, theme, m)
+            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme, m)
+            drawOutlookHighlightTiles(canvas, highlightsRect, corner, gap * 0.85f, city, units, theme, m)
         } else {
-            val topH = (totalH - gap) * 0.42f
+            val topH = (totalH - gap) * 0.40f
             val volRect = RectF(left, top, right, top + topH)
             val listRect = RectF(left, volRect.bottom + gap, right, bottom)
-            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme)
-            drawSevenDayTempCard(canvas, listRect, corner, city, units, 5, theme)
+            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme, m)
+            drawSevenDayTempCard(canvas, listRect, corner, city, units, 5, theme, m)
         }
     }
 
@@ -780,13 +1060,14 @@ class OneUiCarSurfaceRenderer(
         units: UnitSystem,
         maxRows: Int,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(rect.height() * 0.08f)
+        val p = m.u(12f).coerceIn(8f, rect.height() * 0.06f)
         val left = rect.left + p
         val right = rect.right - p
-        val w = right - left
+        val w = (right - left).coerceAtLeast(100f)
 
         val days = city.daily.take(maxRows)
         if (days.isEmpty()) return
@@ -797,70 +1078,73 @@ class OneUiCarSurfaceRenderer(
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (rect.height() * 0.055f).coerceIn(dp(12f), dp(17f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rect.height() * 0.052f).coerceIn(m.sp(13f, 12.5f), m.sp(18f, 15f))
+            typeface = boldTypeface
         }
         val rangeMetaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (rect.height() * 0.038f).coerceIn(dp(9.5f), dp(12.5f))
+            textSize = (rect.height() * 0.038f).coerceIn(m.sp(11f, 10.5f), m.sp(13.5f, 12f))
             textAlign = Paint.Align.RIGHT
         }
 
-        val headerY = rect.top + p + titlePaint.textSize * 0.85f
-        canvas.drawText("Daily Temperature & Rain", left, headerY, titlePaint)
-        canvas.drawText(
-            "Range ${WeatherFormatters.formatTempShort(weekLow, units)} – ${WeatherFormatters.formatTempShort(weekHigh, units)}",
-            right,
-            headerY,
-            rangeMetaPaint,
-        )
+        val headerY = rect.top + p + titlePaint.textSize * 0.86f
+        val rangeText = "${WeatherFormatters.formatTempShort(weekLow, units)} – ${WeatherFormatters.formatTempShort(weekHigh, units)}"
+        val rangeW = min(rangeMetaPaint.measureText(rangeText), w * 0.36f)
+        drawFittedText(canvas, AppStrings.tr("Daily Forecast", "Prognoza dzienna"), left, headerY, titlePaint, (w - rangeW - m.u(8f)).coerceAtLeast(60f), m.sp(11.5f, 11f))
+        drawFittedText(canvas, rangeText, right, headerY, rangeMetaPaint, rangeW + m.u(4f), m.sp(10f, 10f))
 
-        val rowsTop = headerY + dp(10f)
-        val rowsBottom = rect.bottom - p * 0.7f
-        val rowH = ((rowsBottom - rowsTop) / days.size).coerceAtLeast(dp(26f))
+        val rowsTop = headerY + m.u(8f)
+        val rowsBottom = rect.bottom - p * 0.65f
+        val rowH = ((rowsBottom - rowsTop) / days.size).coerceAtLeast(22f)
+        val showDateSecondLine = rowH >= m.u(40f).coerceAtLeast(36f)
 
         val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (rowH * 0.36f).coerceIn(dp(11f), dp(15f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rowH * (if (showDateSecondLine) 0.36f else 0.44f)).coerceIn(m.sp(12.5f, 12f), m.sp(16f, 14f))
+            typeface = boldTypeface
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (rowH * 0.25f).coerceIn(dp(8.5f), dp(11.5f))
+            textSize = (rowH * 0.26f).coerceIn(m.sp(10.5f, 10f), m.sp(12.5f, 11f))
         }
         val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = (rowH * 0.32f).coerceIn(dp(10f), dp(13.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rowH * 0.36f).coerceIn(m.sp(11.5f, 11f), m.sp(14.5f, 13f))
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val lowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (rowH * 0.33f).coerceIn(dp(10.5f), dp(14f))
+            textSize = (rowH * 0.37f).coerceIn(m.sp(12f, 11.5f), m.sp(15f, 13.5f))
             textAlign = Paint.Align.RIGHT
         }
         val highPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (rowH * 0.34f).coerceIn(dp(10.5f), dp(14.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rowH * 0.39f).coerceIn(m.sp(12.5f, 12f), m.sp(15.5f, 14f))
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.divider
-            strokeWidth = dp(1f)
+            strokeWidth = 1f
         }
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.trackBg
         }
 
-        val iconColX = left + w * 0.31f
-        val rainColRight = left + w * 0.48f
-        val lowColRight = left + w * 0.59f
-        val barLeft = lowColRight + dp(8f)
+        val glyphSize = (rowH * 0.64f).coerceIn(16f, m.u(26f))
+        val highColW = highPaint.measureText("-20°") + m.u(4f)
+        val lowColW = lowPaint.measureText("-20°") + m.u(4f)
+        val rainColW = rainPaint.measureText("100%") + m.u(4f)
+        val dayColW = (w * 0.24f).coerceIn(m.u(58f), m.u(108f))
+        val iconColX = left + dayColW + glyphSize * 0.55f
+        val rainColRight = iconColX + glyphSize * 0.55f + rainColW + m.u(4f)
+        val lowColRight = rainColRight + m.u(8f) + lowColW
+        val barLeft = lowColRight + m.u(7f)
         val highColRight = right
-        val barRight = (highColRight - dp(34f)).coerceAtLeast(barLeft + dp(30f))
-        val barTrackW = barRight - barLeft
-        val barH = dp(6.5f).coerceAtMost(rowH * 0.22f)
+        val barRight = (highColRight - highColW - m.u(6f)).coerceAtLeast(barLeft + m.u(26f))
+        val barTrackW = (barRight - barLeft).coerceAtLeast(20f)
+        val barH = m.u(6.5f).coerceIn(4.5f, rowH * 0.24f)
 
         days.forEachIndexed { idx, day ->
             val ry = rowsTop + idx * rowH
@@ -870,10 +1154,15 @@ class OneUiCarSurfaceRenderer(
                 canvas.drawLine(left, ry, right, ry, dividerPaint)
             }
 
-            canvas.drawText(day.day, left, cy - dp(1f), dayPaint)
-            canvas.drawText(day.date, left, cy + subPaint.textSize * 1.15f, subPaint)
+            val locDay = AppStrings.localizeDayName(day.day)
+            if (showDateSecondLine) {
+                drawFittedText(canvas, locDay, left, cy - m.u(1.5f), dayPaint, dayColW, m.sp(11f, 10.5f))
+                drawFittedText(canvas, day.date, left, cy + subPaint.textSize * 1.08f, subPaint, dayColW, m.sp(9.5f, 9.5f))
+            } else {
+                val shortDay = if (day.day == "Today" || locDay == "Dziś") locDay else locDay.take(3)
+                drawFittedText(canvas, shortDay, left, cy + dayPaint.textSize * 0.35f, dayPaint, dayColW, m.sp(11f, 10.5f))
+            }
 
-            val glyphSize = (rowH * 0.62f).coerceAtMost(dp(26f))
             drawOneUiWeatherGlyph(canvas, iconColX, cy, glyphSize, day.condition, onLightSurface = !theme.isDark)
 
             rainPaint.color = if (day.rainChance >= 60) theme.rainAccent else theme.rainMuted
@@ -896,7 +1185,7 @@ class OneUiCarSurfaceRenderer(
                 shader = LinearGradient(
                     barLeft,
                     cy,
-                    barRight,
+                    barRight.coerceAtLeast(barLeft + 1f),
                     cy,
                     intArrayOf(
                         Color.parseColor("#38BDF8"),
@@ -930,13 +1219,15 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
+        val p = m.u(12f).coerceIn(8f, rect.height() * 0.10f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
+        val innerW = (right - left).coerceAtLeast(80f)
         val days = city.daily.take(7)
         if (days.isEmpty()) return
 
@@ -945,43 +1236,45 @@ class OneUiCarSurfaceRenderer(
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (h * 0.105f).coerceIn(dp(12f), dp(17f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.10f).coerceIn(m.sp(13f, 12.5f), m.sp(17.5f, 15f))
+            typeface = boldTypeface
         }
         val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = (h * 0.085f).coerceIn(dp(10f), dp(13.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (h * 0.082f).coerceIn(m.sp(11f, 10.5f), m.sp(14f, 12.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (h * 0.075f).coerceIn(dp(9f), dp(12f))
+            textSize = (h * 0.078f).coerceIn(m.sp(11f, 10.5f), m.sp(13f, 11.5f))
         }
 
-        val headerY = rect.top + p + titlePaint.textSize * 0.85f
-        canvas.drawText("Daily Rainfall Volume", left, headerY, titlePaint)
-        canvas.drawText("${WeatherFormatters.formatRainTotal(totalRainMm, units)} week", right, headerY, totalPaint)
+        val headerY = rect.top + p + titlePaint.textSize * 0.86f
+        val totalText = "${WeatherFormatters.formatRainTotal(totalRainMm, units)} ${AppStrings.tr("wk", "tydz.")}"
+        val totalTextW = min(totalPaint.measureText(totalText), innerW * 0.40f)
+        drawFittedText(canvas, AppStrings.tr("Rainfall Volume", "Suma opadów"), left, headerY, titlePaint, (innerW - totalTextW - m.u(8f)).coerceAtLeast(50f), m.sp(11.5f, 11f))
+        drawFittedText(canvas, totalText, right, headerY, totalPaint, totalTextW + m.u(4f), m.sp(10f, 10f))
 
-        val chartTop = headerY + dp(20f)
-        val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + dp(28f))
-        val chartH = (chartBottom - chartTop).coerceAtLeast(24f)
+        val chartTop = headerY + m.u(18f).coerceAtLeast(14f)
+        val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + 22f)
+        val chartH = (chartBottom - chartTop).coerceAtLeast(20f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.guideLine
-            strokeWidth = dp(1f)
-            pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
         }
         canvas.drawLine(left, chartTop + chartH * 0.25f, right, chartTop + chartH * 0.25f, guidePaint)
         canvas.drawLine(left, chartTop + chartH * 0.65f, right, chartTop + chartH * 0.65f, guidePaint)
 
-        val barGap = dp(8f)
-        val barW = ((right - left) - barGap * (days.size - 1)) / days.size
-        val barR = dp(6f).coerceAtMost(barW * 0.42f)
+        val barGap = m.u(6f).coerceIn(4f, 10f)
+        val barW = ((innerW - barGap * (days.size - 1)) / days.size).coerceAtLeast(8f)
+        val barR = m.u(6f).coerceAtMost(barW * 0.42f)
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textDetail
-            textSize = (h * 0.068f).coerceIn(dp(8.5f), dp(11.5f))
+            textSize = (h * 0.072f).coerceIn(m.sp(10.5f, 10f), m.sp(12.5f, 11f))
             textAlign = Paint.Align.CENTER
         }
         val dayLblPaint = Paint(metaPaint).apply { textAlign = Paint.Align.CENTER }
@@ -1005,11 +1298,12 @@ class OneUiCarSurfaceRenderer(
                 } else {
                     String.format("%.0f", day.rainTotalMm)
                 }
-                canvas.drawText(shortVol, bx + barW * 0.5f, barTop - dp(4f), valPaint)
+                canvas.drawText(shortVol, bx + barW * 0.5f, barTop - m.u(4f).coerceAtLeast(3f), valPaint)
             }
 
-            val shortDay = if (day.day == "Today") "Tod" else day.day.take(3)
-            canvas.drawText(shortDay, bx + barW * 0.5f, rect.bottom - p * 0.65f, dayLblPaint)
+            val locDay = AppStrings.localizeDayName(day.day)
+            val shortDay = if (day.day == "Today") AppStrings.tr("Tod", "Dziś") else locDay.take(3)
+            drawFittedText(canvas, shortDay, bx + barW * 0.5f, rect.bottom - p * 0.6f, dayLblPaint, barW + barGap * 0.8f, 9.5f)
         }
     }
 
@@ -1021,6 +1315,7 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         theme: CarUiTheme,
+        m: CarMetrics,
     ) {
         val days = city.daily
         if (days.isEmpty()) return
@@ -1028,17 +1323,17 @@ class OneUiCarSurfaceRenderer(
         val wettest = days.maxByOrNull { it.rainTotalMm } ?: days.first()
         val driest = days.minByOrNull { it.rainChance * 100 + (it.rainTotalMm * 10).toInt() } ?: days.last()
 
-        val tileW = (rect.width() - gap) * 0.5f
+        val tileW = ((rect.width() - gap) * 0.5f).coerceAtLeast(60f)
         val leftTile = RectF(rect.left, rect.top, rect.left + tileW, rect.bottom)
         val rightTile = RectF(leftTile.right + gap, rect.top, rect.right, rect.bottom)
-        val subCorner = (corner * 0.9f).coerceAtMost(min(tileW, rect.height()) * 0.25f)
+        val subCorner = (corner * 0.88f).coerceIn(12f, min(tileW, rect.height()) * 0.25f)
 
         val wetBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 leftTile.left,
                 leftTile.top,
-                leftTile.right,
-                leftTile.bottom,
+                leftTile.right.coerceAtLeast(leftTile.left + 1f),
+                leftTile.bottom.coerceAtLeast(leftTile.top + 1f),
                 intArrayOf(
                     Color.parseColor(if (theme.isDark) "#1B3B6F" else "#1E56A0"),
                     Color.parseColor(if (theme.isDark) "#13274A" else "#163E75"),
@@ -1051,48 +1346,62 @@ class OneUiCarSurfaceRenderer(
 
         drawOneUiSurfaceCard(canvas, rightTile, subCorner, theme)
 
-        val pad = dp(12f).coerceAtMost(rect.height() * 0.14f)
+        val pad = m.u(10f).coerceIn(7f, rect.height() * 0.13f)
+        val innerW = (tileW - pad * 2f).coerceAtLeast(40f)
         val wetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#BFDBFE")
-            textSize = (rect.height() * 0.12f).coerceIn(dp(9.5f), dp(13f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rect.height() * 0.135f).coerceIn(m.sp(11f, 10.5f), m.sp(13.5f, 12f))
+            typeface = boldTypeface
         }
         val wetBigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = (rect.height() * 0.22f).coerceIn(dp(14f), dp(22f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (rect.height() * 0.23f).coerceIn(m.sp(15f, 14f), m.sp(22f, 19f))
+            typeface = boldTypeface
         }
         val wetDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E0F2FE")
-            textSize = (rect.height() * 0.115f).coerceIn(dp(9f), dp(12.5f))
+            textSize = (rect.height() * 0.13f).coerceIn(m.sp(11f, 10.5f), m.sp(13f, 11.5f))
         }
         val dryLabelPaint = Paint(wetLabelPaint).apply { color = theme.dryStatus }
         val dryBigPaint = Paint(wetBigPaint).apply { color = theme.textPrimary }
         val dryDetailPaint = Paint(wetDetailPaint).apply { color = theme.textDetail }
 
-        val maxDetailChars = ((tileW - pad * 2f) / (wetDetailPaint.textSize * 0.56f)).toInt().coerceAtLeast(14)
-        val wetDetailRaw = "${wettest.rainChance}% · ${wettest.rainWindow}"
-        val wetDetail = if (wetDetailRaw.length > maxDetailChars) wetDetailRaw.take(maxDetailChars - 1) + "…" else wetDetailRaw
-        val dryDetailRaw = "${driest.conditionLabel} · ${driest.rainWindow}"
-        val dryDetail = if (dryDetailRaw.length > maxDetailChars) dryDetailRaw.take(maxDetailChars - 1) + "…" else dryDetailRaw
+        val wetLocDay = AppStrings.localizeDayName(wettest.day)
+        val dryLocDay = AppStrings.localizeDayName(driest.day)
+        val wetShortDay = if (wettest.day == "Today" || wetLocDay == "Dziś") wetLocDay else wetLocDay.take(3)
+        val dryShortDay = if (driest.day == "Today" || dryLocDay == "Dziś") dryLocDay else dryLocDay.take(3)
 
-        canvas.drawText("Wettest Day", leftTile.left + pad, leftTile.top + pad + wetLabelPaint.textSize * 0.85f, wetLabelPaint)
-        canvas.drawText(
-            "${wettest.day} · ${WeatherFormatters.formatRainTotal(wettest.rainTotalMm, units)}",
+        drawFittedText(canvas, AppStrings.tr("Wettest Day", "Najbardziej deszczowo"), leftTile.left + pad, leftTile.top + pad + wetLabelPaint.textSize * 0.85f, wetLabelPaint, innerW, m.sp(10f, 10f))
+        drawFittedText(
+            canvas,
+            "$wetShortDay · ${WeatherFormatters.formatRainTotal(wettest.rainTotalMm, units)}",
             leftTile.left + pad,
             leftTile.centerY() + wetBigPaint.textSize * 0.28f,
             wetBigPaint,
+            innerW,
+            m.sp(12.5f, 12f),
         )
-        canvas.drawText(wetDetail, leftTile.left + pad, leftTile.bottom - pad * 0.72f, wetDetailPaint)
+        drawFittedText(canvas, "${wettest.rainChance}% · ${AppStrings.localizeRainWindow(wettest.rainWindow)}", leftTile.left + pad, leftTile.bottom - pad * 0.7f, wetDetailPaint, innerW, m.sp(10f, 10f))
 
-        canvas.drawText("Best Dry Day", rightTile.left + pad, rightTile.top + pad + dryLabelPaint.textSize * 0.85f, dryLabelPaint)
-        canvas.drawText(
-            "${driest.day} · ${driest.rainChance}%",
+        drawFittedText(canvas, AppStrings.tr("Best Dry Day", "Najbardziej sucho"), rightTile.left + pad, rightTile.top + pad + dryLabelPaint.textSize * 0.85f, dryLabelPaint, innerW, m.sp(10f, 10f))
+        drawFittedText(
+            canvas,
+            "$dryShortDay · ${driest.rainChance}%",
             rightTile.left + pad,
             rightTile.centerY() + dryBigPaint.textSize * 0.28f,
             dryBigPaint,
+            innerW,
+            m.sp(12.5f, 12f),
         )
-        canvas.drawText(dryDetail, rightTile.left + pad, rightTile.bottom - pad * 0.72f, dryDetailPaint)
+        drawFittedText(
+            canvas,
+            "${AppStrings.conditionLabel(driest.condition, driest.conditionLabel)} · ${AppStrings.localizeRainWindow(driest.rainWindow)}",
+            rightTile.left + pad,
+            rightTile.bottom - pad * 0.7f,
+            dryDetailPaint,
+            innerW,
+            m.sp(10f, 10f),
+        )
     }
 
     /**
@@ -1113,53 +1422,72 @@ class OneUiCarSurfaceRenderer(
         val safeIdx = dayIndex.coerceIn(0, days.lastIndex)
         val day = days[safeIdx]
         val timeline = MockWeatherRepository.buildDayRainTimeline(day)
+        if (timeline.isEmpty()) return
 
-        val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
-        val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
+        val m = CarMetrics(safe, dpi)
+        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = max(safe.top + pad, dp(56f))
+        val top = m.contentTop(safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = dp(16f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(16f, 13.5f)
+            typeface = boldTypeface
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = dp(12.5f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(12.5f, 11f)
+            typeface = boldTypeface
         }
-        val headerBaseline = top - dp(16f)
-        if (headerBaseline > safe.top + dp(14f)) {
-            val title = "${city.name} · ${day.day} (${day.date}) Rain"
-            canvas.drawText(title, left + dp(4f), headerBaseline, headerPaint)
-            val titleW = headerPaint.measureText(title)
-            if (left + titleW + dp(140f) < right) {
-                canvas.drawText("Day ${safeIdx + 1} of ${days.size}", left + titleW + dp(12f), headerBaseline, headerSubPaint)
+        val headerBaseline = top - m.u(14f).coerceIn(10f, 18f)
+        if (headerBaseline > safe.top + headerPaint.textSize * 0.85f) {
+            val availHeaderW = (totalW - m.actionStripWidth() - m.u(10f)).coerceAtLeast(110f)
+            val locDayName = AppStrings.localizeDayName(day.day)
+            val rainTag = AppStrings.tr("Rain", "Deszcz")
+            val title = if (m.isUltraCompact) {
+                "${city.name} · $locDayName $rainTag"
+            } else {
+                "${city.name} · $locDayName (${day.date}) · $rainTag"
+            }
+            val titleW = min(headerPaint.measureText(title), availHeaderW)
+            drawFittedText(canvas, title, left + m.u(4f), headerBaseline, headerPaint, availHeaderW, m.sp(12.5f, 12f))
+            val subAvailW = availHeaderW - titleW - m.u(14f)
+            if (subAvailW > m.u(78f)) {
+                drawFittedText(
+                    canvas,
+                    "${AppStrings.tr("Day", "Dzień")} ${safeIdx + 1}/${days.size}",
+                    left + m.u(4f) + titleW + m.u(10f),
+                    headerBaseline,
+                    headerSubPaint,
+                    subAvailW,
+                    m.sp(10.5f, 10f),
+                )
             }
         }
 
         // 1) Compact 7-Day Selector Strip
-        val stripH = dp(38f).coerceAtMost(totalH * 0.14f)
+        val stripH = m.u(40f).coerceIn(34f, totalH * 0.16f)
         val stripRect = RectF(left, top, right, top + stripH)
-        val chipGap = dp(6f)
+        val chipGap = m.u(5.5f).coerceIn(4f, 8f)
         val chipCount = days.size.coerceAtLeast(1)
-        val chipW = (stripRect.width() - chipGap * (chipCount - 1)) / chipCount
-        val chipR = dp(12f).coerceAtMost(stripH * 0.35f)
+        val chipW = ((stripRect.width() - chipGap * (chipCount - 1)) / chipCount).coerceAtLeast(32f)
+        val chipR = m.u(11f).coerceIn(8f, stripH * 0.35f)
 
         val chipLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (stripH * 0.34f).coerceIn(dp(10f), dp(13f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (stripH * 0.36f).coerceIn(m.sp(11.5f, 11f), m.sp(14f, 12.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val chipRainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (stripH * 0.25f).coerceIn(dp(8.5f), dp(10.5f))
+            textSize = (stripH * 0.28f).coerceIn(m.sp(10.5f, 10f), m.sp(12f, 11f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
 
@@ -1175,98 +1503,108 @@ class OneUiCarSurfaceRenderer(
                 val brd = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = theme.cardStroke
                     style = Paint.Style.STROKE
-                    strokeWidth = dp(1f)
+                    strokeWidth = 1f
                 }
                 canvas.drawRoundRect(cr, chipR, chipR, brd)
             }
 
             chipLabelPaint.color = if (isSelected) Color.WHITE else theme.textPrimary
             chipRainPaint.color = if (isSelected) Color.parseColor("#DBEAFE") else if (d.rainChance >= 50) theme.rainAccent else theme.rainMuted
-            val shortName = if (d.day == "Today") "Today" else d.day.take(3)
-            canvas.drawText(shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint)
-            canvas.drawText("${d.rainChance}%", cr.centerX(), cr.bottom - stripH * 0.16f, chipRainPaint)
+            val locD = AppStrings.localizeDayName(d.day)
+            val shortName = if (d.day == "Today" || locD == "Dziś") {
+                if (chipW < 62f) AppStrings.tr("Tod", "Dziś") else locD
+            } else {
+                locD.take(3)
+            }
+            drawFittedText(canvas, shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint, chipW - 6f, 10f)
+            drawFittedText(canvas, "${d.rainChance}%", cr.centerX(), cr.bottom - stripH * 0.15f, chipRainPaint, chipW - 6f, 9.5f)
         }
 
         // 2) Main Hourly Rain Bar Chart Card
         val remainTop = stripRect.bottom + gap
         val remainH = (bottom - remainTop).coerceAtLeast(120f)
-        val chartCardH = (remainH - gap) * 0.60f
+        val isWideTiles = totalW >= 540f && totalW >= totalH * 1.10f
+        val chartCardH = (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
         val chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
         val metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
 
         drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(chartRect.height() * 0.10f)
+        val p = m.u(12f).coerceIn(8f, chartRect.height() * 0.09f)
         val cLeft = chartRect.left + p
         val cRight = chartRect.right - p
+        val chartInnerW = (cRight - cLeft).coerceAtLeast(100f)
         val peakSlot = timeline.maxByOrNull { it.mmPerHour }
         val peakRate = peakSlot?.mmPerHour ?: 0.0
         val maxScale = max(6.0, peakRate)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (chartRect.height() * 0.105f).coerceIn(dp(12.5f), dp(19f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.10f).coerceIn(m.sp(13.5f, 13f), m.sp(19f, 16f))
+            typeface = boldTypeface
         }
         val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = (chartRect.height() * 0.075f).coerceIn(dp(10f), dp(13.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.078f).coerceIn(m.sp(11.5f, 11f), m.sp(14.5f, 13f))
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(12.5f))
+            textSize = (chartRect.height() * 0.072f).coerceIn(m.sp(11f, 10.5f), m.sp(13f, 11.5f))
         }
 
         val headerY = chartRect.top + p + titlePaint.textSize * 0.85f
+        val dayCond = AppStrings.conditionLabel(day.condition, day.conditionLabel)
+        val dayWindow = AppStrings.localizeRainWindow(day.rainWindow)
         val rainHeadline = if (day.rainTotalMm < 0.1 && day.rainChance <= 20) {
-            "No Significant Rain Expected"
+            AppStrings.tr("No Significant Rain Expected", "Brak istotnych opadów deszczu")
         } else {
-            "${day.conditionLabel} · ${day.rainWindow}"
+            "$dayCond · $dayWindow"
         }
-        canvas.drawText(rainHeadline, cLeft, headerY, titlePaint)
-        canvas.drawText(
-            "Peak ${WeatherFormatters.formatRainRate(peakRate, units)} · ${WeatherFormatters.formatRainTotal(day.rainTotalMm, units)}",
-            cRight,
-            headerY,
-            peakPaint,
-        )
+        val peakText = "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)} · ${WeatherFormatters.formatRainTotal(day.rainTotalMm, units)}"
+        val peakTextW = min(peakPaint.measureText(peakText), chartInnerW * 0.44f)
+        drawFittedText(canvas, rainHeadline, cLeft, headerY, titlePaint, (chartInnerW - peakTextW - m.u(10f)).coerceAtLeast(60f), m.sp(12f, 11.5f))
+        drawFittedText(canvas, peakText, cRight, headerY, peakPaint, peakTextW + m.u(4f), m.sp(10.5f, 10f))
 
-        val subY = headerY + subPaint.textSize * 1.35f
-        canvas.drawText("24-hour rain intensity & probability · 3-hour blocks", cLeft, subY, subPaint)
+        val subY = headerY + subPaint.textSize * 1.28f
+        val showChartSub = chartRect.height() >= 170f
+        if (showChartSub) {
+            drawFittedText(canvas, AppStrings.tr("24-hour rain intensity & probability · 3-hour blocks", "Natężenie i szansa opadów (24h) · co 3 godz."), cLeft, subY, subPaint, chartInnerW, m.sp(10f, 10f))
+        }
 
-        val barsTop = subY + dp(18f)
-        val axisBlockH = subPaint.textSize * 2.55f
-        val barsBottom = (chartRect.bottom - p - axisBlockH).coerceAtLeast(barsTop + dp(26f))
-        val barsH = (barsBottom - barsTop).coerceAtLeast(22f)
+        val barsTop = (if (showChartSub) subY else headerY) + m.u(16f).coerceAtLeast(13f)
+        val axisBlockH = subPaint.textSize * 2.45f
+        val barsBottom = (chartRect.bottom - p - axisBlockH).coerceAtLeast(barsTop + 22f)
+        val barsH = (barsBottom - barsTop).coerceAtLeast(20f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.guideLine
-            strokeWidth = dp(1f)
-            pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
         }
         canvas.drawLine(cLeft, barsTop + barsH * 0.22f, cRight, barsTop + barsH * 0.22f, guidePaint)
         canvas.drawLine(cLeft, barsTop + barsH * 0.62f, cRight, barsTop + barsH * 0.62f, guidePaint)
 
-        val barGap = dp(10f)
+        val barGap = m.u(8f).coerceIn(5f, 12f)
         val count = timeline.size.coerceAtLeast(1)
-        val barW = ((cRight - cLeft) - barGap * (count - 1)) / count
-        val barR = dp(8f).coerceAtMost(barW * 0.35f)
+        val barW = ((chartInnerW - barGap * (count - 1)) / count).coerceAtLeast(12f)
+        val barR = m.u(7f).coerceAtMost(barW * 0.35f)
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val rateTopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (chartRect.height() * 0.062f).coerceIn(dp(9f), dp(12f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.068f).coerceIn(m.sp(10.5f, 10f), m.sp(13f, 11.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val timeAxisPaint = Paint(subPaint).apply { textAlign = Paint.Align.CENTER }
         val chanceAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (chartRect.height() * 0.062f).coerceIn(dp(9f), dp(11.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.068f).coerceIn(m.sp(10.5f, 10f), m.sp(12.5f, 11f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
 
+        val narrowBars = barW < 54f
         timeline.forEachIndexed { idx, slot ->
             val frac = if (slot.mmPerHour < 0.1) 0.08f else (slot.mmPerHour / maxScale).toFloat().coerceIn(0.18f, 1f)
             val bh = barsH * frac
@@ -1287,47 +1625,51 @@ class OneUiCarSurfaceRenderer(
                 } else {
                     String.format("%.1f", slot.mmPerHour)
                 }
-                canvas.drawText(shortRate, bx + barW * 0.5f, barTop - dp(5f), rateTopPaint)
+                canvas.drawText(shortRate, bx + barW * 0.5f, barTop - m.u(4f).coerceAtLeast(3f), rateTopPaint)
             }
 
-            canvas.drawText(slot.hourLabel, bx + barW * 0.5f, barsBottom + subPaint.textSize * 1.2f, timeAxisPaint)
+            val axisLbl = compactHourLabel(slot.hourLabel, narrowBars)
+            drawFittedText(canvas, axisLbl, bx + barW * 0.5f, barsBottom + subPaint.textSize * 1.15f, timeAxisPaint, barW + barGap * 0.7f, 9.5f)
             chanceAxisPaint.color = if (slot.rainChance >= 50) theme.rainAccent else theme.rainMuted
-            canvas.drawText("${slot.rainChance}%", bx + barW * 0.5f, barsBottom + subPaint.textSize * 2.35f, chanceAxisPaint)
+            drawFittedText(canvas, "${slot.rainChance}%", bx + barW * 0.5f, barsBottom + subPaint.textSize * 2.28f, chanceAxisPaint, barW + barGap * 0.7f, 9.5f)
         }
 
         // 3) Bottom 4 Dedicated Rain Metric Tiles
-        val isWide = totalW >= totalH * 1.15f
-        val cols = if (isWide) 4 else 2
-        val rows = if (isWide) 1 else 2
+        val cols = if (isWideTiles) 4 else 2
+        val rows = if (isWideTiles) 1 else 2
         val mGap = gap * 0.85f
-        val tileW = (metricsRect.width() - mGap * (cols - 1)) / cols
-        val tileH = (metricsRect.height() - mGap * (rows - 1)) / rows
-        val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
+        val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
+        val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
+        val subCorner = (corner * 0.85f).coerceIn(12f, min(tileW, tileH) * 0.28f)
 
         val wiperMode = when {
-            peakRate >= 4.5 -> "High"
-            peakRate >= 1.6 -> "Normal"
-            peakRate >= 0.15 -> "Intermittent"
-            else -> "Off"
+            peakRate >= 4.5 -> AppStrings.wiperSpeed("High")
+            peakRate >= 1.6 -> AppStrings.wiperSpeed("Normal")
+            peakRate >= 0.15 -> AppStrings.wiperSpeed("Intermittent")
+            else -> AppStrings.wiperSpeed("Off")
         }
         val roadStatus = when {
-            day.rainTotalMm >= 20.0 -> "Standing Water"
-            day.rainTotalMm >= 4.0 -> "Wet Roads"
-            day.rainTotalMm >= 0.3 -> "Damp Roads"
-            else -> "Dry Roads"
+            day.rainTotalMm >= 20.0 -> AppStrings.tr("Standing Water", "Kałuże na jezdni")
+            day.rainTotalMm >= 4.0 -> AppStrings.tr("Wet Roads", "Mokra nawierzchnia")
+            day.rainTotalMm >= 0.3 -> AppStrings.tr("Damp Roads", "Wilgotna droga")
+            else -> AppStrings.tr("Dry Roads", "Sucha droga")
         }
-        val peakHourText = if (peakRate >= 0.15 && peakSlot != null) "Peak at ${peakSlot.hourLabel}" else "Clear all day"
+        val peakHourText = if (peakRate >= 0.15 && peakSlot != null) {
+            AppStrings.tr("Peak at ${peakSlot.hourLabel}", "Szczyt o ${peakSlot.hourLabel}")
+        } else {
+            AppStrings.tr("Clear all day", "Pogodnie cały dzień")
+        }
         val probDesc = when {
-            day.rainChance >= 75 -> "High rain risk"
-            day.rainChance >= 40 -> "Scattered showers"
-            else -> "Low rain risk"
+            day.rainChance >= 75 -> AppStrings.tr("High rain risk", "Wysokie ryzyko")
+            day.rainChance >= 40 -> AppStrings.tr("Scattered showers", "Przelotne opady")
+            else -> AppStrings.tr("Low rain risk", "Niskie ryzyko")
         }
 
         val tiles = listOf(
-            Triple("Total Rain", WeatherFormatters.formatRainTotal(day.rainTotalMm, units), day.conditionLabel) to Color.WHITE,
-            Triple("Rain Chance", "${day.rainChance}%", probDesc) to theme.rainAccent,
-            Triple("Rain Window", day.rainWindow, peakHourText) to theme.textPrimary,
-            Triple("Wipers & Road", wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
+            Triple(AppStrings.tr("Total Rain", "Suma opadów"), WeatherFormatters.formatRainTotal(day.rainTotalMm, units), dayCond) to Color.WHITE,
+            Triple(AppStrings.tr("Rain Chance", "Szansa opadów"), "${day.rainChance}%", probDesc) to theme.rainAccent,
+            Triple(AppStrings.tr("Rain Window", "Godziny opadów"), dayWindow, peakHourText) to theme.textPrimary,
+            Triple(AppStrings.tr("Wipers & Road", "Wycier. i droga"), wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
         )
 
         tiles.forEachIndexed { idx, (info, valColor) ->
@@ -1342,8 +1684,8 @@ class OneUiCarSurfaceRenderer(
                     shader = LinearGradient(
                         tr.left,
                         tr.top,
-                        tr.right,
-                        tr.bottom,
+                        tr.right.coerceAtLeast(tr.left + 1f),
+                        tr.bottom.coerceAtLeast(tr.top + 1f),
                         intArrayOf(
                             Color.parseColor(if (theme.isDark) "#1B3B6F" else "#1E56A0"),
                             Color.parseColor(if (theme.isDark) "#122444" else "#163E75"),
@@ -1357,30 +1699,26 @@ class OneUiCarSurfaceRenderer(
                 drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
-            val tp = dp(11f).coerceAtMost(tileH * 0.14f)
+            val tp = m.u(10f).coerceIn(7f, tileH * 0.13f)
+            val innerW = (tileW - tp * 2f).coerceAtLeast(40f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#BFDBFE") else theme.textSecondary
-                textSize = (tileH * 0.145f).coerceIn(dp(9.5f), dp(12.5f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.16f).coerceIn(m.sp(11f, 10.5f), m.sp(13.5f, 12f))
+                typeface = boldTypeface
             }
             val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = valColor
-                textSize = (tileH * 0.24f).coerceIn(dp(12.5f), dp(21f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.25f).coerceIn(m.sp(14.5f, 13.5f), m.sp(22f, 19f))
+                typeface = boldTypeface
             }
             val detPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#E0F2FE") else theme.textDetail
-                textSize = (tileH * 0.14f).coerceIn(dp(9f), dp(12f))
+                textSize = (tileH * 0.15f).coerceIn(m.sp(10.5f, 10f), m.sp(13f, 11.5f))
             }
 
-            val maxValChars = ((tileW - tp * 2f) / (valPaint.textSize * 0.56f)).toInt().coerceAtLeast(10)
-            val maxDetChars = ((tileW - tp * 2f) / (detPaint.textSize * 0.56f)).toInt().coerceAtLeast(12)
-            val clippedVal = if (info.second.length > maxValChars) info.second.take(maxValChars - 1) + "…" else info.second
-            val clippedDet = if (info.third.length > maxDetChars) info.third.take(maxDetChars - 1) + "…" else info.third
-
-            canvas.drawText(info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint)
-            canvas.drawText(clippedVal, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint)
-            canvas.drawText(clippedDet, tr.left + tp, tr.bottom - tp * 0.72f, detPaint)
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 10f))
+            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, m.sp(12.5f, 12f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.68f, detPaint, innerW, m.sp(10f, 10f))
         }
     }
 
@@ -1402,53 +1740,72 @@ class OneUiCarSurfaceRenderer(
         val safeIdx = dayIndex.coerceIn(0, days.lastIndex)
         val day = days[safeIdx]
         val timeline = MockWeatherRepository.buildDayTempTimeline(day)
+        if (timeline.isEmpty()) return
 
-        val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
-        val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
+        val m = CarMetrics(safe, dpi)
+        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = max(safe.top + pad, dp(56f))
+        val top = m.contentTop(safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = dp(16f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(16f, 13.5f)
+            typeface = boldTypeface
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.warmAccent
-            textSize = dp(12.5f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(12.5f, 11f)
+            typeface = boldTypeface
         }
-        val headerBaseline = top - dp(16f)
-        if (headerBaseline > safe.top + dp(14f)) {
-            val title = "${city.name} · ${day.day} (${day.date}) Temp"
-            canvas.drawText(title, left + dp(4f), headerBaseline, headerPaint)
-            val titleW = headerPaint.measureText(title)
-            if (left + titleW + dp(140f) < right) {
-                canvas.drawText("Day ${safeIdx + 1} of ${days.size}", left + titleW + dp(12f), headerBaseline, headerSubPaint)
+        val headerBaseline = top - m.u(14f).coerceIn(10f, 18f)
+        if (headerBaseline > safe.top + headerPaint.textSize * 0.85f) {
+            val availHeaderW = (totalW - m.actionStripWidth() - m.u(10f)).coerceAtLeast(110f)
+            val locDayName = AppStrings.localizeDayName(day.day)
+            val tempTag = AppStrings.tr("Temp", "Temp.")
+            val title = if (m.isUltraCompact) {
+                "${city.name} · $locDayName $tempTag"
+            } else {
+                "${city.name} · $locDayName (${day.date}) · $tempTag"
+            }
+            val titleW = min(headerPaint.measureText(title), availHeaderW)
+            drawFittedText(canvas, title, left + m.u(4f), headerBaseline, headerPaint, availHeaderW, m.sp(12.5f, 12f))
+            val subAvailW = availHeaderW - titleW - m.u(14f)
+            if (subAvailW > m.u(78f)) {
+                drawFittedText(
+                    canvas,
+                    "${AppStrings.tr("Day", "Dzień")} ${safeIdx + 1}/${days.size}",
+                    left + m.u(4f) + titleW + m.u(10f),
+                    headerBaseline,
+                    headerSubPaint,
+                    subAvailW,
+                    m.sp(10.5f, 10f),
+                )
             }
         }
 
         // 1) Compact 7-Day Selector Strip with High / Low
-        val stripH = dp(38f).coerceAtMost(totalH * 0.14f)
+        val stripH = m.u(40f).coerceIn(34f, totalH * 0.16f)
         val stripRect = RectF(left, top, right, top + stripH)
-        val chipGap = dp(6f)
+        val chipGap = m.u(5.5f).coerceIn(4f, 8f)
         val chipCount = days.size.coerceAtLeast(1)
-        val chipW = (stripRect.width() - chipGap * (chipCount - 1)) / chipCount
-        val chipR = dp(12f).coerceAtMost(stripH * 0.35f)
+        val chipW = ((stripRect.width() - chipGap * (chipCount - 1)) / chipCount).coerceAtLeast(32f)
+        val chipR = m.u(11f).coerceIn(8f, stripH * 0.35f)
 
         val chipLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (stripH * 0.34f).coerceIn(dp(10f), dp(13f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (stripH * 0.36f).coerceIn(m.sp(11.5f, 11f), m.sp(14f, 12.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val chipTempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (stripH * 0.25f).coerceIn(dp(8.5f), dp(10.5f))
+            textSize = (stripH * 0.28f).coerceIn(m.sp(10.5f, 10f), m.sp(12f, 11f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
 
@@ -1464,38 +1821,48 @@ class OneUiCarSurfaceRenderer(
                 val brd = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = theme.cardStroke
                     style = Paint.Style.STROKE
-                    strokeWidth = dp(1f)
+                    strokeWidth = 1f
                 }
                 canvas.drawRoundRect(cr, chipR, chipR, brd)
             }
 
             chipLabelPaint.color = if (isSelected) Color.WHITE else theme.textPrimary
             chipTempPaint.color = if (isSelected) Color.parseColor("#FEF3C7") else theme.warmAccent
-            val shortName = if (d.day == "Today") "Today" else d.day.take(3)
-            canvas.drawText(shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint)
-            canvas.drawText(
+            val locD = AppStrings.localizeDayName(d.day)
+            val shortName = if (d.day == "Today" || locD == "Dziś") {
+                if (chipW < 62f) AppStrings.tr("Tod", "Dziś") else locD
+            } else {
+                locD.take(3)
+            }
+            drawFittedText(canvas, shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint, chipW - 6f, 10f)
+            drawFittedText(
+                canvas,
                 "${WeatherFormatters.formatTempShort(d.highC, units)}/${WeatherFormatters.formatTempShort(d.lowC, units)}",
                 cr.centerX(),
-                cr.bottom - stripH * 0.16f,
+                cr.bottom - stripH * 0.15f,
                 chipTempPaint,
+                chipW - 6f,
+                9.5f,
             )
         }
 
         // 2) Full-Width 24-Hour Smooth Temperature Curve Card
         val remainTop = stripRect.bottom + gap
         val remainH = (bottom - remainTop).coerceAtLeast(120f)
-        val chartCardH = (remainH - gap) * 0.60f
+        val isWideTiles = totalW >= 540f && totalW >= totalH * 1.10f
+        val chartCardH = (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
         val chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
         val metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
 
         drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
-        val p = dp(14f).coerceAtMost(chartRect.height() * 0.10f)
+        val p = m.u(12f).coerceIn(8f, chartRect.height() * 0.09f)
         val cLeft = chartRect.left + p
         val cRight = chartRect.right - p
+        val chartInnerW = (cRight - cLeft).coerceAtLeast(100f)
 
-        val feelsMin = timeline.minOf { it.feelsLikeC }
-        val feelsMax = timeline.maxOf { it.feelsLikeC }
+        val feelsMin = timeline.minOfOrNull { it.feelsLikeC } ?: day.lowC
+        val feelsMax = timeline.maxOfOrNull { it.feelsLikeC } ?: day.highC
         val swingDisplay = if (units == UnitSystem.IMPERIAL) {
             kotlin.math.round((day.highC - day.lowC) * 9.0 / 5.0).toInt()
         } else {
@@ -1504,46 +1871,42 @@ class OneUiCarSurfaceRenderer(
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (chartRect.height() * 0.105f).coerceIn(dp(12.5f), dp(19f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.10f).coerceIn(m.sp(13.5f, 13f), m.sp(19f, 16f))
+            typeface = boldTypeface
         }
         val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.warmAccent
-            textSize = (chartRect.height() * 0.075f).coerceIn(dp(10f), dp(13.5f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.078f).coerceIn(m.sp(11.5f, 11f), m.sp(14.5f, 13f))
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(12.5f))
+            textSize = (chartRect.height() * 0.072f).coerceIn(m.sp(11f, 10.5f), m.sp(13f, 11.5f))
         }
 
         val headerY = chartRect.top + p + titlePaint.textSize * 0.85f
-        canvas.drawText(
-            "Hourly Temperature · High ${WeatherFormatters.formatTempShort(day.highC, units)} / Low ${WeatherFormatters.formatTempShort(day.lowC, units)}",
-            cLeft,
-            headerY,
-            titlePaint,
-        )
-        canvas.drawText(
-            "Feels ${WeatherFormatters.formatTempShort(feelsMin, units)} – ${WeatherFormatters.formatTempShort(feelsMax, units)} · Swing $swingDisplay°",
-            cRight,
-            headerY,
-            rangePaint,
-        )
+        val leftHeader = "${AppStrings.tr("Temp", "Temp.")} · ${AppStrings.tr("H", "Max")} ${WeatherFormatters.formatTempShort(day.highC, units)} / ${AppStrings.tr("L", "Min")} ${WeatherFormatters.formatTempShort(day.lowC, units)}"
+        val rightHeader = "${AppStrings.tr("Feels", "Odczuw.")} ${WeatherFormatters.formatTempShort(feelsMin, units)}–${WeatherFormatters.formatTempShort(feelsMax, units)} · Δ$swingDisplay°"
+        val rightHeaderW = min(rangePaint.measureText(rightHeader), chartInnerW * 0.45f)
+        drawFittedText(canvas, leftHeader, cLeft, headerY, titlePaint, (chartInnerW - rightHeaderW - m.u(10f)).coerceAtLeast(60f), m.sp(12f, 11.5f))
+        drawFittedText(canvas, rightHeader, cRight, headerY, rangePaint, rightHeaderW + m.u(4f), m.sp(10.5f, 10f))
 
-        val subY = headerY + subPaint.textSize * 1.35f
-        canvas.drawText("24-hour temperature curve & feels-like · 3-hour blocks", cLeft, subY, subPaint)
+        val subY = headerY + subPaint.textSize * 1.28f
+        val showChartSub = chartRect.height() >= 170f
+        if (showChartSub) {
+            drawFittedText(canvas, AppStrings.tr("24-hour temperature curve & feels-like · 3-hour blocks", "Wykres temperatury i odczuwalnej (24h) · co 3 godz."), cLeft, subY, subPaint, chartInnerW, m.sp(10f, 10f))
+        }
 
-        val plotTop = subY + dp(22f)
-        val axisBlockH = subPaint.textSize * 2.55f
-        val plotBottom = (chartRect.bottom - p - axisBlockH).coerceAtLeast(plotTop + dp(28f))
-        val plotH = (plotBottom - plotTop).coerceAtLeast(24f)
+        val plotTop = (if (showChartSub) subY else headerY) + m.u(20f).coerceAtLeast(16f)
+        val axisBlockH = subPaint.textSize * 2.45f
+        val plotBottom = (chartRect.bottom - p - axisBlockH).coerceAtLeast(plotTop + 24f)
+        val plotH = (plotBottom - plotTop).coerceAtLeast(22f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.guideLine
-            strokeWidth = dp(1f)
-            pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
         }
         canvas.drawLine(cLeft, plotTop + plotH * 0.15f, cRight, plotTop + plotH * 0.15f, guidePaint)
         canvas.drawLine(cLeft, plotTop + plotH * 0.85f, cRight, plotTop + plotH * 0.85f, guidePaint)
@@ -1551,8 +1914,8 @@ class OneUiCarSurfaceRenderer(
         val minT = (day.lowC - 1).toFloat()
         val maxT = (day.highC + 1).toFloat()
         val spanT = (maxT - minT).coerceAtLeast(4f)
-        val insetX = dp(20f)
-        val usableW = (cRight - cLeft - insetX * 2f).coerceAtLeast(40f)
+        val insetX = m.u(18f).coerceIn(14f, 24f)
+        val usableW = (chartInnerW - insetX * 2f).coerceAtLeast(40f)
         val stepX = usableW / (timeline.size - 1).coerceAtLeast(1)
 
         val ptsX = FloatArray(timeline.size)
@@ -1574,28 +1937,34 @@ class OneUiCarSurfaceRenderer(
 
         val linePath = Path()
         val areaPath = Path()
-        if (timeline.isNotEmpty()) {
-            linePath.moveTo(ptsX[0], ptsY[0])
-            areaPath.moveTo(ptsX[0], plotBottom)
-            areaPath.lineTo(ptsX[0], ptsY[0])
-            for (i in 0 until timeline.size - 1) {
-                val midX = (ptsX[i] + ptsX[i + 1]) * 0.5f
-                linePath.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
-                areaPath.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
-            }
-            areaPath.lineTo(ptsX.last(), plotBottom)
-            areaPath.close()
+        linePath.moveTo(ptsX[0], ptsY[0])
+        areaPath.moveTo(ptsX[0], plotBottom)
+        areaPath.lineTo(ptsX[0], ptsY[0])
+        for (i in 0 until timeline.size - 1) {
+            val midX = (ptsX[i] + ptsX[i + 1]) * 0.5f
+            linePath.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
+            areaPath.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
         }
+        areaPath.lineTo(ptsX.last(), plotBottom)
+        areaPath.close()
 
         val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, plotTop, 0f, plotBottom, fillTopColor, fillBotColor, Shader.TileMode.CLAMP)
+            shader = LinearGradient(
+                0f,
+                plotTop,
+                0f,
+                plotBottom.coerceAtLeast(plotTop + 1f),
+                fillTopColor,
+                fillBotColor,
+                Shader.TileMode.CLAMP,
+            )
         }
         canvas.drawPath(areaPath, areaPaint)
 
         val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = lineColor
             style = Paint.Style.STROKE
-            strokeWidth = dp(3f)
+            strokeWidth = m.u(3f).coerceIn(2.4f, 4f)
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -1605,62 +1974,65 @@ class OneUiCarSurfaceRenderer(
         val nodeInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.cardBg }
         val tempValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(13f))
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = (chartRect.height() * 0.074f).coerceIn(m.sp(11f, 10.5f), m.sp(14f, 12.5f))
+            typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val timeAxisPaint = Paint(subPaint).apply { textAlign = Paint.Align.CENTER }
         val feelsAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.feelsAccent
-            textSize = (chartRect.height() * 0.06f).coerceIn(dp(8.5f), dp(11.5f))
+            textSize = (chartRect.height() * 0.066f).coerceIn(m.sp(10.5f, 10f), m.sp(12.5f, 11f))
             textAlign = Paint.Align.CENTER
         }
 
+        val narrowSteps = stepX < 56f
+        val veryNarrowSteps = stepX < 48f
+        val nodeR = m.u(4.6f).coerceIn(3.6f, 6f)
         timeline.forEachIndexed { idx, slot ->
             val x = ptsX[idx]
             val y = ptsY[idx]
-            canvas.drawCircle(x, y, dp(4.8f), nodeOuter)
-            canvas.drawCircle(x, y, dp(2.2f), nodeInner)
+            canvas.drawCircle(x, y, nodeR, nodeOuter)
+            canvas.drawCircle(x, y, nodeR * 0.46f, nodeInner)
             canvas.drawText(
                 WeatherFormatters.formatTempShort(slot.tempC, units),
                 x,
-                y - dp(8f),
+                y - m.u(7.5f).coerceAtLeast(6f),
                 tempValPaint,
             )
-            canvas.drawText(slot.hourLabel, x, plotBottom + subPaint.textSize * 1.25f, timeAxisPaint)
-            canvas.drawText(
-                "FL ${WeatherFormatters.formatTempShort(slot.feelsLikeC, units)}",
-                x,
-                plotBottom + subPaint.textSize * 2.35f,
-                feelsAxisPaint,
-            )
+            val axisLbl = compactHourLabel(slot.hourLabel, narrowSteps)
+            drawFittedText(canvas, axisLbl, x, plotBottom + subPaint.textSize * 1.18f, timeAxisPaint, stepX * 0.94f, 9.5f)
+            val flText = if (veryNarrowSteps) {
+                WeatherFormatters.formatTempShort(slot.feelsLikeC, units)
+            } else {
+                "${AppStrings.tr("FL", "Od")} ${WeatherFormatters.formatTempShort(slot.feelsLikeC, units)}"
+            }
+            drawFittedText(canvas, flText, x, plotBottom + subPaint.textSize * 2.28f, feelsAxisPaint, stepX * 0.94f, 9.5f)
         }
 
         // 3) Bottom 4 Dedicated Temperature Metric Tiles
-        val isWide = totalW >= totalH * 1.15f
-        val cols = if (isWide) 4 else 2
-        val rows = if (isWide) 1 else 2
+        val cols = if (isWideTiles) 4 else 2
+        val rows = if (isWideTiles) 1 else 2
         val mGap = gap * 0.85f
-        val tileW = (metricsRect.width() - mGap * (cols - 1)) / cols
-        val tileH = (metricsRect.height() - mGap * (rows - 1)) / rows
-        val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
+        val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
+        val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
+        val subCorner = (corner * 0.85f).coerceIn(12f, min(tileW, tileH) * 0.28f)
 
         val (frostTitle, frostDetail, frostColor) = when {
-            day.lowC <= 1 -> Triple("Freeze Risk", "Watch for black ice", theme.rainAccent)
-            day.lowC <= 4 -> Triple("Cold Bridges", "Near-frost at dawn", Color.parseColor("#2563EB"))
-            day.highC >= 26 -> Triple("High Heat", "Heavy cabin AC load", theme.warnStatus)
-            else -> Triple("No Frost Risk", "Normal tire grip", theme.dryStatus)
+            day.lowC <= 1 -> Triple(AppStrings.tr("Freeze Risk", "Ryzyko mrozu"), AppStrings.tr("Watch for black ice", "Uwaga na gołoledź"), theme.rainAccent)
+            day.lowC <= 4 -> Triple(AppStrings.tr("Cold Bridges", "Zimne mosty"), AppStrings.tr("Near-frost at dawn", "Przymrozek o świcie"), Color.parseColor("#2563EB"))
+            day.highC >= 26 -> Triple(AppStrings.tr("High Heat", "Upał"), AppStrings.tr("Heavy cabin AC load", "Mocna klimatyzacja"), theme.warnStatus)
+            else -> Triple(AppStrings.tr("No Frost Risk", "Brak mrozu"), AppStrings.tr("Normal tire grip", "Dobra przyczepność"), theme.dryStatus)
         }
 
         val tiles = listOf(
-            Triple("Day High", WeatherFormatters.formatTemp(day.highC, units), "Peak at 15:00") to Color.WHITE,
-            Triple("Overnight Low", WeatherFormatters.formatTemp(day.lowC, units), "Coldest at 06:00") to theme.rainAccent,
+            Triple(AppStrings.tr("Day High", "Maks. dzień"), WeatherFormatters.formatTemp(day.highC, units), AppStrings.tr("Peak at 15:00", "Szczyt o 15:00")) to Color.WHITE,
+            Triple(AppStrings.tr("Overnight Low", "Min. noc"), WeatherFormatters.formatTemp(day.lowC, units), AppStrings.tr("Coldest at 06:00", "Najzimniej 06:00")) to theme.rainAccent,
             Triple(
-                "Feels Like",
+                AppStrings.tr("Feels Like", "Odczuwalna"),
                 "${WeatherFormatters.formatTempShort(feelsMin, units)} – ${WeatherFormatters.formatTempShort(feelsMax, units)}",
-                if (day.rainChance >= 60) "Damp chill factor" else "Steady comfort",
+                if (day.rainChance >= 60) AppStrings.tr("Damp chill factor", "Chłodniej przez wilgoć") else AppStrings.tr("Steady comfort", "Stabilny komfort"),
             ) to theme.textPrimary,
-            Triple("Road & Frost", frostTitle, frostDetail) to frostColor,
+            Triple(AppStrings.tr("Road & Frost", "Droga i mróz"), frostTitle, frostDetail) to frostColor,
         )
 
         tiles.forEachIndexed { idx, (info, valColor) ->
@@ -1675,8 +2047,8 @@ class OneUiCarSurfaceRenderer(
                     shader = LinearGradient(
                         tr.left,
                         tr.top,
-                        tr.right,
-                        tr.bottom,
+                        tr.right.coerceAtLeast(tr.left + 1f),
+                        tr.bottom.coerceAtLeast(tr.top + 1f),
                         intArrayOf(
                             Color.parseColor(if (theme.isDark) "#542B12" else "#D97706"),
                             Color.parseColor(if (theme.isDark) "#26150C" else "#B45309"),
@@ -1690,30 +2062,26 @@ class OneUiCarSurfaceRenderer(
                 drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
-            val tp = dp(11f).coerceAtMost(tileH * 0.14f)
+            val tp = m.u(10f).coerceIn(7f, tileH * 0.13f)
+            val innerW = (tileW - tp * 2f).coerceAtLeast(40f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#FEF3C7") else theme.textSecondary
-                textSize = (tileH * 0.145f).coerceIn(dp(9.5f), dp(12.5f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.16f).coerceIn(m.sp(11f, 10.5f), m.sp(13.5f, 12f))
+                typeface = boldTypeface
             }
             val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = valColor
-                textSize = (tileH * 0.24f).coerceIn(dp(12.5f), dp(21f))
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = (tileH * 0.25f).coerceIn(m.sp(14.5f, 13.5f), m.sp(22f, 19f))
+                typeface = boldTypeface
             }
             val detPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#FEF3C7") else theme.textDetail
-                textSize = (tileH * 0.14f).coerceIn(dp(9f), dp(12f))
+                textSize = (tileH * 0.15f).coerceIn(m.sp(10.5f, 10f), m.sp(13f, 11.5f))
             }
 
-            val maxValChars = ((tileW - tp * 2f) / (valPaint.textSize * 0.56f)).toInt().coerceAtLeast(10)
-            val maxDetChars = ((tileW - tp * 2f) / (detPaint.textSize * 0.56f)).toInt().coerceAtLeast(12)
-            val clippedVal = if (info.second.length > maxValChars) info.second.take(maxValChars - 1) + "…" else info.second
-            val clippedDet = if (info.third.length > maxDetChars) info.third.take(maxDetChars - 1) + "…" else info.third
-
-            canvas.drawText(info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint)
-            canvas.drawText(clippedVal, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint)
-            canvas.drawText(clippedDet, tr.left + tp, tr.bottom - tp * 0.72f, detPaint)
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 10f))
+            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, m.sp(12.5f, 12f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.68f, detPaint, innerW, m.sp(10f, 10f))
         }
     }
 
@@ -1722,7 +2090,7 @@ class OneUiCarSurfaceRenderer(
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.cardStroke
             style = Paint.Style.STROKE
-            strokeWidth = dp(1f)
+            strokeWidth = 1f
         }
         canvas.drawRoundRect(rect, corner, corner, fill)
         canvas.drawRoundRect(rect, corner, corner, stroke)
@@ -1737,6 +2105,7 @@ class OneUiCarSurfaceRenderer(
     ) {
         canvas.drawColor(theme.radarBg)
 
+        val m = CarMetrics(safe, dpi)
         val cx = safe.centerX()
         val cy = safe.centerY()
         val radius = min(safe.width(), safe.height()) * 0.46f
@@ -1748,7 +2117,9 @@ class OneUiCarSurfaceRenderer(
             bundle.cityId == city.id &&
             bundle.provider == provider &&
             bundle.isDark == theme.isDark &&
-            !bundle.bitmap.isRecycled
+            !bundle.bitmap.isRecycled &&
+            bundle.bitmap.width > 0 &&
+            bundle.bitmap.height > 0
 
         if (hasLiveBitmap && bundle != null) {
             val bmp = bundle.bitmap
@@ -1768,9 +2139,9 @@ class OneUiCarSurfaceRenderer(
         } else {
             val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.radarGrid
-                strokeWidth = dp(1f)
+                strokeWidth = 1f
             }
-            val step = dp(42f)
+            val step = m.u(42f).coerceAtLeast(28f)
             var gx = safe.left
             while (gx < safe.right) {
                 canvas.drawLine(gx, 0f, gx, surfaceHeight.toFloat(), gridPaint)
@@ -1784,13 +2155,13 @@ class OneUiCarSurfaceRenderer(
 
             val roadPrimary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.radarRoadPrimary
-                strokeWidth = dp(3f)
+                strokeWidth = m.u(3f).coerceAtLeast(2f)
                 strokeCap = Paint.Cap.ROUND
                 style = Paint.Style.STROKE
             }
             val roadSecondary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.radarRoadSecondary
-                strokeWidth = dp(1.6f)
+                strokeWidth = m.u(1.6f).coerceAtLeast(1.2f)
                 style = Paint.Style.STROKE
             }
             canvas.drawLine(cx - radius * 0.15f, safe.top, cx + radius * 0.18f, safe.bottom, roadPrimary)
@@ -1801,8 +2172,8 @@ class OneUiCarSurfaceRenderer(
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.radarRing
             style = Paint.Style.STROKE
-            strokeWidth = dp(1.2f)
-            pathEffect = DashPathEffect(floatArrayOf(dp(5f), dp(6f)), 0f)
+            strokeWidth = 1.2f
+            pathEffect = DashPathEffect(floatArrayOf(5f, 6f), 0f)
         }
         canvas.drawCircle(cx, cy, radius * 0.42f, ringPaint)
         canvas.drawCircle(cx, cy, radius * 0.84f, ringPaint)
@@ -1822,7 +2193,7 @@ class OneUiCarSurfaceRenderer(
             for ((ox, oy, intensity) in cells) {
                 val sx = cx + ox * radius + drift * 0.9f
                 val sy = cy + oy * radius - drift * 0.55f
-                val cr = radius * (0.42f + intensity * 0.18f)
+                val cr = (radius * (0.42f + intensity * 0.18f)).coerceAtLeast(1f)
                 val colors = if (intensity >= 0.85f) {
                     intArrayOf(
                         Color.argb(200, 249, 115, 22),
@@ -1849,10 +2220,10 @@ class OneUiCarSurfaceRenderer(
         val discRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#2563EB")
             style = Paint.Style.STROKE
-            strokeWidth = dp(2.8f)
+            strokeWidth = m.u(2.6f).coerceIn(2f, 3.5f)
         }
         val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
-        val r = dp(13f)
+        val r = m.u(13f).coerceIn(10f, 18f)
         canvas.drawCircle(cx, cy, r, discBg)
         canvas.drawCircle(cx, cy, r, discRing)
         val chevron = Path().apply {
@@ -1865,8 +2236,8 @@ class OneUiCarSurfaceRenderer(
         canvas.drawPath(chevron, arrowPaint)
 
         // Floating One UI Radar HUD Card at Bottom
-        val hudPad = dp(14f)
-        val hudH = dp(52f)
+        val hudPad = m.u(12f).coerceIn(8f, 18f)
+        val hudH = m.u(50f).coerceIn(42f, 62f)
         val hudRect = RectF(
             safe.left + hudPad,
             safe.bottom - hudPad - hudH,
@@ -1877,44 +2248,42 @@ class OneUiCarSurfaceRenderer(
         val hudBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.hudStroke
             style = Paint.Style.STROKE
-            strokeWidth = dp(1f)
+            strokeWidth = 1f
         }
-        canvas.drawRoundRect(hudRect, dp(18f), dp(18f), hudBg)
-        canvas.drawRoundRect(hudRect, dp(18f), dp(18f), hudBorder)
+        val hudCorner = m.u(16f).coerceIn(12f, 22f)
+        canvas.drawRoundRect(hudRect, hudCorner, hudCorner, hudBg)
+        canvas.drawRoundRect(hudRect, hudCorner, hudCorner, hudBorder)
 
         val offsetLabel = if (hasLiveBitmap && bundle != null) {
             bundle.frameLabel
         } else {
             when {
-                offsetMin in -2..2 -> "Now"
+                offsetMin in -2..2 -> AppStrings.nowLabel()
                 offsetMin > 0 -> "+$offsetMin min"
                 else -> "$offsetMin min"
             }
         }
         val hudTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = dp(14f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(14.5f, 13f)
+            typeface = boldTypeface
         }
         val hudSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = dp(13f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = m.sp(13.5f, 12f)
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
+        val hudInnerPad = m.u(14f).coerceIn(10f, 20f)
+        val hudInnerW = (hudRect.width() - hudInnerPad * 2f).coerceAtLeast(100f)
+        val rightText = "$offsetLabel · ${WeatherFormatters.formatRainRate(city.rainRateMmH, units)}"
+        val leftText = "${provider.radarLabel} · ${city.name} (${AppStrings.localizeRainHeadline(city.rainSummaryHeadline)})"
+        val rightMaxW = min(hudSub.measureText(rightText), hudInnerW * 0.44f)
+        val leftMaxW = (hudInnerW - rightMaxW - m.u(12f)).coerceAtLeast(60f)
         val textY = hudRect.centerY() + hudTitle.textSize * 0.35f
-        canvas.drawText(
-            "${provider.radarLabel} · ${city.name} (${city.rainSummaryHeadline})",
-            hudRect.left + dp(16f),
-            textY,
-            hudTitle,
-        )
-        canvas.drawText(
-            "$offsetLabel · ${WeatherFormatters.formatRainRate(city.rainRateMmH, units)}",
-            hudRect.right - dp(16f),
-            textY,
-            hudSub,
-        )
+
+        drawFittedText(canvas, leftText, hudRect.left + hudInnerPad, textY, hudTitle, leftMaxW, m.sp(11.5f, 11f))
+        drawFittedText(canvas, rightText, hudRect.right - hudInnerPad, textY, hudSub, rightMaxW + m.u(4f), m.sp(11f, 10.5f))
     }
 
     private fun drawOneUiWeatherGlyph(
@@ -1925,12 +2294,12 @@ class OneUiCarSurfaceRenderer(
         condition: WeatherCondition,
         onLightSurface: Boolean = false,
     ) {
-        val r = size * 0.5f
+        val r = (size * 0.5f).coerceAtLeast(4f)
 
         if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
             val sunX = if (condition == WeatherCondition.CLEAR) cx else cx + r * 0.34f
             val sunY = if (condition == WeatherCondition.CLEAR) cy else cy - r * 0.28f
-            val sunR = if (condition == WeatherCondition.CLEAR) r * 0.55f else r * 0.36f
+            val sunR = (if (condition == WeatherCondition.CLEAR) r * 0.55f else r * 0.36f).coerceAtLeast(2f)
             val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     sunX - sunR,
@@ -1977,7 +2346,7 @@ class OneUiCarSurfaceRenderer(
         ) {
             val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor(if (onLightSurface) "#0284C7" else "#38BDF8")
-                strokeWidth = (size * 0.068f).coerceAtLeast(dp(2.2f))
+                strokeWidth = (size * 0.068f).coerceAtLeast(1.8f)
                 strokeCap = Paint.Cap.ROUND
             }
             val offsets = listOf(-0.34f, 0.0f, 0.34f)

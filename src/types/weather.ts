@@ -115,6 +115,7 @@ export interface WeatherCityData {
     lng: number;
   };
   localTimeLabel: string;
+  isCurrentLocation?: boolean;
   dataSource?: WeatherProvider | 'sample';
   apiVersion?: string;
   lastUpdatedIso?: string;

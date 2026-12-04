@@ -12,6 +12,15 @@ import type {
   WeatherProvider,
 } from '../types/weather';
 import { classifyRainIntensity, getWiperForRain } from '../data/weatherData';
+import {
+  deriveLocalizedDrivingAdvisory,
+  deriveLocalizedRainHeadline,
+  getApiLang,
+  getLocaleTag,
+  isPolishLocale,
+  tr,
+  translateCondition,
+} from '../i18n/translations';
 
 export interface GeocodedPlace {
   name: string;
@@ -19,6 +28,7 @@ export interface GeocodedPlace {
   country: string;
   lat: number;
   lng: number;
+  placeType?: string;
 }
 
 export interface LiveWeatherFetchResult {
@@ -54,39 +64,38 @@ function computeDewPointC(tempC: number, humidityPct: number): number {
 }
 
 function mapWmoCode(code: number): { condition: WeatherCondition; label: string } {
-  if (code === 0) return { condition: 'clear', label: 'Clear Skies' };
-  if (code === 1 || code === 2) return { condition: 'partly-cloudy', label: 'Partly Cloudy' };
-  if (code === 3) return { condition: 'cloudy', label: 'Overcast' };
-  if (code === 45 || code === 48) return { condition: 'fog', label: 'Fog & Mist' };
-  if (code >= 51 && code <= 57) return { condition: 'drizzle', label: 'Light Drizzle' };
-  if (code === 61 || code === 63 || code === 80 || code === 81) {
-    return { condition: 'rain', label: 'Steady Rain' };
-  }
-  if (code === 65 || code === 66 || code === 67 || code === 82) {
-    return { condition: 'heavy-rain', label: 'Heavy Rain' };
-  }
-  if (code >= 71 && code <= 77 || code === 85 || code === 86) {
-    return { condition: 'drizzle', label: 'Wintry Mix' };
-  }
-  if (code >= 95) return { condition: 'thunderstorm', label: 'Thunderstorm' };
-  return { condition: 'cloudy', label: 'Cloudy' };
+  let condition: WeatherCondition = 'cloudy';
+  let fallback = 'Cloudy';
+  if (code === 0) { condition = 'clear'; fallback = 'Clear Skies'; }
+  else if (code === 1 || code === 2) { condition = 'partly-cloudy'; fallback = 'Partly Cloudy'; }
+  else if (code === 3) { condition = 'cloudy'; fallback = 'Overcast'; }
+  else if (code === 45 || code === 48) { condition = 'fog'; fallback = 'Fog & Mist'; }
+  else if (code >= 51 && code <= 57) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
+  else if (code === 61 || code === 63 || code === 80 || code === 81) { condition = 'rain'; fallback = 'Steady Rain'; }
+  else if (code === 65 || code === 66 || code === 67 || code === 82) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
+  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return { condition: 'drizzle', label: tr('Wintry Mix', 'Opady mieszane') };
+  } else if (code >= 95) { condition = 'thunderstorm'; fallback = 'Thunderstorm'; }
+  return { condition, label: translateCondition(condition, fallback) };
 }
 
 function mapOwmCode(id: number, rawDesc?: string): { condition: WeatherCondition; label: string } {
   const pretty = rawDesc
-    ? rawDesc.replace(/\b\w/g, (c) => c.toUpperCase())
+    ? rawDesc.charAt(0).toUpperCase() + rawDesc.slice(1)
     : '';
-  if (id >= 200 && id < 300) return { condition: 'thunderstorm', label: pretty || 'Thunderstorm' };
-  if (id >= 300 && id < 400) return { condition: 'drizzle', label: pretty || 'Light Drizzle' };
-  if (id === 500 || id === 501 || id === 520 || id === 521) {
-    return { condition: 'rain', label: pretty || 'Rain Showers' };
+  let condition: WeatherCondition = 'cloudy';
+  let fallback = 'Overcast';
+  if (id >= 200 && id < 300) { condition = 'thunderstorm'; fallback = 'Thunderstorm'; }
+  else if (id >= 300 && id < 400) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
+  else if (id === 500 || id === 501 || id === 520 || id === 521) { condition = 'rain'; fallback = 'Rain Showers'; }
+  else if (id >= 502 && id < 600) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
+  else if (id >= 600 && id < 700) {
+    return { condition: 'drizzle', label: pretty || tr('Snow / Mix', 'Śnieg / deszcz') };
   }
-  if (id >= 502 && id < 600) return { condition: 'heavy-rain', label: pretty || 'Heavy Rain' };
-  if (id >= 600 && id < 700) return { condition: 'drizzle', label: pretty || 'Snow / Mix' };
-  if (id >= 700 && id < 800) return { condition: 'fog', label: pretty || 'Fog & Haze' };
-  if (id === 800) return { condition: 'clear', label: pretty || 'Clear Skies' };
-  if (id === 801 || id === 802) return { condition: 'partly-cloudy', label: pretty || 'Partly Cloudy' };
-  return { condition: 'cloudy', label: pretty || 'Overcast' };
+  else if (id >= 700 && id < 800) { condition = 'fog'; fallback = 'Fog & Haze'; }
+  else if (id === 800) { condition = 'clear'; fallback = 'Clear Skies'; }
+  else if (id === 801 || id === 802) { condition = 'partly-cloudy'; fallback = 'Partly Cloudy'; }
+  return { condition, label: pretty || translateCondition(condition, fallback) };
 }
 
 function deriveRoadCondition(rainMmH: number, peak60m: number): RoadCondition {
@@ -101,38 +110,7 @@ function deriveRainHeadline(nowcast: RainMinutePoint[], cityName: string): {
   headline: string;
   subtext: string;
 } {
-  const current = nowcast[0]?.mmPerHour ?? 0;
-  const peakPoint = nowcast.reduce((best, pt) => (pt.mmPerHour > best.mmPerHour ? pt : best), nowcast[0]);
-  const peak = peakPoint?.mmPerHour ?? 0;
-
-  if (peak < 0.15) {
-    return {
-      headline: 'No rain expected this hour',
-      subtext: `Dry pavement expected across ${cityName} for the next 60 minutes.`,
-    };
-  }
-
-  if (current < 0.15) {
-    const startPt = nowcast.find((p) => p.mmPerHour >= 0.15);
-    const startMin = startPt?.minuteOffset ?? 15;
-    return {
-      headline: `Rain starting in ${startMin} min`,
-      subtext: `Precipitation peaking at ${peak.toFixed(1)} mm/h around +${peakPoint.minuteOffset}m.`,
-    };
-  }
-
-  const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.15);
-  if (endPt) {
-    return {
-      headline: `${current >= 2.2 ? 'Rain' : 'Light rain'} ending in ${endPt.minuteOffset} min`,
-      subtext: `Tapering from ${current.toFixed(1)} mm/h; drier pavement expected after +${endPt.minuteOffset}m.`,
-    };
-  }
-
-  return {
-    headline: peak >= 6.5 ? 'Heavy rain for the next hour' : 'Steady rain for the next hour',
-    subtext: `Continuous rainfall peaking around ${peak.toFixed(1)} mm/h across ${cityName}.`,
-  };
+  return deriveLocalizedRainHeadline(nowcast, cityName);
 }
 
 function deriveDrivingAdvisory(
@@ -141,25 +119,7 @@ function deriveDrivingAdvisory(
   gustKmh: number,
   tempC: number
 ): string {
-  if (tempC <= 1 && road !== 'Dry') {
-    return 'Near-freezing wet roads; watch for black ice on bridges and overpasses.';
-  }
-  if (road === 'Standing Water') {
-    return 'Heavy spray and pooling risk; reduce expressway speed to avoid hydroplaning.';
-  }
-  if (visKm < 3.5) {
-    return `Reduced visibility (${visKm.toFixed(1)} km); use dipped headlights and widen following distance.`;
-  }
-  if (gustKmh >= 45) {
-    return `Strong crosswind gusts up to ${Math.round(gustKmh)} km/h on bridges and open highways.`;
-  }
-  if (road === 'Wet') {
-    return 'Wet tarmac with moderate tire spray; allow extra braking distance.';
-  }
-  if (road === 'Damp') {
-    return 'Slightly slick surface markings; intermittent wipers recommended.';
-  }
-  return 'Good driving visibility and dry road surface along main routes.';
+  return deriveLocalizedDrivingAdvisory(road, visKm, gustKmh, tempC);
 }
 
 function formatDayShort(isoDateStr: string, idx: number): { day: string; date: string } {
@@ -168,19 +128,23 @@ function formatDayShort(isoDateStr: string, idx: number): { day: string; date: s
     parts.length === 3
       ? new Date(parts[0], parts[1] - 1, parts[2])
       : new Date(Date.now() + idx * 86400000);
-  const day =
+  const locale = getLocaleTag();
+  let day =
     idx === 0
-      ? 'Today'
-      : dt.toLocaleDateString('en-US', { weekday: 'short' });
-  const date = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      ? tr('Today', 'Dziś')
+      : dt.toLocaleDateString(locale, { weekday: 'short' }).replace(/\.$/, '');
+  if (isPolishLocale() && idx > 0 && day.length > 0) {
+    day = day.charAt(0).toUpperCase() + day.slice(1);
+  }
+  const date = dt.toLocaleDateString(locale, { month: 'short', day: 'numeric' }).replace(/\.$/, '');
   return { day, date };
 }
 
 function computeRainWindow(slots: DayRainSlot[]): string {
   const wet = slots.filter((s) => s.mmPerHour >= 0.12 || s.rainChance >= 45);
-  if (wet.length === 0) return 'Dry all day';
-  if (wet.length >= 6) return 'Most of day';
-  if (wet.length === 1) return `Around ${wet[0].hourLabel}`;
+  if (wet.length === 0) return tr('Dry all day', 'Sucho cały dzień');
+  if (wet.length >= 6) return tr('Most of day', 'Większość dnia');
+  if (wet.length === 1) return tr(`Around ${wet[0].hourLabel}`, `Około ${wet[0].hourLabel}`);
   return `${wet[0].hourLabel} – ${wet[wet.length - 1].hourLabel}`;
 }
 
@@ -382,7 +346,7 @@ function normalizeOpenMeteo(
       highC,
       rainChance,
       rainTotalMm,
-      rainWindow: dayRainSlots.length === 8 ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Showers likely' : 'Dry all day',
+      rainWindow: dayRainSlots.length === 8 ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? tr('Showers likely', 'Możliwe opady') : tr('Dry all day', 'Sucho cały dzień'),
       windKmh: Math.round(Number(dy.wind_speed_10m_max?.[idx] ?? windKmh)),
       dayRainSlots: dayRainSlots.length === 8 ? dayRainSlots : undefined,
       dayTempSlots: dayTempSlots.length === 8 ? dayTempSlots : undefined,
@@ -555,7 +519,7 @@ function normalizeOpenWeatherOneCall(
       highC: Math.round(Number(tObj.max ?? tempC + 3)),
       rainChance,
       rainTotalMm,
-      rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Intermittent showers' : 'Dry all day',
+      rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? tr('Intermittent showers', 'Przelotne opady') : tr('Dry all day', 'Sucho cały dzień'),
       windKmh: Math.round(Number(d.wind_speed ?? 3) * 3.6),
       dayRainSlots,
       dayTempSlots,
@@ -728,7 +692,7 @@ function normalizeOpenWeather25(
         highC,
         rainChance,
         rainTotalMm,
-        rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Showers likely' : 'Dry all day',
+        rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? tr('Showers likely', 'Możliwe opady') : tr('Dry all day', 'Sucho cały dzień'),
         windKmh: maxWind,
         dayRainSlots,
         dayTempSlots,
@@ -837,9 +801,10 @@ export async function fetchLiveWeatherForCity(
   provider: WeatherProvider
 ): Promise<LiveWeatherFetchResult> {
   const { lat, lng } = city.coordinates;
+  const lang = getApiLang();
   const proxyUrl = `/api/weather?provider=${encodeURIComponent(provider)}&lat=${encodeURIComponent(
     lat.toFixed(4)
-  )}&lng=${encodeURIComponent(lng.toFixed(4))}`;
+  )}&lng=${encodeURIComponent(lng.toFixed(4))}&lang=${lang}`;
 
   try {
     const res = await fetch(proxyUrl, { headers: { Accept: 'application/json' } });
@@ -968,22 +933,23 @@ export async function fetchRainViewerManifest(): Promise<RainViewerManifest | nu
   return cachedManifest;
 }
 
-export async function geocodeCity(
+export async function searchPlaces(
   query: string,
   provider: WeatherProvider
-): Promise<GeocodedPlace | null> {
+): Promise<GeocodedPlace[]> {
   const clean = query.trim();
-  if (clean.length < 2) return null;
+  if (clean.length < 2) return [];
 
+  const lang = getApiLang();
   try {
     const res = await fetch(
-      `/api/geocode?q=${encodeURIComponent(clean)}&provider=${encodeURIComponent(provider)}`,
+      `/api/geocode?q=${encodeURIComponent(clean)}&provider=${encodeURIComponent(provider)}&lang=${lang}`,
       { headers: { Accept: 'application/json' } }
     );
     if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
       const json = (await res.json()) as { results?: GeocodedPlace[] };
       if (json.results && json.results.length > 0) {
-        return json.results[0];
+        return json.results;
       }
     }
   } catch {
@@ -993,8 +959,8 @@ export async function geocodeCity(
   try {
     const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
     url.searchParams.set('name', clean);
-    url.searchParams.set('count', '1');
-    url.searchParams.set('language', 'en');
+    url.searchParams.set('count', '6');
+    url.searchParams.set('language', lang);
     url.searchParams.set('format', 'json');
     const res = await fetch(url.toString());
     if (res.ok) {
@@ -1007,22 +973,90 @@ export async function geocodeCity(
           longitude: number;
         }>;
       };
-      const first = json.results?.[0];
-      if (first) {
-        return {
-          name: first.name,
-          region: first.admin1 || first.country || 'Metro Area',
-          country: first.country || '',
-          lat: first.latitude,
-          lng: first.longitude,
-        };
+      if (json.results && json.results.length > 0) {
+        return json.results.map((item) => ({
+          name: item.name,
+          region: item.admin1 || item.country || tr('Metro Area', 'Okolica'),
+          country: item.country || '',
+          lat: item.latitude,
+          lng: item.longitude,
+          placeType: tr('City', 'Miasto'),
+        }));
       }
     }
   } catch {
     // offline
   }
 
-  return null;
+  return [];
+}
+
+export async function geocodeCity(
+  query: string,
+  provider: WeatherProvider
+): Promise<GeocodedPlace | null> {
+  const results = await searchPlaces(query, provider);
+  return results[0] ?? null;
+}
+
+export async function reverseGeocodeCoords(
+  lat: number,
+  lng: number,
+  provider: WeatherProvider
+): Promise<GeocodedPlace> {
+  const lang = getApiLang();
+  try {
+    const res = await fetch(
+      `/api/reverse-geocode?lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(
+        lng.toFixed(5)
+      )}&provider=${encodeURIComponent(provider)}&lang=${lang}`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+      const json = (await res.json()) as { place?: GeocodedPlace };
+      if (json.place && json.place.name) {
+        return json.place;
+      }
+    }
+  } catch {
+    // fall through to browser-safe BigDataCloud reverse geocoding
+  }
+
+  try {
+    const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client');
+    url.searchParams.set('latitude', lat.toFixed(5));
+    url.searchParams.set('longitude', lng.toFixed(5));
+    url.searchParams.set('localityLanguage', lang);
+    const res = await fetch(url.toString());
+    if (res.ok) {
+      const data = (await res.json()) as {
+        city?: string;
+        locality?: string;
+        principalSubdivision?: string;
+        countryName?: string;
+      };
+      const name = data.city || data.locality || tr('Current Location', 'Bieżąca lokalizacja');
+      return {
+        name,
+        region: data.principalSubdivision || data.countryName || tr('GPS Location', 'Lokalizacja GPS'),
+        country: data.countryName || '',
+        lat,
+        lng,
+        placeType: tr('Current Location', 'Bieżąca lokalizacja'),
+      };
+    }
+  } catch {
+    // offline
+  }
+
+  return {
+    name: tr('Current Location', 'Bieżąca lokalizacja'),
+    region: `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+    country: '',
+    lat,
+    lng,
+    placeType: tr('Current Location', 'Bieżąca lokalizacja'),
+  };
 }
 
 /** Converts (lat, lng, zoom) into fractional Web Mercator Slippy Map tile coordinates */

@@ -16,6 +16,7 @@ import {
   Maximize2,
   Sun,
   Moon,
+  LocateFixed,
 } from 'lucide-react';
 import type {
   DailyForecastItem,
@@ -36,6 +37,18 @@ import {
   formatTempValue,
 } from '../data/weatherData';
 import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
+import {
+  tr,
+  translateCondition,
+  translateDayName,
+  translateHourLabel,
+  translateRainHeadline,
+  translateRainWindow,
+  translateRoadCondition,
+  translateVisibilityStatus,
+  translateWindDir,
+  translateWiper,
+} from '../i18n/translations';
 
 interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
@@ -43,9 +56,11 @@ interface AndroidAutoPreviewViewProps {
   units: UnitSystem;
   isDark: boolean;
   provider: WeatherProvider;
+  isLocating: boolean;
   rainViewerManifest: RainViewerManifest | null;
   openWeatherConfigured: boolean;
   onSelectCity: (cityId: string) => void;
+  onUseCurrentLocation: () => void;
   onToggleUnits: () => void;
   onToggleTheme: () => void;
   onSelectProvider: (provider: WeatherProvider) => void;
@@ -54,6 +69,7 @@ interface AndroidAutoPreviewViewProps {
 type AAScreen = 'canvas' | 'locations';
 type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
 type AALayoutMode = 'fullscreen' | 'coolwalk-split';
+type AAScreenPreset = '1024x600' | '800x480' | 'auto';
 
 interface CarUiPalette {
   isDark: boolean;
@@ -256,16 +272,19 @@ export function AndroidAutoPreviewView({
   units,
   isDark,
   provider,
+  isLocating,
   rainViewerManifest,
   openWeatherConfigured,
   onSelectCity,
+  onUseCurrentLocation,
   onToggleUnits,
   onToggleTheme,
   onSelectProvider,
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
-  const [layoutMode, setLayoutMode] = useState<AALayoutMode>('coolwalk-split');
+  const [layoutMode, setLayoutMode] = useState<AALayoutMode>('fullscreen');
+  const [screenPreset, setScreenPreset] = useState<AAScreenPreset>('1024x600');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -341,6 +360,7 @@ export function AndroidAutoPreviewView({
     activeCity,
     units,
     layoutMode,
+    screenPreset,
     safeDayIdx,
     isDark,
     provider,
@@ -368,10 +388,11 @@ export function AndroidAutoPreviewView({
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
-    const pad = 12;
-    const top = 58;
+    const m = createCarMetrics(rect.width, rect.height);
+    const pad = Math.max(8, Math.min(m.u(11), Math.min(rect.width, rect.height) * 0.036));
+    const top = m.contentTop;
     const totalH = Math.max(160, rect.height - pad - top);
-    const stripH = Math.min(40, totalH * 0.14);
+    const stripH = Math.max(34, Math.min(m.u(40), totalH * 0.16));
     if (clickY >= top && clickY <= top + stripH && clickX >= pad && clickX <= rect.width - pad) {
       const stripW = rect.width - pad * 2;
       const idx = Math.floor(((clickX - pad) / stripW) * activeCity.daily.length);
@@ -382,19 +403,20 @@ export function AndroidAutoPreviewView({
   };
 
   const selectedDay = activeCity.daily[safeDayIdx];
-  const themeLabel = isDark ? 'Night' : 'Day';
+  const selectedDayLabel = selectedDay ? translateDayName(selectedDay.day) : tr('Day', 'Dzień');
+  const themeLabel = isDark ? tr('Night', 'Noc') : tr('Day', 'Dzień');
   const templateStatus =
     aaScreen === 'canvas'
       ? canvasMode === 'oneui'
-        ? `NavigationTemplate · One UI Bento (${themeLabel})`
+        ? `NavigationTemplate · ${tr('Forecast', 'Prognoza')} (${themeLabel})`
         : canvasMode === 'day-rain'
-        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Rain (${themeLabel})`
+        ? `NavigationTemplate · ${selectedDayLabel} ${tr('Rain', 'Deszcz')} (${themeLabel})`
         : canvasMode === 'day-temp'
-        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Temp (${themeLabel})`
+        ? `NavigationTemplate · ${selectedDayLabel} ${tr('Temp', 'Temp.')} (${themeLabel})`
         : canvasMode === 'outlook'
-        ? `NavigationTemplate · 7-Day Outlook (${themeLabel})`
-        : `NavigationTemplate · Live Doppler Radar (${themeLabel})`
-      : `ListTemplate · Routes & Cities (${themeLabel})`;
+        ? `NavigationTemplate · ${tr('7-Day Outlook', '7 dni')} (${themeLabel})`
+        : `NavigationTemplate · ${tr('Live Doppler Radar', 'Radar opadów')} (${themeLabel})`
+      : `ListTemplate · ${tr('Saved Places', 'Zapisane miejsca')} (${themeLabel})`;
 
   const stripShell = isDark
     ? 'bg-[#1A202C]/92 border-white/15 text-white'
@@ -418,10 +440,11 @@ export function AndroidAutoPreviewView({
       <section className="bg-white dark:bg-[#151A23] rounded-[24px] px-5 py-4 border border-slate-200/80 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
-            Android Auto Car Screen Preview
+            {tr('Android Auto Car Screen Preview', 'Podgląd ekranu Android Auto')}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Live simulation of the native APK&apos;s <span className="font-mono">{templateStatus}</span>
+            {tr("Live simulation of the native APK's", 'Podgląd na żywo natywnej aplikacji:')}{' '}
+            <span className="font-mono">{templateStatus}</span>
           </p>
         </div>
 
@@ -430,11 +453,11 @@ export function AndroidAutoPreviewView({
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             {(
               [
-                { id: 'oneui', label: 'One UI' },
-                { id: 'day-rain', label: 'Day Rain' },
-                { id: 'day-temp', label: 'Day Temp' },
-                { id: 'outlook', label: '7-Day Outlook' },
-                { id: 'radar', label: 'Radar' },
+                { id: 'oneui', label: tr('Forecast', 'Prognoza') },
+                { id: 'day-rain', label: tr('Day Rain', 'Deszcz') },
+                { id: 'day-temp', label: tr('Day Temp', 'Temp.') },
+                { id: 'outlook', label: tr('7-Day Outlook', '7 dni') },
+                { id: 'radar', label: tr('Radar', 'Radar') },
               ] as const
             ).map((tab) => {
               const active = aaScreen === 'canvas' && canvasMode === tab.id;
@@ -465,8 +488,32 @@ export function AndroidAutoPreviewView({
             className="min-h-[44px] px-3.5 py-2 rounded-[14px] bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-blue-600" />}
-            <span>{isDark ? 'Night Mode' : 'Day Mode'}</span>
+            <span>{isDark ? tr('Night Mode', 'Tryb nocny') : tr('Day Mode', 'Tryb dzienny')}</span>
           </button>
+
+          {/* 7-Inch Head-Unit Resolution Preset Switcher */}
+          <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
+            {(
+              [
+                { id: '1024x600', label: '1024×600' },
+                { id: '800x480', label: '800×480' },
+                { id: 'auto', label: 'Auto' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setScreenPreset(preset.id)}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-[10px] text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  screenPreset === preset.id
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
 
           {/* Head-Unit Screen Layout Switcher */}
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
@@ -480,7 +527,7 @@ export function AndroidAutoPreviewView({
               }`}
             >
               <Columns2 className="w-3.5 h-3.5" />
-              <span>Coolwalk Split</span>
+              <span>{tr('Coolwalk Split', 'Podział Coolwalk')}</span>
             </button>
             <button
               type="button"
@@ -492,23 +539,44 @@ export function AndroidAutoPreviewView({
               }`}
             >
               <Maximize2 className="w-3.5 h-3.5" />
-              <span>Full Car Screen</span>
+              <span>{tr('Full Car Screen', 'Pełny ekran')}</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* Realistic Android Auto Widescreen Head-Unit Simulator Frame */}
-      <div className="w-full rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl">
-        <div className="w-full h-[520px] sm:h-[560px] rounded-[24px] bg-[#080B10] overflow-hidden flex">
-          {/* Authentic Android Auto Left Taskbar Dock (always dark per Android Auto Coolwalk spec) */}
-          <div className="w-[62px] shrink-0 bg-[#07090E] border-r border-white/[0.06] py-4 flex flex-col items-center justify-between select-none">
-            <div className="flex flex-col items-center gap-1">
-              <span className="font-display text-xs font-semibold text-white/90 tabular-nums">
-                11:37
-              </span>
-              <span className="text-[10px] text-slate-400">5G</span>
-            </div>
+      {/* Realistic Android Auto 7-Inch / Widescreen Head-Unit Simulator Frame */}
+      <div className="w-full overflow-x-auto pb-1">
+        <div
+          className={`mx-auto rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl transition-[max-width] duration-200 ${
+            screenPreset === '800x480'
+              ? 'w-full max-w-[832px]'
+              : screenPreset === '1024x600'
+              ? 'w-full max-w-[1056px]'
+              : 'w-full'
+          }`}
+        >
+          <div
+            className={`w-full rounded-[24px] bg-[#080B10] overflow-hidden flex transition-[height] duration-200 ${
+              screenPreset === '800x480'
+                ? 'h-[480px]'
+                : screenPreset === '1024x600'
+                ? 'h-[560px] sm:h-[600px]'
+                : 'h-[520px] sm:h-[560px]'
+            }`}
+          >
+            {/* Authentic Android Auto Left Taskbar Dock (always dark per Android Auto Coolwalk spec) */}
+            <div
+              className={`${
+                screenPreset === '800x480' ? 'w-[54px]' : 'w-[62px]'
+              } shrink-0 bg-[#07090E] border-r border-white/[0.06] py-3.5 flex flex-col items-center justify-between select-none`}
+            >
+              <div className="flex flex-col items-center gap-1">
+                <span className="font-display text-xs font-semibold text-white/90 tabular-nums">
+                  11:37
+                </span>
+                <span className="text-[10px] text-slate-400">5G</span>
+              </div>
 
             <div className="flex flex-col items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center">
@@ -520,16 +588,16 @@ export function AndroidAutoPreviewView({
               <div className="w-10 h-10 rounded-full bg-green-500/20 text-green-400 flex items-center justify-center">
                 <Phone className="w-4 h-4" />
               </div>
-              {/* Active One UI Weather App Icon */}
+              {/* Active Auto Weather App Icon */}
               <button
                 type="button"
                 onClick={() => setAaScreen('canvas')}
-                title="One UI Weather"
+                title={tr('Auto Weather', 'Pogoda Auto')}
                 className="w-11 h-11 rounded-[14px] bg-gradient-to-br from-[#1E63B8] to-[#0E2448] ring-2 ring-sky-400 flex items-center justify-center shadow-md cursor-pointer"
               >
                 <img
                   src="./icon.svg"
-                  alt="One UI Weather"
+                  alt={tr('Auto Weather', 'Pogoda Auto')}
                   className="w-8 h-8 rounded-lg"
                 />
               </button>
@@ -573,13 +641,13 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('oneui')}
                           className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
-                          One UI
+                          {tr('Forecast', 'Prognoza')}
                         </button>
                         <button
                           type="button"
                           onClick={handlePrevDay}
-                          title="Previous Day"
-                          aria-label="Previous Day"
+                          title={tr('Previous Day', 'Poprzedni dzień')}
+                          aria-label={tr('Previous Day', 'Poprzedni dzień')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <ChevronLeft className="w-4 h-4" />
@@ -587,8 +655,8 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={handleNextDay}
-                          title="Next Day"
-                          aria-label="Next Day"
+                          title={tr('Next Day', 'Następny dzień')}
+                          aria-label={tr('Next Day', 'Następny dzień')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <ChevronRight className="w-4 h-4" />
@@ -597,8 +665,8 @@ export function AndroidAutoPreviewView({
                           <button
                             type="button"
                             onClick={() => setCanvasMode('day-temp')}
-                            title="Switch to Chosen Day Temperature"
-                            aria-label="Switch to Chosen Day Temperature"
+                            title={tr('Switch to Chosen Day Temperature', 'Przełącz na temperaturę dnia')}
+                            aria-label={tr('Switch to Chosen Day Temperature', 'Przełącz na temperaturę dnia')}
                             className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
                           >
                             <Thermometer className="w-4 h-4" />
@@ -607,8 +675,8 @@ export function AndroidAutoPreviewView({
                           <button
                             type="button"
                             onClick={() => setCanvasMode('day-rain')}
-                            title="Switch to Chosen Day Rain"
-                            aria-label="Switch to Chosen Day Rain"
+                            title={tr('Switch to Chosen Day Rain', 'Przełącz na opady dnia')}
+                            aria-label={tr('Switch to Chosen Day Rain', 'Przełącz na opady dnia')}
                             className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                           >
                             <Droplets className="w-4 h-4" />
@@ -627,29 +695,29 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('day-rain')}
-                          title="Chosen Day Rain Tab"
-                          aria-label="Open Chosen Day Rain Tab"
+                          title={tr('Chosen Day Rain Tab', 'Opady wybranego dnia')}
+                          aria-label={tr('Open Chosen Day Rain Tab', 'Otwórz opady wybranego dnia')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                         >
                           <Droplets className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => setCanvasMode('day-temp')}
-                          title="Chosen Day Temperature Tab"
-                          aria-label="Open Chosen Day Temperature Tab"
-                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
-                        >
-                          <Thermometer className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => setCanvasMode('outlook')}
-                          title="7-Day Visual Rain Outlook"
-                          aria-label="Open 7-Day Visual Rain Outlook"
+                          title={tr('7-Day Visual Rain Outlook', 'Prognoza 7-dniowa')}
+                          aria-label={tr('Open 7-Day Visual Rain Outlook', 'Otwórz prognozę 7-dniową')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <Calendar className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAaScreen('locations')}
+                          title={tr('Current Location & Saved Places', 'Bieżąca lokalizacja i zapisane miejsca')}
+                          aria-label={tr('Open Current Location & Saved Places', 'Otwórz zapisane miejsca')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                        >
+                          <MapPin className="w-4 h-4" />
                         </button>
                       </>
                     ) : (
@@ -659,13 +727,13 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('oneui')}
                           className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
-                          One UI
+                          {tr('Forecast', 'Prognoza')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setCanvasMode('day-rain')}
-                          title="Chosen Day Rain Tab"
-                          aria-label="Open Chosen Day Rain Tab"
+                          title={tr('Chosen Day Rain Tab', 'Opady wybranego dnia')}
+                          aria-label={tr('Open Chosen Day Rain Tab', 'Otwórz opady wybranego dnia')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                         >
                           <Droplets className="w-4 h-4" />
@@ -673,8 +741,8 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('day-temp')}
-                          title="Chosen Day Temperature Tab"
-                          aria-label="Open Chosen Day Temperature Tab"
+                          title={tr('Chosen Day Temperature Tab', 'Temperatura wybranego dnia')}
+                          aria-label={tr('Open Chosen Day Temperature Tab', 'Otwórz temperaturę wybranego dnia')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
                         >
                           <Thermometer className="w-4 h-4" />
@@ -682,8 +750,8 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setAaScreen('locations')}
-                          title="Switch City & Units"
-                          aria-label="Open Saved Cities"
+                          title={tr('Switch City & Units', 'Zmień miejsce i jednostki')}
+                          aria-label={tr('Open Saved Places', 'Otwórz zapisane miejsca')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <MapPin className="w-4 h-4" />
@@ -693,7 +761,7 @@ export function AndroidAutoPreviewView({
                   </div>
                 </>
               ) : (
-                /* Simulated Android Auto ListTemplate: Routes & Cities (adapts to Day/Night) */
+                /* Simulated Android Auto ListTemplate: Saved Places */
                 <div
                   className={`h-full flex flex-col ${
                     isDark ? 'bg-[#12161F] text-white' : 'bg-[#F3F6FA] text-slate-900'
@@ -711,12 +779,12 @@ export function AndroidAutoPreviewView({
                         className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-200'
                         }`}
-                        aria-label="Back to One UI Weather"
+                        aria-label={tr('Back to Auto Weather', 'Wróć do Pogoda Auto')}
                       >
                         <ArrowLeft className="w-5 h-5" />
                       </button>
                       <span className="font-display text-lg font-semibold">
-                        Routes &amp; Cities
+                        {tr('Saved Places', 'Zapisane miejsca')}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -753,7 +821,40 @@ export function AndroidAutoPreviewView({
                       isDark ? 'divide-white/[0.06]' : 'divide-slate-200'
                     }`}
                   >
-                    {cities.slice(0, 6).map((c) => {
+                    {/* Live GPS Current Location Row */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUseCurrentLocation();
+                        setAaScreen('canvas');
+                      }}
+                      className={`w-full py-3.5 px-2 text-left rounded-xl transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                        isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold flex items-center gap-2 text-sky-500 dark:text-sky-400">
+                          <LocateFixed className={`w-4 h-4 shrink-0 ${isLocating ? 'animate-pulse' : ''}`} />
+                          <span>
+                            {isLocating
+                              ? tr('Checking Current Location (GPS)…', 'Sprawdzanie lokalizacji (GPS)…')
+                              : tr('Use Current Location (GPS)', 'Użyj bieżącej lokalizacji (GPS)')}
+                          </span>
+                        </div>
+                        <div
+                          className={`text-xs mt-0.5 ${
+                            isDark ? 'text-slate-400' : 'text-slate-600'
+                          }`}
+                        >
+                          {tr(
+                            'Refresh GPS position & fetch live weather here',
+                            'Odśwież pozycję GPS i pobierz pogodę tutaj'
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    {cities.slice(0, 5).map((c) => {
                       const active = c.id === activeCity.id;
                       return (
                         <button
@@ -768,14 +869,15 @@ export function AndroidAutoPreviewView({
                           }`}
                         >
                           <div className="text-sm font-semibold">
-                            {c.name} {active ? '(Active)' : ''} · {formatTemp(c.current.tempC, units)}
+                            {c.isCurrentLocation ? 'GPS · ' : ''}
+                            {c.name} {active ? tr('(Active)', '(Aktywne)') : ''} · {formatTemp(c.current.tempC, units)}
                           </div>
                           <div
                             className={`text-xs mt-0.5 ${
                               isDark ? 'text-slate-400' : 'text-slate-600'
                             }`}
                           >
-                            {c.current.rainSummaryHeadline} · Road {c.current.roadCondition}
+                            {translateRainHeadline(c.current.rainSummaryHeadline)} · {tr('Road', 'Droga')} {translateRoadCondition(c.current.roadCondition)}
                           </div>
                         </button>
                       );
@@ -828,7 +930,7 @@ export function AndroidAutoPreviewView({
                       isDark ? 'text-slate-200' : 'text-slate-800'
                     }`}
                   >
-                    Coolwalk Map Card
+                    {tr('Coolwalk Map Card', 'Karta mapy Coolwalk')}
                   </span>
                   <span
                     className={`font-mono text-xs ${
@@ -848,7 +950,7 @@ export function AndroidAutoPreviewView({
                       0 km/h
                     </div>
                     <div className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                      Parked preview
+                      {tr('Parked preview', 'Podgląd na postoju')}
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-full bg-white text-slate-900 font-display text-sm font-bold flex items-center justify-center ring-2 ring-red-500 shadow-sm">
@@ -860,13 +962,98 @@ export function AndroidAutoPreviewView({
           </div>
         </div>
       </div>
+      </div>
 
       {/* Quick Hint Line */}
       <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
-        Tip: Toggle Day Mode / Night Mode above to preview how the native APK automatically adapts to your car&apos;s system light/dark mode (headlights, tunnels, or Android Auto theme settings).
+        {tr(
+          'Tip: Switch between 1024×600 and 800×480 (7" displays) or toggle Day/Night and Coolwalk Split to preview how the native APK adapts typography, spacing, and charts across car screen densities.',
+          'Wskazówka: Przełączaj między 1024×600 a 800×480 (ekrany 7") oraz trybem Dzień/Noc i podziałem Coolwalk, aby zobaczyć jak natywna aplikacja dopasowuje czcionki i wykresy.'
+        )}
       </p>
     </div>
   );
+}
+
+interface CarMetrics {
+  geomScale: number;
+  textScale: number;
+  isCompact: boolean;
+  isUltraCompact: boolean;
+  contentTop: number;
+  actionStripWidth: number;
+  u: (value: number) => number;
+  sp: (value: number, minPx?: number) => number;
+}
+
+function clamp(v: number, minVal: number, maxVal: number): number {
+  return Math.max(minVal, Math.min(maxVal, v));
+}
+
+function createCarMetrics(w: number, h: number): CarMetrics {
+  const geomScale = clamp(Math.min(w / 860, h / 520), 0.66, 1.38);
+  const textScale = clamp(geomScale * 0.6 + 0.4, 0.84, 1.34);
+  const u = (v: number) => v * geomScale;
+  const sp = (v: number, minPx = 11) => Math.max(minPx, v * textScale);
+  return {
+    geomScale,
+    textScale,
+    isCompact: w < 760 || h < 490,
+    isUltraCompact: w < 560 || h < 420,
+    contentTop: clamp(u(54), 48, 62),
+    actionStripWidth: clamp(u(228), 184, 260),
+    u,
+    sp,
+  };
+}
+
+function compactHourLabel(label: string, narrow: boolean): string {
+  if (!narrow) return label;
+  if (label.endsWith(':00') && label.length === 5) {
+    return `${label.slice(0, 2)}h`;
+  }
+  return label;
+}
+
+function drawFittedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  weight: number | string,
+  size: number,
+  family: string,
+  maxWidth: number,
+  minSize = size * 0.78
+) {
+  if (maxWidth <= 4 || !text) return;
+  let activeSize = size;
+  ctx.font = `${weight} ${activeSize}px ${family}`;
+  let measured = ctx.measureText(text).width;
+  if (measured > maxWidth && activeSize > minSize) {
+    const ratio = clamp(maxWidth / measured, 0.5, 1);
+    activeSize = Math.max(minSize, activeSize * ratio);
+    ctx.font = `${weight} ${activeSize}px ${family}`;
+    measured = ctx.measureText(text).width;
+  }
+  if (measured <= maxWidth) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const ellipsis = '…';
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const out = lo <= 0 ? ellipsis : `${text.slice(0, lo).trimEnd()}${ellipsis}`;
+  ctx.fillText(out, x, y);
 }
 
 function drawSurfaceCard(
@@ -899,34 +1086,34 @@ function drawOneUiBento(
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const topInset = 58;
-  const pad = 12;
-  const gap = 10;
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
   const right = w - pad;
-  const top = topInset;
+  const top = m.contentTop;
   const bottom = h - pad;
   const totalW = Math.max(160, right - left);
   const totalH = Math.max(160, bottom - top);
-  const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
+  const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const isWide = totalW >= totalH * 1.05;
+  const isWide = totalW >= totalH * 1.05 && totalW >= 540;
 
   if (isWide) {
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
 
-    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette);
-    drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette);
-    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette);
-    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette);
+    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m);
+    drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette, m);
+    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m);
+    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
-    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette);
-    drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette);
-    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette);
+    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m);
+    drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette, m);
+    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m);
   }
 }
 
@@ -940,7 +1127,8 @@ function drawHero(
   city: WeatherCityData,
   units: UnitSystem,
   tick: number,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   const { current } = city;
   const stopsDark: Record<WeatherCondition, [string, string, string]> = {
@@ -999,40 +1187,44 @@ function drawHero(
     ctx.restore();
   }
 
-  const p = Math.min(16, h * 0.11);
-  const titleSize = Math.max(14, Math.min(21, h * 0.115));
-  const subSize = Math.max(10, Math.min(13, h * 0.068));
-  const tempSize = Math.max(34, Math.min(62, h * 0.35));
+  const p = clamp(m.u(14), 9, h * 0.1);
+  const innerW = Math.max(80, w - p * 2);
+  const titleSize = clamp(h * 0.125, m.sp(15, 14), m.sp(22, 18));
+  const subSize = clamp(h * 0.08, m.sp(11.5, 11), m.sp(14, 12));
+  const tempSize = clamp(h * 0.34, m.sp(34, 30), m.sp(60, 48));
+
+  const rateText = formatRainRate(current.rainRateMmH, units);
+  ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
+  const rateW = Math.min(ctx.measureText(rateText).width, innerW * 0.36);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.textAlign = 'left';
-  ctx.fillText(city.name, x + p, y + p + titleSize * 0.85);
+  drawFittedText(ctx, city.name, x + p, y + p + titleSize * 0.85, 600, titleSize, '"Outfit", sans-serif', Math.max(60, innerW - rateW - 10), m.sp(13, 12.5));
 
   ctx.fillStyle = '#BAE6FD';
-  ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'right';
-  ctx.fillText(formatRainRate(current.rainRateMmH, units), x + w - p, y + p + titleSize * 0.85);
+  drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 600, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
 
+  const iconSize = clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
+  const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
   ctx.fillStyle = 'rgba(239, 246, 255, 0.9)';
-  ctx.font = `400 ${subSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'left';
-  ctx.fillText(city.routeCorridor, x + p, y + p + titleSize + subSize * 1.35);
+  drawFittedText(ctx, city.routeCorridor, x + p, y + p + titleSize + subSize * 1.28, 400, subSize, '"Plus Jakarta Sans", sans-serif', leftMetaMaxW, m.sp(10.5, 10.5));
 
+  const bottomLineY = y + h - p * 0.68;
+  const tempY = bottomLineY - subSize * 1.48;
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `500 ${tempSize}px "Outfit", sans-serif`;
-  ctx.fillText(formatTemp(current.tempC, units), x + p, y + h - p - subSize * 1.45);
+  drawFittedText(ctx, formatTemp(current.tempC, units), x + p, tempY, 500, tempSize, '"Outfit", sans-serif', Math.max(70, innerW - iconSize * 1.05), m.sp(26, 24));
 
+  const condLbl = translateCondition(current.condition, current.conditionLabel);
+  const detailLine =
+    innerW < 270
+      ? `${condLbl} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`
+      : `${condLbl} · ${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
   ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
-  ctx.font = `500 ${subSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(
-    `${current.conditionLabel} · Feels ${formatTemp(current.feelsLikeC, units)} · H ${formatTemp(current.highC, units)} / L ${formatTemp(current.lowC, units)}`,
-    x + p,
-    y + h - p * 0.72
-  );
+  drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
-  const iconSize = Math.min(h * 0.44, w * 0.28);
-  drawWeatherGlyph(ctx, x + w - p - iconSize * 0.52, y + h * 0.52, iconSize, current.condition, false);
+  drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, y + h * 0.52, iconSize, current.condition, false);
 }
 
 function drawNowcast(
@@ -1044,35 +1236,43 @@ function drawNowcast(
   r: number,
   city: WeatherCityData,
   units: UnitSystem,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
-  const p = Math.min(15, h * 0.1);
+  const p = clamp(m.u(13), 9, h * 0.1);
   const left = x + p;
   const right = x + w - p;
-  const titleSize = Math.max(13, Math.min(19, h * 0.105));
-  const metaSize = Math.max(10, Math.min(12.5, h * 0.068));
+  const innerW = Math.max(80, right - left);
+  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(19, 16));
+  const metaSize = clamp(h * 0.075, m.sp(11, 10.5), m.sp(13.5, 12));
 
-  ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.fillText(city.current.rainSummaryHeadline, left, y + p + titleSize * 0.85);
-
-  const peak = Math.max(...city.nowcast60m.map((pt) => pt.mmPerHour));
-  ctx.fillStyle = palette.rainAccent;
+  const peak = Math.max(...city.nowcast60m.map((pt) => pt.mmPerHour), 0);
+  const peakText = `${tr('Peak', 'Maks.')} ${formatRainRate(peak, units)}`;
   ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
-  ctx.textAlign = 'right';
-  ctx.fillText(`Peak ${formatRainRate(peak, units)}`, right, y + p + titleSize * 0.85);
+  const peakW = Math.min(ctx.measureText(peakText).width, innerW * 0.42);
 
-  ctx.fillStyle = palette.textSecondary;
-  ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
+  const headerY = y + p + titleSize * 0.85;
+  ctx.fillStyle = palette.textPrimary;
   ctx.textAlign = 'left';
-  ctx.fillText('60-min rain intensity · 5-min intervals', left, y + p + titleSize + metaSize * 1.25);
+  drawFittedText(ctx, translateRainHeadline(city.current.rainSummaryHeadline), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(60, innerW - peakW - 10), m.sp(12, 11.5));
 
-  const chartTop = y + p + titleSize + metaSize * 2.1;
-  const chartBottom = y + h - p - metaSize * 1.4;
-  const chartH = Math.max(24, chartBottom - chartTop);
+  ctx.fillStyle = palette.rainAccent;
+  ctx.textAlign = 'right';
+  drawFittedText(ctx, peakText, right, headerY, 600, metaSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10, 10));
+
+  const showSub = h >= 150;
+  const subY = headerY + metaSize * 1.25;
+  if (showSub) {
+    ctx.fillStyle = palette.textSecondary;
+    ctx.textAlign = 'left';
+    drawFittedText(ctx, tr('60-min rain intensity · 5-min intervals', 'Opady w 60 min · co 5 min'), left, subY, 400, metaSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  }
+
+  const chartTop = (showSub ? subY : headerY) + clamp(m.u(12), 10, 16);
+  const chartBottom = Math.max(chartTop + 22, y + h - p - metaSize * 1.38);
+  const chartH = Math.max(20, chartBottom - chartTop);
 
   ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
@@ -1086,8 +1286,8 @@ function drawNowcast(
 
   const pts = city.nowcast60m;
   const maxRate = Math.max(8, peak);
-  const gap = 5;
-  const bw = (right - left - gap * (pts.length - 1)) / pts.length;
+  const gap = clamp(m.u(5), 3.5, 7);
+  const bw = Math.max(4, (innerW - gap * (pts.length - 1)) / pts.length);
 
   pts.forEach((pt, idx) => {
     const frac = pt.mmPerHour < 0.1 ? 0.1 : Math.min(1, Math.max(0.18, pt.mmPerHour / maxRate));
@@ -1105,13 +1305,14 @@ function drawNowcast(
     ctx.fill();
   });
 
-  const axisY = y + h - p * 0.65;
-  const labels = ['Now', '+15m', '+30m', '+45m', '+60m'];
+  const axisY = y + h - p * 0.6;
+  const nowLbl = tr('Now', 'Teraz');
+  const labels = innerW < 230 ? [nowLbl, '+30m', '+60m'] : [nowLbl, '+15m', '+30m', '+45m', '+60m'];
   ctx.fillStyle = palette.textSecondary;
   ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   labels.forEach((lbl, idx) => {
     ctx.textAlign = idx === 0 ? 'left' : idx === labels.length - 1 ? 'right' : 'center';
-    const lx = left + (right - left) * (idx / (labels.length - 1));
+    const lx = left + innerW * (idx / (labels.length - 1));
     ctx.fillText(lbl, lx, axisY);
   });
 }
@@ -1126,12 +1327,13 @@ function drawDrivingGrid(
   gap: number,
   city: WeatherCityData,
   units: UnitSystem,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   const { current } = city;
-  const tileW = (w - gap) / 2;
-  const tileH = (h - gap) / 2;
-  const sr = Math.min(r * 0.85, Math.min(tileW, tileH) * 0.25);
+  const tileW = Math.max(60, (w - gap) / 2);
+  const tileH = Math.max(48, (h - gap) / 2);
+  const sr = clamp(r * 0.85, 11, Math.min(tileW, tileH) * 0.25);
 
   const roadColor =
     current.roadCondition === 'Standing Water'
@@ -1141,14 +1343,18 @@ function drawDrivingGrid(
       : current.roadCondition === 'Damp'
       ? '#2563EB'
       : palette.dryStatus;
-  const visStatus =
-    current.visibilityKm < 5 ? 'Reduced' : current.visibilityKm < 9 ? 'Moderate' : 'Clear';
+  const visStatus = translateVisibilityStatus(current.visibilityKm);
+  const wDir = translateWindDir(current.windDirection);
+  const windDetail =
+    tileW < 155
+      ? `${wDir} · ${tr('G', 'P')} ${formatSpeed(current.windGustKmh, units)}`
+      : `${wDir} · ${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`;
 
   const tiles = [
-    { label: 'Road Surface', value: current.roadCondition, detail: `Wipers: ${current.wiperRecommendation}`, valueColor: roadColor },
-    { label: 'Visibility', value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: palette.textPrimary },
-    { label: 'Wind', value: formatSpeed(current.windKmh, units), detail: `${current.windDirection} · Gusts ${formatSpeed(current.windGustKmh, units)}`, valueColor: palette.textPrimary },
-    { label: 'Humidity', value: `${current.humidity}%`, detail: `Dew pt ${formatTemp(current.dewPointC, units)}`, valueColor: palette.textPrimary },
+    { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycier.:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
+    { label: tr('Visibility', 'Widoczność'), value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: palette.textPrimary },
+    { label: tr('Wind', 'Wiatr'), value: formatSpeed(current.windKmh, units), detail: windDetail, valueColor: palette.textPrimary },
+    { label: tr('Humidity', 'Wilgotność'), value: `${current.humidity}%`, detail: `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`, valueColor: palette.textPrimary },
   ];
 
   tiles.forEach((tile, idx) => {
@@ -1158,23 +1364,21 @@ function drawDrivingGrid(
     const ty = y + row * (tileH + gap);
     drawSurfaceCard(ctx, tx, ty, tileW, tileH, sr, palette);
 
-    const p = Math.min(12, tileH * 0.14);
-    const lblSize = Math.max(10, Math.min(12, tileH * 0.13));
-    const valSize = Math.max(14, Math.min(22, tileH * 0.24));
-    const detSize = Math.max(9.5, Math.min(12, tileH * 0.13));
+    const p = clamp(m.u(10), 7, tileH * 0.13);
+    const innerW = Math.max(40, tileW - p * 2);
+    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13.5, 12));
+    const valSize = clamp(tileH * 0.27, m.sp(15, 14), m.sp(23, 19));
+    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(13, 11.5));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(tile.label, tx + p, ty + p + lblSize * 0.85);
+    drawFittedText(ctx, tile.label, tx + p, ty + p + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valueColor;
-    ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
-    ctx.fillText(tile.value, tx + p, ty + tileH * 0.57 + valSize * 0.15);
+    drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = palette.textDetail;
-    ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(tile.detail, tx + p, ty + tileH - p * 0.72);
+    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -1187,63 +1391,66 @@ function drawHourly(
   r: number,
   city: WeatherCityData,
   units: UnitSystem,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
-  const p = Math.min(15, h * 0.1);
+  const p = clamp(m.u(13), 9, h * 0.1);
   const left = x + p;
   const right = x + w - p;
-  const titleSize = Math.max(13, Math.min(18, h * 0.105));
-  const metaSize = Math.max(10, Math.min(12, h * 0.068));
+  const innerW = Math.max(80, right - left);
+  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(18.5, 16));
+  const metaSize = clamp(h * 0.075, m.sp(11, 10.5), m.sp(13, 11.5));
+
+  const slotCount = innerW < 305 ? 4 : 5;
+  const slots = city.hourly.slice(0, slotCount);
+  const headerY = y + p + titleSize * 0.85;
 
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.textAlign = 'left';
-  ctx.fillText('Next 5 Hours', left, y + p + titleSize * 0.85);
+  drawFittedText(ctx, tr(`Next ${slots.length} Hours`, `Kolejne ${slots.length} godz.`), left, headerY, 600, titleSize, '"Outfit", sans-serif', innerW * 0.6, m.sp(12, 11.5));
 
   ctx.fillStyle = palette.textSecondary;
-  ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'right';
-  ctx.fillText('Temp · Rain %', right, y + p + titleSize * 0.85);
+  drawFittedText(ctx, tr('Temp · Rain %', 'Temp. · Deszcz %'), right, headerY, 400, metaSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.38, m.sp(10, 10));
 
-  const slots = city.hourly.slice(0, 5);
-  const slotGap = 7;
-  const slotW = (right - left - slotGap * (slots.length - 1)) / slots.length;
-  const slotTop = y + p + titleSize + 10;
-  const slotBottom = y + h - p - metaSize * 1.75;
-  const slotH = Math.max(48, slotBottom - slotTop);
+  const slotGap = clamp(m.u(6.5), 5, 9);
+  const slotW = Math.max(36, (innerW - slotGap * (slots.length - 1)) / Math.max(1, slots.length));
+  const slotTop = headerY + clamp(m.u(10), 8, 14);
+  const slotBottom = Math.max(slotTop + 44, y + h - p - metaSize * 1.65);
+  const slotH = Math.max(44, slotBottom - slotTop);
+  const slotR = clamp(m.u(13), 10, 16);
+
+  const narrowSlots = slotW < 62;
+  const timeSize = clamp(slotH * 0.145, m.sp(11, 10.5), m.sp(13, 11.5));
+  const tempSlotSize = clamp(slotH * 0.21, m.sp(14.5, 13.5), m.sp(18, 16));
+  const rainSlotSize = clamp(slotH * 0.145, m.sp(11, 10.5), m.sp(13, 11.5));
 
   slots.forEach((slot, idx) => {
     const sx = left + idx * (slotW + slotGap);
-    drawRoundRect(ctx, sx, slotTop, slotW, slotH, 14);
+    drawRoundRect(ctx, sx, slotTop, slotW, slotH, slotR);
     ctx.fillStyle = palette.slotBg;
     ctx.fill();
 
     const cx = sx + slotW / 2;
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${Math.min(11.5, slotH * 0.12)}px "JetBrains Mono", monospace`;
-    ctx.fillText(slot.time, cx, slotTop + 16);
+    drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, slotTop + timeSize + 5, 500, timeSize, '"JetBrains Mono", monospace', slotW - 6, 9.5);
 
-    const gSize = Math.min(slotH * 0.3, slotW * 0.54);
-    drawWeatherGlyph(ctx, cx, slotTop + slotH * 0.44, gSize, slot.condition, !palette.isDark);
+    const gSize = clamp(Math.min(slotH * 0.3, slotW * 0.52), 18, 36);
+    drawWeatherGlyph(ctx, cx, slotTop + slotH * 0.45, gSize, slot.condition, !palette.isDark);
 
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${Math.min(16, slotH * 0.18)}px "Outfit", sans-serif`;
-    ctx.fillText(formatTemp(slot.tempC, units), cx, slotBottom - 20);
+    drawFittedText(ctx, formatTemp(slot.tempC, units), cx, slotBottom - rainSlotSize - 9, 600, tempSlotSize, '"Outfit", sans-serif', slotW - 6, 12);
 
     ctx.fillStyle = palette.rainAccent;
-    ctx.font = `600 ${Math.min(11.5, slotH * 0.12)}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${slot.rainChance}%`, cx, slotBottom - 6);
+    drawFittedText(ctx, `${slot.rainChance}%`, cx, slotBottom - 5, 600, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 9.5);
   });
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.advisoryText;
-  ctx.font = `600 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
-  const adv = city.current.drivingAdvisory;
-  const clipped = adv.length > 62 ? `${adv.slice(0, 61)}…` : adv;
-  ctx.fillText(clipped, left, y + h - p * 0.65);
+  drawFittedText(ctx, city.current.drivingAdvisory, left, y + h - p * 0.6, 600, metaSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 }
 
 function drawRadarCanvas(
@@ -1261,6 +1468,7 @@ function drawRadarCanvas(
   ctx.fillStyle = palette.radarBg;
   ctx.fillRect(0, 0, w, h);
 
+  const m = createCarMetrics(w, h);
   const cx = w / 2;
   const cy = h / 2;
   const radius = Math.min(w, h) * 0.44;
@@ -1284,13 +1492,14 @@ function drawRadarCanvas(
   if (!tileResult.drewBasemap) {
     ctx.strokeStyle = palette.radarGrid;
     ctx.lineWidth = 1;
-    for (let gx = 0; gx < w; gx += 42) {
+    const step = Math.max(28, m.u(42));
+    for (let gx = 0; gx < w; gx += step) {
       ctx.beginPath();
       ctx.moveTo(gx, 0);
       ctx.lineTo(gx, h);
       ctx.stroke();
     }
-    for (let gy = 0; gy < h; gy += 42) {
+    for (let gy = 0; gy < h; gy += step) {
       ctx.beginPath();
       ctx.moveTo(0, gy);
       ctx.lineTo(w, gy);
@@ -1298,7 +1507,7 @@ function drawRadarCanvas(
     }
 
     ctx.strokeStyle = palette.radarRoadPrimary;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = Math.max(2, m.u(3));
     ctx.beginPath();
     ctx.moveTo(cx - radius * 0.15, 0);
     ctx.lineTo(cx + radius * 0.18, h);
@@ -1352,26 +1561,29 @@ function drawRadarCanvas(
   }
 
   // Vehicle Chevron
+  const vr = clamp(m.u(13), 10, 16);
   ctx.beginPath();
-  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+  ctx.arc(cx, cy, vr, 0, Math.PI * 2);
   ctx.fillStyle = palette.vehicleDiscBg;
   ctx.fill();
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = clamp(m.u(2.6), 2, 3.2);
   ctx.strokeStyle = '#2563EB';
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 6.5);
-  ctx.lineTo(cx + 5, cy + 5);
-  ctx.lineTo(cx, cy + 2.5);
-  ctx.lineTo(cx - 5, cy + 5);
+  ctx.moveTo(cx, cy - vr * 0.52);
+  ctx.lineTo(cx + vr * 0.42, cy + vr * 0.38);
+  ctx.lineTo(cx, cy + vr * 0.18);
+  ctx.lineTo(cx - vr * 0.42, cy + vr * 0.38);
   ctx.closePath();
   ctx.fillStyle = '#2563EB';
   ctx.fill();
 
   // Floating One UI Radar HUD
-  const hudH = 48;
-  drawRoundRect(ctx, 14, h - 14 - hudH, w - 28, hudH, 16);
+  const hudPad = clamp(m.u(12), 8, 16);
+  const hudH = clamp(m.u(48), 42, 56);
+  const hudCorner = clamp(m.u(16), 12, 20);
+  drawRoundRect(ctx, hudPad, h - hudPad - hudH, w - hudPad * 2, hudH, hudCorner);
   ctx.fillStyle = palette.hudBg;
   ctx.fill();
   ctx.strokeStyle = palette.hudStroke;
@@ -1381,30 +1593,31 @@ function drawRadarCanvas(
   const offsetText =
     tileResult.activeFrameTimeLabel ??
     (offsetMin >= -2 && offsetMin <= 2
-      ? 'Now'
+      ? tr('Now', 'Teraz')
       : offsetMin > 0
       ? `+${offsetMin} min`
       : `${offsetMin} min`);
 
   const sourceTag = provider === 'open-meteo' ? 'RainViewer' : 'OpenWeather';
+  const hudInnerPad = clamp(m.u(14), 10, 18);
+  const hudInnerW = Math.max(100, w - hudPad * 2 - hudInnerPad * 2);
+  const titleSize = m.sp(14, 12.5);
+  const subSize = m.sp(13, 11.5);
+  const leftText = `${sourceTag} · ${city.name} (${translateRainHeadline(city.current.rainSummaryHeadline)})`;
+  const rightText = `${offsetText} · ${formatRainRate(city.current.rainRateMmH, units)}`;
+
+  ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
+  const rightMaxW = Math.min(ctx.measureText(rightText).width, hudInnerW * 0.44);
+  const leftMaxW = Math.max(60, hudInnerW - rightMaxW - 12);
+  const textY = h - hudPad - hudH / 2 + titleSize * 0.34;
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = '600 13px "Outfit", sans-serif';
-  ctx.fillText(
-    `${sourceTag} · ${city.name} (${city.current.rainSummaryHeadline})`,
-    28,
-    h - 14 - hudH / 2 + 4.5
-  );
+  drawFittedText(ctx, leftText, hudPad + hudInnerPad, textY, 600, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  ctx.font = '600 12.5px "JetBrains Mono", monospace';
-  ctx.fillText(
-    `${offsetText} · ${formatRainRate(city.current.rainRateMmH, units)}`,
-    w - 28,
-    h - 14 - hudH / 2 + 4.5
-  );
+  drawFittedText(ctx, rightText, w - hudPad - hudInnerPad, textY, 600, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawRainOutlookDashboard 1:1 on HTML5 Canvas */
@@ -1419,36 +1632,43 @@ function drawRainOutlookCanvas(
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const topInset = 58;
-  const pad = 12;
-  const gap = 10;
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
   const right = w - pad;
-  const top = topInset;
+  const top = m.contentTop;
   const bottom = h - pad;
   const totalW = Math.max(160, right - left);
   const totalH = Math.max(160, bottom - top);
-  const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
+  const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const title = `${city.name} · 7-Day Rain Outlook`;
+  const titleSize = m.sp(16, 13.5);
+  const subSize = m.sp(12, 11);
+  const headerY = top - clamp(m.u(15), 12, 18);
+  const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
+  const title = m.isUltraCompact
+    ? `${city.name} · ${tr('7-Day', '7 dni')}`
+    : `${city.name} · ${tr('7-Day Outlook', 'Prognoza 7-dniowa')}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = '600 16px "Outfit", sans-serif';
-  ctx.fillText(title, left + 4, 36);
-  const titleW = ctx.measureText(title).width;
-  if (left + titleW + 250 < right) {
+  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
+  const titleW = Math.min(ctx.measureText(title).width, availHeaderW);
+  drawFittedText(ctx, title, left + 4, headerY, 600, titleSize, '"Outfit", sans-serif', availHeaderW, m.sp(12.5, 12));
+
+  const subAvailW = availHeaderW - titleW - 14;
+  if (subAvailW > 90) {
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = '400 12px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(city.routeCorridor, left + titleW + 14, 36);
+    drawFittedText(ctx, city.routeCorridor, left + 4 + titleW + 12, headerY, 400, subSize, '"Plus Jakarta Sans", sans-serif', subAvailW, m.sp(10.5, 10));
   }
 
-  const isWide = totalW >= totalH * 1.05;
+  const isWide = totalW >= totalH * 1.12 && totalW >= 540;
   if (isWide) {
-    const leftColW = (totalW - gap) * 0.57;
+    const leftColW = (totalW - gap) * 0.58;
     const rightTopH = (totalH - gap) * 0.56;
 
-    drawSevenDayTempCard(ctx, left, top, leftColW, totalH, corner, city, units, 7, palette);
+    drawSevenDayTempCard(ctx, left, top, leftColW, totalH, corner, city, units, 7, palette, m);
     drawRainfallVolumeCard(
       ctx,
       left + leftColW + gap,
@@ -1458,7 +1678,8 @@ function drawRainOutlookCanvas(
       corner,
       city,
       units,
-      palette
+      palette,
+      m
     );
     drawOutlookHighlightTiles(
       ctx,
@@ -1470,12 +1691,13 @@ function drawRainOutlookCanvas(
       gap * 0.85,
       city,
       units,
-      palette
+      palette,
+      m
     );
   } else {
-    const topH = (totalH - gap) * 0.42;
-    drawRainfallVolumeCard(ctx, left, top, totalW, topH, corner, city, units, palette);
-    drawSevenDayTempCard(ctx, left, top + topH + gap, totalW, totalH - topH - gap, corner, city, units, 5, palette);
+    const topH = (totalH - gap) * 0.4;
+    drawRainfallVolumeCard(ctx, left, top, totalW, topH, corner, city, units, palette, m);
+    drawSevenDayTempCard(ctx, left, top + topH + gap, totalW, totalH - topH - gap, corner, city, units, 5, palette, m);
   }
 }
 
@@ -1489,52 +1711,67 @@ function drawSevenDayTempCard(
   city: WeatherCityData,
   units: UnitSystem,
   maxRows: number,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const days = city.daily.slice(0, maxRows);
   if (days.length === 0) return;
 
-  const p = Math.min(14, h * 0.06);
+  const p = clamp(m.u(12), 8, h * 0.06);
   const left = x + p;
   const right = x + w - p;
-  const innerW = right - left;
+  const innerW = Math.max(100, right - left);
 
   const weekLow = Math.min(...days.map((d) => d.lowC));
   const weekHigh = Math.max(...days.map((d) => d.highC));
   const weekSpan = Math.max(1, weekHigh - weekLow);
 
-  const titleSize = Math.max(12, Math.min(16.5, h * 0.045));
-  const metaSize = Math.max(10, Math.min(12, h * 0.032));
+  const titleSize = clamp(h * 0.052, m.sp(13, 12.5), m.sp(17.5, 15));
+  const metaSize = clamp(h * 0.038, m.sp(11, 10.5), m.sp(13, 11.5));
 
-  const headerY = y + p + titleSize * 0.85;
+  const headerY = y + p + titleSize * 0.86;
+  const rangeText = `${formatTempValue(weekLow, units)}° – ${formatTempValue(weekHigh, units)}°`;
+  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
+  const rangeW = Math.min(ctx.measureText(rangeText).width, innerW * 0.36);
+
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
-  ctx.fillText('Daily Temperature & Rain', left, headerY);
+  drawFittedText(ctx, tr('Daily Forecast', 'Prognoza dzienna'), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(60, innerW - rangeW - 8), m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.textSecondary;
-  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `Range ${formatTempValue(weekLow, units)}° – ${formatTempValue(weekHigh, units)}°`,
-    right,
-    headerY
-  );
+  drawFittedText(ctx, rangeText, right, headerY, 500, metaSize, '"JetBrains Mono", monospace', rangeW + 4, m.sp(10, 10));
 
-  const rowsTop = headerY + 12;
-  const rowsBottom = y + h - p * 0.7;
-  const rowH = Math.max(26, (rowsBottom - rowsTop) / days.length);
+  const rowsTop = headerY + m.u(8);
+  const rowsBottom = y + h - p * 0.65;
+  const rowH = Math.max(22, (rowsBottom - rowsTop) / days.length);
+  const showDateSecondLine = rowH >= Math.max(36, m.u(40));
 
-  const iconColX = left + innerW * 0.31;
-  const rainColRight = left + innerW * 0.48;
-  const lowColRight = left + innerW * 0.59;
-  const barLeft = lowColRight + 8;
+  const daySize = clamp(rowH * (showDateSecondLine ? 0.36 : 0.44), m.sp(12.5, 12), m.sp(15.5, 14));
+  const subSize = clamp(rowH * 0.26, m.sp(10.5, 10), m.sp(12, 11));
+  const rainSize = clamp(rowH * 0.36, m.sp(11.5, 11), m.sp(14, 12.5));
+  const lowSize = clamp(rowH * 0.37, m.sp(12, 11.5), m.sp(14.5, 13));
+  const highSize = clamp(rowH * 0.39, m.sp(12.5, 12), m.sp(15, 13.5));
+
+  const gSize = clamp(rowH * 0.64, 16, m.u(26));
+  ctx.font = `600 ${highSize}px "JetBrains Mono", monospace`;
+  const highColW = ctx.measureText('-20°').width + 4;
+  ctx.font = `500 ${lowSize}px "JetBrains Mono", monospace`;
+  const lowColW = ctx.measureText('-20°').width + 4;
+  ctx.font = `600 ${rainSize}px "JetBrains Mono", monospace`;
+  const rainColW = ctx.measureText('100%').width + 4;
+
+  const dayColW = clamp(innerW * 0.24, m.u(58), m.u(106));
+  const iconColX = left + dayColW + gSize * 0.55;
+  const rainColRight = iconColX + gSize * 0.55 + rainColW + 4;
+  const lowColRight = rainColRight + 8 + lowColW;
+  const barLeft = lowColRight + 7;
   const highColRight = right;
-  const barRight = Math.max(barLeft + 30, highColRight - 34);
-  const barTrackW = barRight - barLeft;
-  const barH = Math.min(6.5, rowH * 0.22);
+  const barRight = Math.max(barLeft + 26, highColRight - highColW - 6);
+  const barTrackW = Math.max(20, barRight - barLeft);
+  const barH = clamp(m.u(6.5), 4.5, rowH * 0.24);
 
   days.forEach((day, idx) => {
     const ry = rowsTop + idx * rowH;
@@ -1549,29 +1786,28 @@ function drawSevenDayTempCard(
       ctx.stroke();
     }
 
-    const daySize = Math.max(11, Math.min(14.5, rowH * 0.34));
-    const subSize = Math.max(9, Math.min(11, rowH * 0.23));
-
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${daySize}px "Outfit", sans-serif`;
-    ctx.fillText(day.day, left, cy - 1);
+    const locDay = translateDayName(day.day);
+    if (showDateSecondLine) {
+      drawFittedText(ctx, locDay, left, cy - 1.5, 600, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
+      ctx.fillStyle = palette.textSecondary;
+      drawFittedText(ctx, day.date, left, cy + subSize * 1.08, 400, subSize, '"Plus Jakarta Sans", sans-serif', dayColW, m.sp(9.5, 9.5));
+    } else {
+      const shortDay = day.day === 'Today' ? tr('Today', 'Dziś') : locDay.slice(0, 3);
+      drawFittedText(ctx, shortDay, left, cy + daySize * 0.35, 600, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
+    }
 
-    ctx.fillStyle = palette.textSecondary;
-    ctx.font = `400 ${subSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(day.date, left, cy + subSize * 1.15);
-
-    const gSize = Math.min(25, rowH * 0.58);
     drawWeatherGlyph(ctx, iconColX, cy, gSize, day.condition, !palette.isDark);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = day.rainChance >= 60 ? palette.rainAccent : palette.rainMuted;
-    ctx.font = `600 ${Math.max(10, Math.min(13, rowH * 0.3))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${day.rainChance}%`, rainColRight, cy + 4);
+    ctx.font = `600 ${rainSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(`${day.rainChance}%`, rainColRight, cy + rainSize * 0.35);
 
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${Math.max(10.5, Math.min(13.5, rowH * 0.31))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${formatTempValue(day.lowC, units)}°`, lowColRight, cy + 4);
+    ctx.font = `500 ${lowSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(`${formatTempValue(day.lowC, units)}°`, lowColRight, cy + lowSize * 0.35);
 
     drawRoundRect(ctx, barLeft, cy - barH / 2, barTrackW, barH, barH / 2);
     ctx.fillStyle = palette.trackBg;
@@ -1582,7 +1818,7 @@ function drawSevenDayTempCard(
       barRight,
       Math.max(segStart + barTrackW * 0.14, barLeft + ((day.highC - weekLow) / weekSpan) * barTrackW)
     );
-    const barGrad = ctx.createLinearGradient(barLeft, cy, barRight, cy);
+    const barGrad = ctx.createLinearGradient(barLeft, cy, Math.max(barLeft + 1, barRight), cy);
     barGrad.addColorStop(0, '#38BDF8');
     barGrad.addColorStop(0.52, '#2563EB');
     barGrad.addColorStop(1, '#F59E0B');
@@ -1592,8 +1828,8 @@ function drawSevenDayTempCard(
 
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${Math.max(10.5, Math.min(14, rowH * 0.32))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${formatTempValue(day.highC, units)}°`, highColRight, cy + 4);
+    ctx.font = `600 ${highSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(`${formatTempValue(day.highC, units)}°`, highColRight, cy + highSize * 0.35);
   });
 }
 
@@ -1606,36 +1842,40 @@ function drawRainfallVolumeCard(
   r: number,
   city: WeatherCityData,
   units: UnitSystem,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const days = city.daily.slice(0, 7);
   if (days.length === 0) return;
 
-  const p = Math.min(14, h * 0.1);
+  const p = clamp(m.u(12), 8, h * 0.1);
   const left = x + p;
   const right = x + w - p;
+  const innerW = Math.max(80, right - left);
   const totalMm = days.reduce((acc, d) => acc + d.rainTotalMm, 0);
   const maxMm = Math.max(12, ...days.map((d) => d.rainTotalMm));
 
-  const titleSize = Math.max(12, Math.min(16.5, h * 0.09));
-  const metaSize = Math.max(10, Math.min(12, h * 0.068));
+  const titleSize = clamp(h * 0.1, m.sp(13, 12.5), m.sp(17, 15));
+  const metaSize = clamp(h * 0.078, m.sp(11, 10.5), m.sp(13, 11.5));
 
-  const headerY = y + p + titleSize * 0.85;
+  const headerY = y + p + titleSize * 0.86;
+  const totalText = `${formatRainAmount(totalMm, units)} ${tr('wk', 'tydz.')}`;
+  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
+  const totalW = Math.min(ctx.measureText(totalText).width, innerW * 0.4);
+
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
-  ctx.fillText('Daily Rainfall Volume', left, headerY);
+  drawFittedText(ctx, tr('Rainfall Volume', 'Suma opadów'), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(50, innerW - totalW - 8), m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
-  ctx.fillText(`${formatRainAmount(totalMm, units)} week`, right, headerY);
+  drawFittedText(ctx, totalText, right, headerY, 600, metaSize, '"JetBrains Mono", monospace', totalW + 4, m.sp(10, 10));
 
-  const chartTop = headerY + 22;
-  const chartBottom = Math.max(chartTop + 28, y + h - p - metaSize * 1.45);
-  const chartH = chartBottom - chartTop;
+  const chartTop = headerY + Math.max(14, m.u(18));
+  const chartBottom = Math.max(chartTop + 22, y + h - p - metaSize * 1.45);
+  const chartH = Math.max(20, chartBottom - chartTop);
 
   ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
@@ -1647,9 +1887,10 @@ function drawRainfallVolumeCard(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const gap = 8;
-  const bw = (right - left - gap * (days.length - 1)) / days.length;
+  const gap = clamp(m.u(6), 4, 10);
+  const bw = Math.max(8, (innerW - gap * (days.length - 1)) / days.length);
   const br = Math.min(6, bw * 0.42);
+  const valSize = clamp(h * 0.072, m.sp(10.5, 10), m.sp(12, 11));
 
   days.forEach((day, idx) => {
     const frac = day.rainTotalMm < 0.2 ? 0.09 : Math.min(1, Math.max(0.18, day.rainTotalMm / maxMm));
@@ -1675,15 +1916,15 @@ function drawRainfallVolumeCard(
           : `${Math.round(day.rainTotalMm)}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = palette.textDetail;
-      ctx.font = `500 ${Math.max(9, Math.min(11, h * 0.055))}px "JetBrains Mono", monospace`;
-      ctx.fillText(shortVol, bx + bw / 2, barTop - 5);
+      ctx.font = `500 ${valSize}px "JetBrains Mono", monospace`;
+      ctx.fillText(shortVol, bx + bw / 2, barTop - 4);
     }
 
-    const shortDay = day.day === 'Today' ? 'Tod' : day.day.slice(0, 3);
+    const locDay = translateDayName(day.day);
+    const shortDay = day.day === 'Today' ? tr('Tod', 'Dziś') : locDay.slice(0, 3);
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(shortDay, bx + bw / 2, y + h - p * 0.65);
+    drawFittedText(ctx, shortDay, bx + bw / 2, y + h - p * 0.6, 500, metaSize, '"JetBrains Mono", monospace', bw + gap * 0.8, 9.5);
   });
 }
 
@@ -1697,7 +1938,8 @@ function drawOutlookHighlightTiles(
   gap: number,
   city: WeatherCityData,
   units: UnitSystem,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  m: CarMetrics
 ) {
   const days = city.daily;
   if (days.length === 0) return;
@@ -1711,8 +1953,8 @@ function drawOutlookHighlightTiles(
     days[0]
   );
 
-  const tileW = (w - gap) / 2;
-  const subR = Math.min(r * 0.9, Math.min(tileW, h) * 0.24);
+  const tileW = Math.max(60, (w - gap) / 2);
+  const subR = clamp(r * 0.88, 12, Math.min(tileW, h) * 0.25);
 
   const wetGrad = ctx.createLinearGradient(x, y, x + tileW, y + h);
   wetGrad.addColorStop(0, palette.isDark ? '#1B3B6F' : '#1E56A0');
@@ -1724,41 +1966,35 @@ function drawOutlookHighlightTiles(
   const rx = x + tileW + gap;
   drawSurfaceCard(ctx, rx, y, tileW, h, subR, palette);
 
-  const p = Math.min(12, h * 0.14);
-  const lblSize = Math.max(10, Math.min(12, h * 0.11));
-  const bigSize = Math.max(14, Math.min(20, h * 0.19));
-  const detSize = Math.max(9.5, Math.min(12, h * 0.105));
-  const maxChars = Math.max(14, Math.floor((tileW - p * 2) / (detSize * 0.56)));
-  const clip = (s: string) => (s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s);
+  const p = clamp(m.u(10), 7, h * 0.13);
+  const innerW = Math.max(40, tileW - p * 2);
+  const lblSize = clamp(h * 0.135, m.sp(11, 10.5), m.sp(13, 12));
+  const bigSize = clamp(h * 0.23, m.sp(15, 14), m.sp(21, 18));
+  const detSize = clamp(h * 0.13, m.sp(10.5, 10), m.sp(12.5, 11.5));
+
+  const wetLocDay = translateDayName(wettest.day);
+  const dryLocDay = translateDayName(driest.day);
+  const wetShortDay = wettest.day === 'Today' ? tr('Today', 'Dziś') : wetLocDay.slice(0, 3);
+  const dryShortDay = driest.day === 'Today' ? tr('Today', 'Dziś') : dryLocDay.slice(0, 3);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#BFDBFE';
-  ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText('Wettest Day', x + p, y + p + lblSize * 0.85);
+  drawFittedText(ctx, tr('Wettest Day', 'Najbardziej deszczowo'), x + p, y + p + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `600 ${bigSize}px "Outfit", sans-serif`;
-  ctx.fillText(
-    `${wettest.day} · ${formatRainAmount(wettest.rainTotalMm, units)}`,
-    x + p,
-    y + h * 0.55 + bigSize * 0.16
-  );
+  drawFittedText(ctx, `${wetShortDay} · ${formatRainAmount(wettest.rainTotalMm, units)}`, x + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
   ctx.fillStyle = '#E0F2FE';
-  ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(clip(`${wettest.rainChance}% · ${wettest.rainWindow}`), x + p, y + h - p * 0.72);
+  drawFittedText(ctx, `${wettest.rainChance}% · ${translateRainWindow(wettest.rainWindow)}`, x + p, y + h - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.dryStatus;
-  ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText('Best Dry Day', rx + p, y + p + lblSize * 0.85);
+  drawFittedText(ctx, tr('Best Dry Day', 'Najbardziej sucho'), rx + p, y + p + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${bigSize}px "Outfit", sans-serif`;
-  ctx.fillText(`${driest.day} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16);
+  drawFittedText(ctx, `${dryShortDay} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
   ctx.fillStyle = palette.textDetail;
-  ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(clip(`${driest.conditionLabel} · ${driest.rainWindow}`), rx + p, y + h - p * 0.72);
+  drawFittedText(ctx, `${translateCondition(driest.condition, driest.conditionLabel)} · ${translateRainWindow(driest.rainWindow)}`, rx + p, y + h - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 }
 
 function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
@@ -1848,36 +2084,47 @@ function drawDayRainCanvas(
   const safeIdx = Math.max(0, Math.min(days.length - 1, dayIndex));
   const day = days[safeIdx];
   const timeline = buildDayRainTimeline(day);
+  if (timeline.length === 0) return;
 
-  const topInset = 58;
-  const pad = 12;
-  const gap = 10;
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
   const right = w - pad;
-  const top = topInset;
+  const top = m.contentTop;
   const bottom = h - pad;
   const totalW = Math.max(160, right - left);
   const totalH = Math.max(160, bottom - top);
-  const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
+  const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const title = `${city.name} · ${day.day} (${day.date}) Rain`;
+  const headerTitleSize = m.sp(16, 13.5);
+  const headerSubSize = m.sp(12.5, 11);
+  const headerY = top - clamp(m.u(15), 12, 18);
+  const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
+  const locDayName = translateDayName(day.day);
+  const title = m.isUltraCompact
+    ? `${city.name} · ${locDayName} ${tr('Rain', 'Deszcz')}`
+    : `${city.name} · ${locDayName} (${day.date}) ${tr('Rain', 'Deszcz')}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = '600 16px "Outfit", sans-serif';
-  ctx.fillText(title, left + 4, 36);
-  const titleW = ctx.measureText(title).width;
-  if (left + titleW + 210 < right) {
+  ctx.font = `600 ${headerTitleSize}px "Outfit", sans-serif`;
+  const titleW = Math.min(ctx.measureText(title).width, availHeaderW);
+  drawFittedText(ctx, title, left + 4, headerY, 600, headerTitleSize, '"Outfit", sans-serif', availHeaderW, m.sp(12.5, 12));
+
+  const subAvailW = availHeaderW - titleW - 14;
+  if (subAvailW > 78) {
     ctx.fillStyle = palette.rainAccent;
-    ctx.font = '600 12.5px "JetBrains Mono", monospace';
-    ctx.fillText(`Day ${safeIdx + 1} of ${days.length}`, left + titleW + 12, 36);
+    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 600, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
   }
 
   // 1) Compact 7-Day Selector Strip
-  const stripH = Math.min(40, totalH * 0.14);
-  const chipGap = 6;
-  const chipW = (totalW - chipGap * (days.length - 1)) / days.length;
-  const chipR = Math.min(12, stripH * 0.35);
+  const stripH = clamp(m.u(40), 34, totalH * 0.16);
+  const chipGap = clamp(m.u(5.5), 4, 8);
+  const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
+  const chipR = clamp(m.u(11), 8, stripH * 0.35);
+  const chipLabelSize = clamp(stripH * 0.36, m.sp(11.5, 11), m.sp(13.5, 12));
+  const chipRainSize = clamp(stripH * 0.28, m.sp(10.5, 10), m.sp(11.5, 10.5));
 
   days.forEach((d, idx) => {
     const cx = left + idx * (chipW + chipGap);
@@ -1893,28 +2140,29 @@ function drawDayRainCanvas(
 
     ctx.textAlign = 'center';
     ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
-    ctx.font = `600 ${Math.max(10, Math.min(12.5, stripH * 0.33))}px "Outfit", sans-serif`;
-    const shortName = d.day === 'Today' ? 'Today' : d.day.slice(0, 3);
-    ctx.fillText(shortName, cx + chipW / 2, top + stripH * 0.46);
+    const locChip = translateDayName(d.day);
+    const shortName = d.day === 'Today' ? (chipW < 62 ? tr('Tod', 'Dziś') : tr('Today', 'Dziś')) : locChip.slice(0, 3);
+    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 600, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
 
     ctx.fillStyle = isSelected ? '#DBEAFE' : d.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
-    ctx.font = `600 ${Math.max(9, Math.min(10.5, stripH * 0.25))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.16);
+    drawFittedText(ctx, `${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.15, 600, chipRainSize, '"JetBrains Mono", monospace', chipW - 6, 9.5);
   });
 
   // 2) Full-Width Hourly Rain Bar Chart Card
   const remainTop = top + stripH + gap;
   const remainH = Math.max(120, bottom - remainTop);
-  const chartHCard = (remainH - gap) * 0.6;
+  const isWideTiles = totalW >= 540 && totalW >= totalH * 1.1;
+  const chartHCard = (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
   const chartY = remainTop;
   const metricsY = chartY + chartHCard + gap;
   const metricsH = bottom - metricsY;
 
   drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
 
-  const p = Math.min(14, chartHCard * 0.1);
+  const p = clamp(m.u(12), 8, chartHCard * 0.09);
   const cLeft = left + p;
   const cRight = right - p;
+  const chartInnerW = Math.max(100, cRight - cLeft);
   const peakSlot = timeline.reduce(
     (best, s) => (s.mmPerHour > best.mmPerHour ? s : best),
     timeline[0]
@@ -1922,39 +2170,39 @@ function drawDayRainCanvas(
   const peakRate = peakSlot?.mmPerHour ?? 0;
   const maxScale = Math.max(6, peakRate);
 
-  const titleSize = Math.max(12.5, Math.min(18, chartHCard * 0.09));
-  const metaSize = Math.max(10, Math.min(12.5, chartHCard * 0.065));
-  const headerY = chartY + p + titleSize * 0.85;
+  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(18.5, 16));
+  const metaSize = clamp(chartHCard * 0.072, m.sp(11, 10.5), m.sp(13, 11.5));
+  const peakSize = clamp(chartHCard * 0.078, m.sp(11.5, 11), m.sp(14, 12.5));
+  const headerY2 = chartY + p + titleSize * 0.85;
 
   const rainHeadline =
     day.rainTotalMm < 0.1 && day.rainChance <= 20
-      ? 'No Significant Rain Expected'
-      : `${day.conditionLabel} · ${day.rainWindow}`;
+      ? tr('No Significant Rain Expected', 'Brak istotnych opadów')
+      : `${translateCondition(day.condition, day.conditionLabel)} · ${translateRainWindow(day.rainWindow)}`;
+  const peakText = `${tr('Peak', 'Maks.')} ${formatRainRate(peakRate, units)} · ${formatRainAmount(day.rainTotalMm, units)}`;
+  ctx.font = `600 ${peakSize}px "JetBrains Mono", monospace`;
+  const peakW = Math.min(ctx.measureText(peakText).width, chartInnerW * 0.44);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
-  ctx.fillText(rainHeadline, cLeft, headerY);
+  drawFittedText(ctx, rainHeadline, cLeft, headerY2, 600, titleSize, '"Outfit", sans-serif', Math.max(60, chartInnerW - peakW - 10), m.sp(12, 11.5));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `Peak ${formatRainRate(peakRate, units)} · ${formatRainAmount(day.rainTotalMm, units)}`,
-    cRight,
-    headerY
-  );
+  drawFittedText(ctx, peakText, cRight, headerY2, 600, peakSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10.5, 10));
 
-  const subY = headerY + metaSize * 1.35;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = palette.textSecondary;
-  ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText('24-hour rain intensity & probability · 3-hour blocks', cLeft, subY);
+  const subY = headerY2 + metaSize * 1.28;
+  const showChartSub = chartHCard >= 170;
+  if (showChartSub) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.textSecondary;
+    drawFittedText(ctx, tr('24-hour rain intensity & probability · 3-hour blocks', 'Opady i szansa w ciągu 24 godz. · co 3 godz.'), cLeft, subY, 400, metaSize, '"Plus Jakarta Sans", sans-serif', chartInnerW, m.sp(10, 10));
+  }
 
-  const barsTop = subY + 20;
-  const axisBlockH = metaSize * 2.55;
-  const barsBottom = Math.max(barsTop + 26, chartY + chartHCard - p - axisBlockH);
-  const barsH = barsBottom - barsTop;
+  const barsTop = (showChartSub ? subY : headerY2) + Math.max(13, m.u(16));
+  const axisBlockH = metaSize * 2.45;
+  const barsBottom = Math.max(barsTop + 22, chartY + chartHCard - p - axisBlockH);
+  const barsH = Math.max(20, barsBottom - barsTop);
 
   ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
@@ -1966,9 +2214,11 @@ function drawDayRainCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const barGap = 10;
-  const bw = (cRight - cLeft - barGap * (timeline.length - 1)) / timeline.length;
-  const br = Math.min(8, bw * 0.35);
+  const barGap = clamp(m.u(8), 5, 12);
+  const bw = Math.max(12, (chartInnerW - barGap * (timeline.length - 1)) / timeline.length);
+  const br = Math.min(7, bw * 0.35);
+  const narrowBars = bw < 54;
+  const rateTopSize = clamp(chartHCard * 0.068, m.sp(10.5, 10), m.sp(12.5, 11));
 
   timeline.forEach((slot, idx) => {
     const frac =
@@ -1993,78 +2243,76 @@ function drawDayRainCanvas(
         units === 'imperial' ? (slot.mmPerHour / 25.4).toFixed(2) : slot.mmPerHour.toFixed(1);
       ctx.textAlign = 'center';
       ctx.fillStyle = palette.textPrimary;
-      ctx.font = `600 ${Math.max(9.5, Math.min(11.5, chartHCard * 0.055))}px "JetBrains Mono", monospace`;
-      ctx.fillText(shortRate, bx + bw / 2, barTop - 5);
+      ctx.font = `600 ${rateTopSize}px "JetBrains Mono", monospace`;
+      ctx.fillText(shortRate, bx + bw / 2, barTop - 4);
     }
 
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(slot.hourLabel, bx + bw / 2, barsBottom + metaSize * 1.2);
+    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowBars), bx + bw / 2, barsBottom + metaSize * 1.15, 500, metaSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
 
     ctx.fillStyle = slot.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
-    ctx.font = `600 ${Math.max(9.5, Math.min(11.5, chartHCard * 0.055))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.35);
+    drawFittedText(ctx, `${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.28, 600, rateTopSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
   });
 
   // 3) Bottom 4 Dedicated Rain Metric Tiles
-  const isWide = totalW >= totalH * 1.05;
-  const cols = isWide ? 4 : 2;
-  const rows = isWide ? 1 : 2;
+  const cols = isWideTiles ? 4 : 2;
+  const rows = isWideTiles ? 1 : 2;
   const mGap = gap * 0.85;
-  const tileW = (totalW - mGap * (cols - 1)) / cols;
-  const tileH = (metricsH - mGap * (rows - 1)) / rows;
-  const subR = Math.min(corner * 0.85, Math.min(tileW, tileH) * 0.25);
+  const tileW = Math.max(60, (totalW - mGap * (cols - 1)) / cols);
+  const tileH = Math.max(48, (metricsH - mGap * (rows - 1)) / rows);
+  const subR = clamp(corner * 0.85, 12, Math.min(tileW, tileH) * 0.25);
 
-  const wiperMode =
+  const wiperMode = translateWiper(
     peakRate >= 4.5
       ? 'High'
       : peakRate >= 1.6
       ? 'Normal'
       : peakRate >= 0.15
       ? 'Intermittent'
-      : 'Off';
+      : 'Off'
+  );
   const roadStatus =
     day.rainTotalMm >= 20
-      ? 'Standing Water'
+      ? tr('Standing Water', 'Kałuże')
       : day.rainTotalMm >= 4
-      ? 'Wet Roads'
+      ? tr('Wet Roads', 'Mokra droga')
       : day.rainTotalMm >= 0.3
-      ? 'Damp Roads'
-      : 'Dry Roads';
+      ? tr('Damp Roads', 'Wilgotna droga')
+      : tr('Dry Roads', 'Sucha droga');
   const peakHourText =
-    peakRate >= 0.15 && peakSlot ? `Peak at ${peakSlot.hourLabel}` : 'Clear all day';
+    peakRate >= 0.15 && peakSlot ? `${tr('Peak at', 'Maks. o')} ${peakSlot.hourLabel}` : tr('Clear all day', 'Bez opadów');
   const probDesc =
     day.rainChance >= 75
-      ? 'High rain risk'
+      ? tr('High rain risk', 'Duże ryzyko opadów')
       : day.rainChance >= 40
-      ? 'Scattered showers'
-      : 'Low rain risk';
+      ? tr('Scattered showers', 'Przelotne opady')
+      : tr('Low rain risk', 'Małe ryzyko opadów');
 
   const tiles = [
     {
-      label: 'Total Rain',
+      label: tr('Total Rain', 'Suma opadów'),
       value: formatRainAmount(day.rainTotalMm, units),
-      detail: day.conditionLabel,
+      detail: translateCondition(day.condition, day.conditionLabel),
       valColor: '#FFFFFF',
       hero: true,
     },
     {
-      label: 'Rain Chance',
+      label: tr('Rain Chance', 'Szansa opadów'),
       value: `${day.rainChance}%`,
       detail: probDesc,
       valColor: palette.rainAccent,
       hero: false,
     },
     {
-      label: 'Rain Window',
-      value: day.rainWindow,
+      label: tr('Rain Window', 'Okno opadów'),
+      value: translateRainWindow(day.rainWindow),
       detail: peakHourText,
       valColor: palette.textPrimary,
       hero: false,
     },
     {
-      label: 'Wipers & Road',
+      label: tr('Wipers & Road', 'Wycier. i droga'),
       value: wiperMode,
       detail: roadStatus,
       valColor: peakRate >= 4.5 ? palette.warnStatus : palette.dryStatus,
@@ -2089,28 +2337,21 @@ function drawDayRainCanvas(
       drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
-    const tp = Math.min(12, tileH * 0.14);
-    const lblSize = Math.max(10, Math.min(12, tileH * 0.13));
-    const valSize = Math.max(13, Math.min(20, tileH * 0.22));
-    const detSize = Math.max(9.5, Math.min(11.5, tileH * 0.13));
-
-    const maxValChars = Math.max(10, Math.floor((tileW - tp * 2) / (valSize * 0.56)));
-    const maxDetChars = Math.max(12, Math.floor((tileW - tp * 2) / (detSize * 0.56)));
-    const clipVal = (s: string) => (s.length > maxValChars ? `${s.slice(0, maxValChars - 1)}…` : s);
-    const clipDet = (s: string) => (s.length > maxDetChars ? `${s.slice(0, maxDetChars - 1)}…` : s);
+    const tp = clamp(m.u(10), 7, tileH * 0.13);
+    const innerW = Math.max(40, tileW - tp * 2);
+    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13, 12));
+    const valSize = clamp(tileH * 0.25, m.sp(14.5, 13.5), m.sp(21, 18));
+    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(12.5, 11.5));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#BFDBFE' : palette.textSecondary;
-    ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(tile.label, tx + tp, ty + tp + lblSize * 0.85);
+    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valColor;
-    ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
-    ctx.fillText(clipVal(tile.value), tx + tp, ty + tileH * 0.57 + valSize * 0.15);
+    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = tile.hero ? '#E0F2FE' : palette.textDetail;
-    ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(clipDet(tile.detail), tx + tp, ty + tileH - tp * 0.72);
+    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -2157,36 +2398,47 @@ function drawDayTempCanvas(
   const safeIdx = Math.max(0, Math.min(days.length - 1, dayIndex));
   const day = days[safeIdx];
   const timeline = buildDayTempTimeline(day);
+  if (timeline.length === 0) return;
 
-  const topInset = 58;
-  const pad = 12;
-  const gap = 10;
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
   const right = w - pad;
-  const top = topInset;
+  const top = m.contentTop;
   const bottom = h - pad;
   const totalW = Math.max(160, right - left);
   const totalH = Math.max(160, bottom - top);
-  const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
+  const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const title = `${city.name} · ${day.day} (${day.date}) Temp`;
+  const headerTitleSize = m.sp(16, 13.5);
+  const headerSubSize = m.sp(12.5, 11);
+  const headerY = top - clamp(m.u(15), 12, 18);
+  const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
+  const locDayName = translateDayName(day.day);
+  const title = m.isUltraCompact
+    ? `${city.name} · ${locDayName} ${tr('Temp', 'Temp.')}`
+    : `${city.name} · ${locDayName} (${day.date}) ${tr('Temp', 'Temp.')}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = '600 16px "Outfit", sans-serif';
-  ctx.fillText(title, left + 4, 36);
-  const titleW = ctx.measureText(title).width;
-  if (left + titleW + 210 < right) {
+  ctx.font = `600 ${headerTitleSize}px "Outfit", sans-serif`;
+  const titleW = Math.min(ctx.measureText(title).width, availHeaderW);
+  drawFittedText(ctx, title, left + 4, headerY, 600, headerTitleSize, '"Outfit", sans-serif', availHeaderW, m.sp(12.5, 12));
+
+  const subAvailW = availHeaderW - titleW - 14;
+  if (subAvailW > 78) {
     ctx.fillStyle = palette.warmAccent;
-    ctx.font = '600 12.5px "JetBrains Mono", monospace';
-    ctx.fillText(`Day ${safeIdx + 1} of ${days.length}`, left + titleW + 12, 36);
+    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 600, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
   }
 
   // 1) Compact 7-Day Selector Strip with High / Low
-  const stripH = Math.min(40, totalH * 0.14);
-  const chipGap = 6;
-  const chipW = (totalW - chipGap * (days.length - 1)) / days.length;
-  const chipR = Math.min(12, stripH * 0.35);
+  const stripH = clamp(m.u(40), 34, totalH * 0.16);
+  const chipGap = clamp(m.u(5.5), 4, 8);
+  const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
+  const chipR = clamp(m.u(11), 8, stripH * 0.35);
+  const chipLabelSize = clamp(stripH * 0.36, m.sp(11.5, 11), m.sp(13.5, 12));
+  const chipTempSize = clamp(stripH * 0.28, m.sp(10.5, 10), m.sp(11.5, 10.5));
 
   days.forEach((d, idx) => {
     const cx = left + idx * (chipW + chipGap);
@@ -2202,70 +2454,75 @@ function drawDayTempCanvas(
 
     ctx.textAlign = 'center';
     ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
-    ctx.font = `600 ${Math.max(10, Math.min(12.5, stripH * 0.33))}px "Outfit", sans-serif`;
-    const shortName = d.day === 'Today' ? 'Today' : d.day.slice(0, 3);
-    ctx.fillText(shortName, cx + chipW / 2, top + stripH * 0.46);
+    const locChip = translateDayName(d.day);
+    const shortName = d.day === 'Today' ? (chipW < 62 ? tr('Tod', 'Dziś') : tr('Today', 'Dziś')) : locChip.slice(0, 3);
+    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 600, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
 
     ctx.fillStyle = isSelected ? '#FEF3C7' : palette.warmAccent;
-    ctx.font = `600 ${Math.max(9, Math.min(10.5, stripH * 0.25))}px "JetBrains Mono", monospace`;
-    ctx.fillText(
+    drawFittedText(
+      ctx,
       `${formatTempValue(d.highC, units)}°/${formatTempValue(d.lowC, units)}°`,
       cx + chipW / 2,
-      top + stripH - stripH * 0.16
+      top + stripH - stripH * 0.15,
+      600,
+      chipTempSize,
+      '"JetBrains Mono", monospace',
+      chipW - 6,
+      9.5
     );
   });
 
   // 2) Full-Width 24-Hour Smooth Temperature Curve Card
   const remainTop = top + stripH + gap;
   const remainH = Math.max(120, bottom - remainTop);
-  const chartHCard = (remainH - gap) * 0.6;
+  const isWideTiles = totalW >= 540 && totalW >= totalH * 1.1;
+  const chartHCard = (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
   const chartY = remainTop;
   const metricsY = chartY + chartHCard + gap;
   const metricsH = bottom - metricsY;
 
   drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
 
-  const p = Math.min(14, chartHCard * 0.1);
+  const p = clamp(m.u(12), 8, chartHCard * 0.09);
   const cLeft = left + p;
   const cRight = right - p;
+  const chartInnerW = Math.max(100, cRight - cLeft);
 
   const feelsMin = Math.min(...timeline.map((s) => s.feelsLikeC));
   const feelsMax = Math.max(...timeline.map((s) => s.feelsLikeC));
   const swingDisplay =
     units === 'imperial' ? Math.round(((day.highC - day.lowC) * 9) / 5) : day.highC - day.lowC;
 
-  const titleSize = Math.max(12.5, Math.min(18, chartHCard * 0.09));
-  const metaSize = Math.max(10, Math.min(12.5, chartHCard * 0.065));
-  const headerY = chartY + p + titleSize * 0.85;
+  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(18.5, 16));
+  const metaSize = clamp(chartHCard * 0.072, m.sp(11, 10.5), m.sp(13, 11.5));
+  const rangeSize = clamp(chartHCard * 0.078, m.sp(11.5, 11), m.sp(14, 12.5));
+  const headerY2 = chartY + p + titleSize * 0.85;
+
+  const leftHeader = `${tr('Temp · H', 'Temp. · Maks.')} ${formatTempValue(day.highC, units)}° / ${tr('L', 'Min.')} ${formatTempValue(day.lowC, units)}°`;
+  const rightHeader = `${tr('Feels', 'Odcz.')} ${formatTempValue(feelsMin, units)}°–${formatTempValue(feelsMax, units)}° · Δ${swingDisplay}°`;
+  ctx.font = `600 ${rangeSize}px "JetBrains Mono", monospace`;
+  const rightHeaderW = Math.min(ctx.measureText(rightHeader).width, chartInnerW * 0.45);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
-  ctx.fillText(
-    `Hourly Temperature · High ${formatTempValue(day.highC, units)}° / Low ${formatTempValue(day.lowC, units)}°`,
-    cLeft,
-    headerY
-  );
+  drawFittedText(ctx, leftHeader, cLeft, headerY2, 600, titleSize, '"Outfit", sans-serif', Math.max(60, chartInnerW - rightHeaderW - 10), m.sp(12, 11.5));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.warmAccent;
-  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `Feels ${formatTempValue(feelsMin, units)}° – ${formatTempValue(feelsMax, units)}° · Swing ${swingDisplay}°`,
-    cRight,
-    headerY
-  );
+  drawFittedText(ctx, rightHeader, cRight, headerY2, 600, rangeSize, '"JetBrains Mono", monospace', rightHeaderW + 4, m.sp(10.5, 10));
 
-  const subY = headerY + metaSize * 1.35;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = palette.textSecondary;
-  ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText('24-hour temperature curve & feels-like · 3-hour blocks', cLeft, subY);
+  const subY = headerY2 + metaSize * 1.28;
+  const showChartSub = chartHCard >= 170;
+  if (showChartSub) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.textSecondary;
+    drawFittedText(ctx, tr('24-hour temperature curve & feels-like · 3-hour blocks', 'Wykres temp. i odczuwalnej (24 godz.) · co 3 godz.'), cLeft, subY, 400, metaSize, '"Plus Jakarta Sans", sans-serif', chartInnerW, m.sp(10, 10));
+  }
 
-  const plotTop = subY + 24;
-  const axisBlockH = metaSize * 2.55;
-  const plotBottom = Math.max(plotTop + 28, chartY + chartHCard - p - axisBlockH);
-  const plotH = plotBottom - plotTop;
+  const plotTop = (showChartSub ? subY : headerY2) + Math.max(16, m.u(20));
+  const axisBlockH = metaSize * 2.45;
+  const plotBottom = Math.max(plotTop + 24, chartY + chartHCard - p - axisBlockH);
+  const plotH = Math.max(22, plotBottom - plotTop);
 
   ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
@@ -2280,8 +2537,8 @@ function drawDayTempCanvas(
   const minT = day.lowC - 1;
   const maxT = day.highC + 1;
   const spanT = Math.max(4, maxT - minT);
-  const insetX = 22;
-  const usableW = Math.max(40, cRight - cLeft - insetX * 2);
+  const insetX = clamp(m.u(18), 14, 24);
+  const usableW = Math.max(40, chartInnerW - insetX * 2);
   const stepX = usableW / Math.max(1, timeline.length - 1);
 
   const pts = timeline.map((slot, idx) => {
@@ -2293,7 +2550,7 @@ function drawDayTempCanvas(
 
   const isColdDay = day.highC <= 6;
   const lineColor = isColdDay ? '#0284C7' : '#EA580C';
-  const fillGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+  const fillGrad = ctx.createLinearGradient(0, plotTop, 0, Math.max(plotTop + 1, plotBottom));
   if (isColdDay) {
     fillGrad.addColorStop(0, palette.isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.30)');
     fillGrad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
@@ -2321,78 +2578,84 @@ function drawDayTempCanvas(
     ctx.bezierCurveTo(midX, pts[i].y, midX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
   }
   ctx.strokeStyle = lineColor;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = clamp(m.u(3), 2.4, 3.8);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.stroke();
 
+  const narrowSteps = stepX < 56;
+  const veryNarrowSteps = stepX < 48;
+  const nodeR = clamp(m.u(4.6), 3.6, 5.5);
+  const tempValSize = clamp(chartHCard * 0.074, m.sp(11, 10.5), m.sp(13.5, 12));
+  const feelsValSize = clamp(chartHCard * 0.066, m.sp(10.5, 10), m.sp(12, 11));
+
   pts.forEach(({ x: px, y: py, slot }) => {
     ctx.beginPath();
-    ctx.arc(px, py, 4.8, 0, Math.PI * 2);
+    ctx.arc(px, py, nodeR, 0, Math.PI * 2);
     ctx.fillStyle = lineColor;
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+    ctx.arc(px, py, nodeR * 0.46, 0, Math.PI * 2);
     ctx.fillStyle = palette.cardBg;
     ctx.fill();
 
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${Math.max(10, Math.min(12.5, chartHCard * 0.06))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`${formatTempValue(slot.tempC, units)}°`, px, py - 9);
+    ctx.font = `600 ${tempValSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(`${formatTempValue(slot.tempC, units)}°`, px, py - Math.max(6, m.u(7.5)));
 
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(slot.hourLabel, px, plotBottom + metaSize * 1.25);
+    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowSteps), px, plotBottom + metaSize * 1.18, 500, metaSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
 
     ctx.fillStyle = palette.feelsAccent;
-    ctx.font = `500 ${Math.max(9, Math.min(11, chartHCard * 0.052))}px "JetBrains Mono", monospace`;
-    ctx.fillText(`FL ${formatTempValue(slot.feelsLikeC, units)}°`, px, plotBottom + metaSize * 2.35);
+    const flText = veryNarrowSteps
+      ? `${formatTempValue(slot.feelsLikeC, units)}°`
+      : `FL ${formatTempValue(slot.feelsLikeC, units)}°`;
+    drawFittedText(ctx, flText, px, plotBottom + metaSize * 2.28, 500, feelsValSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
   });
 
   // 3) Bottom 4 Dedicated Temperature Metric Tiles
-  const isWide = totalW >= totalH * 1.05;
-  const cols = isWide ? 4 : 2;
-  const rows = isWide ? 1 : 2;
+  const cols = isWideTiles ? 4 : 2;
+  const rows = isWideTiles ? 1 : 2;
   const mGap = gap * 0.85;
-  const tileW = (totalW - mGap * (cols - 1)) / cols;
-  const tileH = (metricsH - mGap * (rows - 1)) / rows;
-  const subR = Math.min(corner * 0.85, Math.min(tileW, tileH) * 0.25);
+  const tileW = Math.max(60, (totalW - mGap * (cols - 1)) / cols);
+  const tileH = Math.max(48, (metricsH - mGap * (rows - 1)) / rows);
+  const subR = clamp(corner * 0.85, 12, Math.min(tileW, tileH) * 0.25);
 
   const frost =
     day.lowC <= 1
-      ? { title: 'Freeze Risk', detail: 'Watch for black ice', color: palette.rainAccent }
+      ? { title: tr('Freeze Risk', 'Ryzyko mrozu'), detail: tr('Watch for black ice', 'Uwaga na gołoledź'), color: palette.rainAccent }
       : day.lowC <= 4
-      ? { title: 'Cold Bridges', detail: 'Near-frost at dawn', color: '#2563EB' }
+      ? { title: tr('Cold Bridges', 'Zimne mosty'), detail: tr('Near-frost at dawn', 'Przymrozki o świcie'), color: '#2563EB' }
       : day.highC >= 26
-      ? { title: 'High Heat', detail: 'Heavy cabin AC load', color: palette.warnStatus }
-      : { title: 'No Frost Risk', detail: 'Normal tire grip', color: palette.dryStatus };
+      ? { title: tr('High Heat', 'Upał'), detail: tr('Heavy cabin AC load', 'Wysoka temp. kabiny'), color: palette.warnStatus }
+      : { title: tr('No Frost Risk', 'Bez przymrozków'), detail: tr('Normal tire grip', 'Dobra przyczepność'), color: palette.dryStatus };
 
   const tiles = [
     {
-      label: 'Day High',
+      label: tr('Day High', 'Maks. w dzień'),
       value: formatTemp(day.highC, units),
-      detail: 'Peak at 15:00',
+      detail: tr('Peak at 15:00', 'Szczyt o 15:00'),
       valColor: '#FFFFFF',
       hero: true,
     },
     {
-      label: 'Overnight Low',
+      label: tr('Overnight Low', 'Min. w nocy'),
       value: formatTemp(day.lowC, units),
-      detail: 'Coldest at 06:00',
+      detail: tr('Coldest at 06:00', 'Najzimniej o 06:00'),
       valColor: palette.rainAccent,
       hero: false,
     },
     {
-      label: 'Feels Like',
+      label: tr('Feels Like', 'Odczuwalna'),
       value: `${formatTempValue(feelsMin, units)}° – ${formatTempValue(feelsMax, units)}°`,
-      detail: day.rainChance >= 60 ? 'Damp chill factor' : 'Steady comfort',
+      detail: day.rainChance >= 60 ? tr('Damp chill factor', 'Chłód od wilgoci') : tr('Steady comfort', 'Stabilny komfort'),
       valColor: palette.textPrimary,
       hero: false,
     },
     {
-      label: 'Road & Frost',
+      label: tr('Road & Frost', 'Droga i mróz'),
       value: frost.title,
       detail: frost.detail,
       valColor: frost.color,
@@ -2417,27 +2680,20 @@ function drawDayTempCanvas(
       drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
-    const tp = Math.min(12, tileH * 0.14);
-    const lblSize = Math.max(10, Math.min(12, tileH * 0.13));
-    const valSize = Math.max(13, Math.min(20, tileH * 0.22));
-    const detSize = Math.max(9.5, Math.min(11.5, tileH * 0.13));
-
-    const maxValChars = Math.max(10, Math.floor((tileW - tp * 2) / (valSize * 0.56)));
-    const maxDetChars = Math.max(12, Math.floor((tileW - tp * 2) / (detSize * 0.56)));
-    const clipVal = (s: string) => (s.length > maxValChars ? `${s.slice(0, maxValChars - 1)}…` : s);
-    const clipDet = (s: string) => (s.length > maxDetChars ? `${s.slice(0, maxDetChars - 1)}…` : s);
+    const tp = clamp(m.u(10), 7, tileH * 0.13);
+    const innerW = Math.max(40, tileW - tp * 2);
+    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13, 12));
+    const valSize = clamp(tileH * 0.25, m.sp(14.5, 13.5), m.sp(21, 18));
+    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(12.5, 11.5));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textSecondary;
-    ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(tile.label, tx + tp, ty + tp + lblSize * 0.85);
+    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valColor;
-    ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
-    ctx.fillText(clipVal(tile.value), tx + tp, ty + tileH * 0.57 + valSize * 0.15);
+    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textDetail;
-    ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(clipDet(tile.detail), tx + tp, ty + tileH - tp * 0.72);
+    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }

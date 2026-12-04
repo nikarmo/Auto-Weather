@@ -83,7 +83,7 @@ object LiveWeatherApiClient {
         val baseTy = floor(centerTy).toInt()
 
         var rvFrameUrlPrefix: String? = null
-        var frameLabel = "Live"
+        var frameLabel = AppStrings.tr("Live", "Na żywo")
 
         if (provider == WeatherProvider.OPEN_METEO) {
             val manifest = runCatching { fetchRainViewerLatestFrame() }.getOrNull()
@@ -92,15 +92,21 @@ object LiveWeatherApiClient {
                 frameLabel = manifest.second
             }
         } else if (owmApiKey.isNotBlank()) {
-            frameLabel = "Live OWM"
+            frameLabel = AppStrings.tr("Live OWM", "OWM na żywo")
         }
 
-        val composite = Bitmap.createBitmap(tileSize * 3, tileSize * 3, Bitmap.Config.ARGB_8888)
+        val composite = try {
+            Bitmap.createBitmap(tileSize * 3, tileSize * 3, Bitmap.Config.RGB_565)
+        } catch (_: Throwable) {
+            return null
+        }
         val canvas = Canvas(composite)
+        canvas.drawColor(if (isDark) 0xFF0C121D.toInt() else 0xFFE6EEF7.toInt())
         val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             alpha = if (isDark) 190 else 175
         }
-        val style = if (isDark) "dark_all" else "light_all"
+        val baseLayer = if (isDark) "World_Dark_Gray_Base" else "World_Light_Gray_Base"
+        val refLayer = if (isDark) "World_Dark_Gray_Reference" else "World_Light_Gray_Reference"
         var drewAny = false
 
         for (dx in -1..1) {
@@ -111,13 +117,23 @@ object LiveWeatherApiClient {
 
                 val drawX = ((dx + 1) * tileSize).toFloat()
                 val drawY = ((dy + 1) * tileSize).toFloat()
-                val sub = listOf("a", "b", "c", "d")[kotlin.math.abs(tx + ty) % 4]
 
-                val baseTile = downloadBitmap("https://$sub.basemaps.cartocdn.com/$style/$zoom/$tx/$ty.png")
+                // Key-free Esri Canvas Day/Night Basemap + City/Road Reference Labels (z/y/x order)
+                val baseTile = downloadBitmap(
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/$baseLayer/MapServer/tile/$zoom/$ty/$tx"
+                )
                 if (baseTile != null) {
                     canvas.drawBitmap(baseTile, drawX, drawY, null)
                     baseTile.recycle()
                     drewAny = true
+                }
+
+                val refTile = downloadBitmap(
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/$refLayer/MapServer/tile/$zoom/$ty/$tx"
+                )
+                if (refTile != null) {
+                    canvas.drawBitmap(refTile, drawX, drawY, null)
+                    refTile.recycle()
                 }
 
                 val radarUrl = when {
@@ -265,7 +281,7 @@ object LiveWeatherApiClient {
             val idx = startHrIdx + i
             if (idx >= hrTimes.length()) break
             val tStr = hrTimes.optString(idx, "")
-            val lbl = if (i == 0) "Now" else tStr.drop(11).take(5).ifEmpty { "+${i}h" }
+            val lbl = if (i == 0) AppStrings.nowLabel() else tStr.drop(11).take(5).ifEmpty { "+${i}h" }
             val (hc, _) = mapWmoCode(hrCodes.optInt(idx, 3))
             hourly.add(
                 HourlyForecastItem(
@@ -334,7 +350,7 @@ object LiveWeatherApiClient {
             }
 
             val rainWindow = rainSlots?.let { computeRainWindow(it) }
-                ?: if (rainTotal >= 0.2) "Showers likely" else "Dry all day"
+                ?: if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień")
 
             daily.add(
                 DailyForecastItem(
@@ -390,9 +406,11 @@ object LiveWeatherApiClient {
         val latStr = String.format(Locale.US, "%.4f", baseCity.lat)
         val lngStr = String.format(Locale.US, "%.4f", baseCity.lng)
 
+        val lang = AppStrings.apiLangCode()
+
         // 1. Try One Call 3.0 first
         val oneCallUrl =
-            "https://api.openweathermap.org/data/3.0/onecall?lat=$latStr&lon=$lngStr&units=metric&appid=$encKey"
+            "https://api.openweathermap.org/data/3.0/onecall?lat=$latStr&lon=$lngStr&units=metric&lang=$lang&appid=$encKey"
         val oneCallResp = httpGetText(oneCallUrl)
         if (oneCallResp.first in 200..299) {
             return parseOwmOneCall(JSONObject(oneCallResp.second), baseCity)
@@ -400,17 +418,24 @@ object LiveWeatherApiClient {
 
         // 2. Fall back to Free OpenWeatherMap 2.5 (Current + 5-day/3h)
         val curUrl =
-            "https://api.openweathermap.org/data/2.5/weather?lat=$latStr&lon=$lngStr&units=metric&appid=$encKey"
+            "https://api.openweathermap.org/data/2.5/weather?lat=$latStr&lon=$lngStr&units=metric&lang=$lang&appid=$encKey"
         val fcUrl =
-            "https://api.openweathermap.org/data/2.5/forecast?lat=$latStr&lon=$lngStr&units=metric&appid=$encKey"
+            "https://api.openweathermap.org/data/2.5/forecast?lat=$latStr&lon=$lngStr&units=metric&lang=$lang&appid=$encKey"
         val curResp = httpGetText(curUrl)
         val fcResp = httpGetText(fcUrl)
 
         if (curResp.first == 401 || fcResp.first == 401) {
-            throw IllegalStateException("OpenWeatherMap API key was rejected.")
+            throw IllegalStateException(
+                AppStrings.tr("OpenWeatherMap API key was rejected.", "Klucz API OpenWeatherMap został odrzucony.")
+            )
         }
         if (curResp.first !in 200..299 || fcResp.first !in 200..299) {
-            throw IllegalStateException("OpenWeatherMap service unavailable (HTTP ${curResp.first}).")
+            throw IllegalStateException(
+                AppStrings.tr(
+                    "OpenWeatherMap service unavailable (HTTP ${curResp.first}).",
+                    "Usługa OpenWeatherMap niedostępna (HTTP ${curResp.first}).",
+                )
+            )
         }
 
         return parseOwm25(JSONObject(curResp.second), JSONObject(fcResp.second), baseCity)
@@ -465,7 +490,7 @@ object LiveWeatherApiClient {
             val (hc, _) = mapOwmCode(hw?.optInt("id", 803) ?: 803, null)
             hourly.add(
                 HourlyForecastItem(
-                    time = if (i == 0) "Now" else hhFmt.format(Date(dtMs)),
+                    time = if (i == 0) AppStrings.nowLabel() else hhFmt.format(Date(dtMs)),
                     tempC = h.optDouble("temp", tempC.toDouble()).roundToInt(),
                     condition = hc,
                     rainChance = (h.optDouble("pop", 0.0) * 100).roundToInt(),
@@ -495,7 +520,7 @@ object LiveWeatherApiClient {
                     highC = tObj.optDouble("max", (tempC + 3).toDouble()).roundToInt(),
                     rainChance = rainChance,
                     rainTotalMm = rainTotal,
-                    rainWindow = if (rainTotal >= 0.2) "Showers likely" else "Dry all day",
+                    rainWindow = if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
                 )
             )
         }
@@ -577,7 +602,7 @@ object LiveWeatherApiClient {
                 val r3h = item.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0
                 hourly.add(
                     HourlyForecastItem(
-                        time = if (i == 0) "Now" else hhFmt.format(Date(dtMs)),
+                        time = if (i == 0) AppStrings.nowLabel() else hhFmt.format(Date(dtMs)),
                         tempC = m.optDouble("temp", tempC.toDouble()).roundToInt(),
                         condition = hc,
                         rainChance = (item.optDouble("pop", 0.0) * 100).roundToInt(),
@@ -625,7 +650,8 @@ object LiveWeatherApiClient {
                 highC = highC,
                 rainChance = rainChance,
                 rainTotalMm = rainTotal,
-                rainWindow = rSlots?.let { computeRainWindow(it) } ?: if (rainTotal >= 0.2) "Showers likely" else "Dry all day",
+                rainWindow = rSlots?.let { computeRainWindow(it) }
+                    ?: if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
                 dayRainSlots = rSlots,
                 dayTempSlots = tSlots,
             )
@@ -661,6 +687,207 @@ object LiveWeatherApiClient {
     }
 
     // -------------------------------------------------------------------------
+    // Cities & Places Search + Reverse Geocoding (Open-Meteo / OWM + Nominatim)
+    // -------------------------------------------------------------------------
+    fun searchPlaces(
+        query: String,
+        provider: WeatherProvider,
+        owmApiKey: String,
+    ): List<PlaceSearchResult> {
+        val clean = query.trim()
+        if (clean.length < 2) return emptyList()
+        val encQuery = URLEncoder.encode(clean, "UTF-8")
+
+        val collected = mutableListOf<PlaceSearchResult>()
+        fun pushUnique(item: PlaceSearchResult) {
+            if (!item.lat.isFinite() || !item.lng.isFinite()) return
+            val name = item.name.trim()
+            if (name.isEmpty()) return
+            val dup = collected.any { existing ->
+                existing.name.equals(name, ignoreCase = true) &&
+                    kotlin.math.abs(existing.lat - item.lat) < 0.06 &&
+                    kotlin.math.abs(existing.lng - item.lng) < 0.06
+            }
+            if (!dup) {
+                collected.add(
+                    item.copy(
+                        name = name.take(60),
+                        region = item.region.trim().take(60),
+                        country = item.country.trim().take(50),
+                    )
+                )
+            }
+        }
+
+        if (provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank()) {
+            runCatching {
+                val encKey = URLEncoder.encode(owmApiKey.trim(), "UTF-8")
+                val (code, body) = httpGetText(
+                    "https://api.openweathermap.org/geo/1.0/direct?q=$encQuery&limit=6&appid=$encKey"
+                )
+                if (code in 200..299) {
+                    val arr = JSONArray(body)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val lat = obj.optDouble("lat", Double.NaN)
+                        val lng = obj.optDouble("lon", Double.NaN)
+                        pushUnique(
+                            PlaceSearchResult(
+                                name = obj.optString("name", clean),
+                                region = obj.optString("state", obj.optString("country", "")),
+                                country = obj.optString("country", ""),
+                                lat = lat,
+                                lng = lng,
+                                placeType = "City",
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (collected.size < 4) {
+            runCatching {
+                val (code, body) = httpGetText(
+                    "https://geocoding-api.open-meteo.com/v1/search?name=$encQuery&count=6&language=${AppStrings.apiLangCode()}&format=json"
+                )
+                if (code in 200..299) {
+                    val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        pushUnique(
+                            PlaceSearchResult(
+                                name = obj.optString("name", clean),
+                                region = obj.optString("admin1", obj.optString("country", "")),
+                                country = obj.optString("country", ""),
+                                lat = obj.optDouble("latitude", Double.NaN),
+                                lng = obj.optDouble("longitude", Double.NaN),
+                                placeType = AppStrings.placeType("City"),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Supplement with Nominatim for landmarks, towns, districts, airports, and places
+        if (collected.size < 3) {
+            runCatching {
+                val (code, body) = httpGetText(
+                    "https://nominatim.openstreetmap.org/search?q=$encQuery&format=jsonv2&addressdetails=1&limit=5"
+                )
+                if (code in 200..299) {
+                    val arr = JSONArray(body)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val addr = obj.optJSONObject("address") ?: JSONObject()
+                        val displayFirst = obj.optString("name", "").ifBlank {
+                            obj.optString("display_name", clean).substringBefore(",").trim()
+                        }
+                        val locality = listOf("city", "town", "village", "municipality", "state", "county")
+                            .firstNotNullOfOrNull { key -> addr.optString(key, "").takeIf { it.isNotBlank() } }
+                            .orEmpty()
+                        val country = addr.optString("country", "")
+                        val region = if (locality.isNotBlank() && !locality.equals(displayFirst, ignoreCase = true)) {
+                            locality
+                        } else {
+                            addr.optString("state", addr.optString("county", country))
+                                .ifBlank { AppStrings.tr("Saved Place", "Zapisane miejsce") }
+                        }
+                        val rawType = obj.optString("type", obj.optString("category", "Place"))
+                            .replace("_", " ")
+                            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+                            .take(24)
+                        pushUnique(
+                            PlaceSearchResult(
+                                name = displayFirst.ifBlank { clean },
+                                region = region,
+                                country = country,
+                                lat = obj.optString("lat", "").toDoubleOrNull() ?: Double.NaN,
+                                lng = obj.optString("lon", "").toDoubleOrNull() ?: Double.NaN,
+                                placeType = AppStrings.placeType(rawType),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        return collected.take(6)
+    }
+
+    fun reverseGeocode(
+        lat: Double,
+        lng: Double,
+        provider: WeatherProvider,
+        owmApiKey: String,
+    ): PlaceSearchResult {
+        val latStr = String.format(Locale.US, "%.5f", lat)
+        val lngStr = String.format(Locale.US, "%.5f", lng)
+
+        val fallbackLocName = AppStrings.tr("Current Location", "Bieżąca lokalizacja")
+        val fallbackGpsRegion = AppStrings.tr("GPS Location", "Lokalizacja GPS")
+
+        if (provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank()) {
+            val owmResult = runCatching {
+                val encKey = URLEncoder.encode(owmApiKey.trim(), "UTF-8")
+                val (code, body) = httpGetText(
+                    "https://api.openweathermap.org/geo/1.0/reverse?lat=$latStr&lon=$lngStr&limit=1&appid=$encKey"
+                )
+                if (code in 200..299) {
+                    val first = JSONArray(body).optJSONObject(0)
+                    if (first != null) {
+                        PlaceSearchResult(
+                            name = first.optString("name", fallbackLocName).take(60),
+                            region = first.optString("state", first.optString("country", fallbackGpsRegion)).take(60),
+                            country = first.optString("country", "").take(50),
+                            lat = lat,
+                            lng = lng,
+                            placeType = fallbackLocName,
+                        )
+                    } else null
+                } else null
+            }.getOrNull()
+            if (owmResult != null) return owmResult
+        }
+
+        val nomResult = runCatching {
+            val (code, body) = httpGetText(
+                "https://nominatim.openstreetmap.org/reverse?lat=$latStr&lon=$lngStr&format=jsonv2&zoom=14&addressdetails=1"
+            )
+            if (code in 200..299) {
+                val obj = JSONObject(body)
+                val addr = obj.optJSONObject("address") ?: JSONObject()
+                val cityLike = listOf(
+                    "city", "town", "village", "municipality", "suburb", "neighbourhood", "county"
+                ).firstNotNullOfOrNull { key -> addr.optString(key, "").takeIf { it.isNotBlank() } }
+                    ?: obj.optString("name", "").takeIf { it.isNotBlank() }
+                    ?: fallbackLocName
+                val region = listOf("state", "region", "county", "country")
+                    .firstNotNullOfOrNull { key -> addr.optString(key, "").takeIf { it.isNotBlank() } }
+                    ?: fallbackGpsRegion
+                PlaceSearchResult(
+                    name = cityLike.take(60),
+                    region = region.take(60),
+                    country = addr.optString("country", "").take(50),
+                    lat = lat,
+                    lng = lng,
+                    placeType = fallbackLocName,
+                )
+            } else null
+        }.getOrNull()
+
+        return nomResult ?: PlaceSearchResult(
+            name = fallbackLocName,
+            region = String.format(Locale.US, "%.2f°, %.2f°", lat, lng),
+            country = "",
+            lat = lat,
+            lng = lng,
+            placeType = fallbackLocName,
+        )
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
     private fun httpGetText(urlString: String): Pair<Int, String> {
@@ -669,7 +896,8 @@ object LiveWeatherApiClient {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "OneUiAutoWeather/1.1")
+            setRequestProperty("Accept-Language", AppStrings.apiLangCode())
+            setRequestProperty("User-Agent", "OneUiAutoWeather/1.2")
         }
         return try {
             val code = conn.responseCode
@@ -723,33 +951,34 @@ object LiveWeatherApiClient {
     }
 
     private fun mapWmoCode(code: Int): Pair<WeatherCondition, String> = when {
-        code == 0 -> WeatherCondition.CLEAR to "Clear Skies"
-        code == 1 || code == 2 -> WeatherCondition.PARTLY_CLOUDY to "Partly Cloudy"
-        code == 3 -> WeatherCondition.CLOUDY to "Overcast"
-        code == 45 || code == 48 -> WeatherCondition.FOG to "Fog & Mist"
-        code in 51..57 -> WeatherCondition.DRIZZLE to "Light Drizzle"
-        code == 61 || code == 63 || code == 80 || code == 81 -> WeatherCondition.RAIN to "Steady Rain"
-        code == 65 || code == 66 || code == 67 || code == 82 -> WeatherCondition.HEAVY_RAIN to "Heavy Rain"
-        code in 71..77 || code == 85 || code == 86 -> WeatherCondition.DRIZZLE to "Wintry Mix"
-        code >= 95 -> WeatherCondition.THUNDERSTORM to "Thunderstorm"
-        else -> WeatherCondition.CLOUDY to "Cloudy"
+        code == 0 -> WeatherCondition.CLEAR to AppStrings.tr("Clear Skies", "Bezchmurnie")
+        code == 1 || code == 2 -> WeatherCondition.PARTLY_CLOUDY to AppStrings.tr("Partly Cloudy", "Częściowe zachmurzenie")
+        code == 3 -> WeatherCondition.CLOUDY to AppStrings.tr("Overcast", "Pochmurno")
+        code == 45 || code == 48 -> WeatherCondition.FOG to AppStrings.tr("Fog & Mist", "Mgła i zamglenia")
+        code in 51..57 -> WeatherCondition.DRIZZLE to AppStrings.tr("Light Drizzle", "Lekka mżawka")
+        code == 61 || code == 63 || code == 80 || code == 81 -> WeatherCondition.RAIN to AppStrings.tr("Steady Rain", "Opady deszczu")
+        code == 65 || code == 66 || code == 67 || code == 82 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Heavy Rain", "Silny deszcz")
+        code in 71..77 || code == 85 || code == 86 -> WeatherCondition.DRIZZLE to AppStrings.tr("Wintry Mix", "Opady mieszane")
+        code >= 95 -> WeatherCondition.THUNDERSTORM to AppStrings.tr("Thunderstorm", "Burza")
+        else -> WeatherCondition.CLOUDY to AppStrings.tr("Cloudy", "Pochmurno")
     }
 
     private fun mapOwmCode(id: Int, desc: String?): Pair<WeatherCondition, String> {
-        val label = desc?.split(" ")?.joinToString(" ") { w ->
-            w.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        val label = desc?.trim()?.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(AppStrings.locale()) else it.toString()
         }.orEmpty()
-        return when {
-            id in 200..299 -> WeatherCondition.THUNDERSTORM to label.ifEmpty { "Thunderstorm" }
-            id in 300..399 -> WeatherCondition.DRIZZLE to label.ifEmpty { "Light Drizzle" }
-            id == 500 || id == 501 || id == 520 || id == 521 -> WeatherCondition.RAIN to label.ifEmpty { "Rain Showers" }
-            id in 502..599 -> WeatherCondition.HEAVY_RAIN to label.ifEmpty { "Heavy Rain" }
-            id in 600..699 -> WeatherCondition.DRIZZLE to label.ifEmpty { "Snow / Mix" }
-            id in 700..799 -> WeatherCondition.FOG to label.ifEmpty { "Fog & Haze" }
-            id == 800 -> WeatherCondition.CLEAR to label.ifEmpty { "Clear Skies" }
-            id == 801 || id == 802 -> WeatherCondition.PARTLY_CLOUDY to label.ifEmpty { "Partly Cloudy" }
-            else -> WeatherCondition.CLOUDY to label.ifEmpty { "Overcast" }
+        val cond = when {
+            id in 200..299 -> WeatherCondition.THUNDERSTORM
+            id in 300..399 -> WeatherCondition.DRIZZLE
+            id == 500 || id == 501 || id == 520 || id == 521 -> WeatherCondition.RAIN
+            id in 502..599 -> WeatherCondition.HEAVY_RAIN
+            id in 600..699 -> WeatherCondition.DRIZZLE
+            id in 700..799 -> WeatherCondition.FOG
+            id == 800 -> WeatherCondition.CLEAR
+            id == 801 || id == 802 -> WeatherCondition.PARTLY_CLOUDY
+            else -> WeatherCondition.CLOUDY
         }
+        return cond to label.ifEmpty { AppStrings.conditionLabel(cond) }
     }
 
     private fun buildRainMinutePoint(offset: Int, rate: Double, prob: Int): RainMinutePoint {
@@ -761,7 +990,7 @@ object LiveWeatherApiClient {
         }
         return RainMinutePoint(
             minuteOffset = offset,
-            label = if (offset == 0) "Now" else "+$offset min",
+            label = if (offset == 0) AppStrings.nowLabel() else "+$offset min",
             mmPerHour = rate,
             probability = prob,
             intensityLabel = intensity,
@@ -790,40 +1019,27 @@ object LiveWeatherApiClient {
         val cur = nowcast.firstOrNull()?.mmPerHour ?: 0.0
         val peakPt = nowcast.maxByOrNull { it.mmPerHour }
         val peak = peakPt?.mmPerHour ?: 0.0
-        if (peak < 0.15) {
-            return "No rain expected this hour" to "Dry pavement expected across $cityName for the next 60 minutes."
-        }
-        if (cur < 0.15) {
-            val startMin = nowcast.firstOrNull { it.mmPerHour >= 0.15 }?.minuteOffset ?: 15
-            return "Rain starting in $startMin min" to
-                String.format(Locale.US, "Peaking around %.1f mm/h near +%dm.", peak, peakPt?.minuteOffset ?: 30)
-        }
-        val endPt = nowcast.drop(1).firstOrNull { it.mmPerHour < 0.15 }
-        if (endPt != null) {
-            val prefix = if (cur >= 2.2) "Rain" else "Light rain"
-            return "$prefix ending in ${endPt.minuteOffset} min" to
-                String.format(Locale.US, "Tapering from %.1f mm/h; drier roads after +%dm.", cur, endPt.minuteOffset)
-        }
-        return (if (peak >= 6.5) "Heavy rain for the next hour" else "Steady rain for the next hour") to
-            String.format(Locale.US, "Continuous rainfall peaking around %.1f mm/h across %s.", peak, cityName)
+        val startMin = nowcast.firstOrNull { it.mmPerHour >= 0.15 }?.minuteOffset
+        val endMin = nowcast.drop(1).firstOrNull { it.mmPerHour < 0.15 }?.minuteOffset
+        return AppStrings.deriveRainHeadline(
+            cur = cur,
+            peak = peak,
+            peakOffset = peakPt?.minuteOffset ?: 30,
+            startMin = startMin,
+            endMin = endMin,
+            cityName = cityName,
+        )
     }
 
-    private fun deriveDrivingAdvisory(road: String, visKm: Double, gustKmh: Int, tempC: Int): String = when {
-        tempC <= 1 && road != "Dry" -> "Near-freezing wet roads; watch for black ice on bridges."
-        road == "Standing Water" -> "Heavy spray and pooling risk; reduce expressway speed."
-        visKm < 3.5 -> String.format(Locale.US, "Reduced visibility (%.1f km); use dipped headlights.", visKm)
-        gustKmh >= 45 -> "Strong crosswind gusts up to $gustKmh km/h on bridges and open roads."
-        road == "Wet" -> "Wet tarmac with moderate spray; allow extra braking distance."
-        road == "Damp" -> "Slightly slick road markings; intermittent wipers recommended."
-        else -> "Good driving visibility and dry road surface along main routes."
-    }
+    private fun deriveDrivingAdvisory(road: String, visKm: Double, gustKmh: Int, tempC: Int): String =
+        AppStrings.deriveDrivingAdvisory(road, visKm, gustKmh, tempC)
 
     private fun computeRainWindow(slots: List<DayRainSlot>): String {
         val wet = slots.filter { it.mmPerHour >= 0.12 || it.rainChance >= 45 }
         return when {
-            wet.isEmpty() -> "Dry all day"
-            wet.size >= 6 -> "Most of day"
-            wet.size == 1 -> "Around ${wet.first().hourLabel}"
+            wet.isEmpty() -> AppStrings.tr("Dry all day", "Sucho cały dzień")
+            wet.size >= 6 -> AppStrings.tr("Most of day", "Większość dnia")
+            wet.size == 1 -> AppStrings.tr("Around ${wet.first().hourLabel}", "Około ${wet.first().hourLabel}")
             else -> "${wet.first().hourLabel} – ${wet.last().hourLabel}"
         }
     }
@@ -832,8 +1048,6 @@ object LiveWeatherApiClient {
         val parsed = runCatching {
             SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate)
         }.getOrNull() ?: Date(System.currentTimeMillis() + idx * 86_400_000L)
-        val dayName = if (idx == 0) "Today" else SimpleDateFormat("EEE", Locale.US).format(parsed)
-        val dateStr = SimpleDateFormat("MMM d", Locale.US).format(parsed)
-        return dayName to dateStr
+        return AppStrings.formatDayName(parsed, idx) to AppStrings.formatShortDate(parsed)
     }
 }

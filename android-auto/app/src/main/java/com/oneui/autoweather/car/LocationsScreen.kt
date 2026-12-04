@@ -1,49 +1,176 @@
 package com.oneui.autoweather.car
 
+import android.os.Handler
+import android.os.Looper
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import com.oneui.autoweather.data.AppStrings
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.UnitSystem
 import com.oneui.autoweather.data.WeatherFormatters
+import com.oneui.autoweather.data.WeatherProvider
 
 class LocationsScreen(carContext: CarContext) : Screen(carContext) {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isPopping = false
+
+    private val repoListener: () -> Unit = {
+        mainHandler.post {
+            try {
+                if (!isPopping && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    invalidate()
+                }
+            } catch (_: Throwable) {
+                // Ignore transient host transition errors
+            }
+        }
+    }
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                MockWeatherRepository.addChangeListener(repoListener)
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                MockWeatherRepository.removeChangeListener(repoListener)
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                MockWeatherRepository.removeChangeListener(repoListener)
+                mainHandler.removeCallbacksAndMessages(null)
+            }
+        })
+    }
+
+    private fun popSafely() {
+        mainHandler.post {
+            try {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    screenManager.pop()
+                }
+            } catch (_: Throwable) {
+                isPopping = false
+            }
+        }
+    }
 
     override fun onGetTemplate(): Template {
         val activeCity = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
         val provider = MockWeatherRepository.provider.value
+        val isLocating = MockWeatherRepository.isLocating.value
+        val hasLocationPerm = MockWeatherRepository.hasLocationPermission(carContext)
+
+        val maxItems = try {
+            carContext
+                .getCarService(ConstraintManager::class.java)
+                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                .coerceIn(1, 12)
+        } catch (_: Throwable) {
+            6
+        }
 
         val listBuilder = ItemList.Builder()
-        MockWeatherRepository.getCities().forEach { city ->
-            val activeTag = if (city.id == activeCity.id) " (Active)" else ""
-            val temp = WeatherFormatters.formatTemp(city.tempC, units)
+        var addedCount = 0
+
+        // Row 1: Check Current GPS Location right from Android Auto
+        if (addedCount < maxItems) {
+            val gpsTitle = when {
+                isLocating -> AppStrings.tr("Checking Current Location (GPS)…", "Sprawdzanie lokalizacji (GPS)…")
+                hasLocationPerm -> AppStrings.tr("Use Current Location (GPS)", "Użyj bieżącej lokalizacji (GPS)")
+                else -> AppStrings.tr("Current Location (Enable on Phone)", "Bieżąca lokalizacja (Włącz na telefonie)")
+            }
+            val gpsSubtext = if (hasLocationPerm) {
+                AppStrings.tr("Refresh live GPS position & weather here", "Odśwież pozycję GPS i pogodę tutaj")
+            } else {
+                AppStrings.tr("Open Auto Weather on your phone to allow GPS", "Otwórz Pogoda Auto na telefonie, aby włączyć GPS")
+            }
 
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle("${city.name}$activeTag · $temp")
-                    .addText("${city.rainSummaryHeadline} · Road ${city.roadCondition}")
+                    .setTitle(gpsTitle)
+                    .addText(gpsSubtext)
                     .setOnClickListener {
+                        if (isPopping || MockWeatherRepository.isLocating.value) return@setOnClickListener
+                        if (!MockWeatherRepository.hasLocationPermission(carContext)) {
+                            try {
+                                CarToast.makeText(
+                                    carContext,
+                                    AppStrings.tr(
+                                        "Allow location permission in Auto Weather on your phone",
+                                        "Zezwól na lokalizację w Pogoda Auto na telefonie",
+                                    ),
+                                    CarToast.LENGTH_LONG
+                                ).show()
+                            } catch (_: Throwable) {}
+                            return@setOnClickListener
+                        }
+                        MockWeatherRepository.refreshCurrentLocation { ok, msg ->
+                            mainHandler.post {
+                                try {
+                                    CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
+                                } catch (_: Throwable) {}
+                                if (ok && !isPopping) {
+                                    isPopping = true
+                                    popSafely()
+                                }
+                            }
+                        }
+                    }
+                    .build()
+            )
+            addedCount++
+        }
+
+        // Remaining rows: Saved Cities & Places synced with the Phone Companion App
+        val remainingSlots = (maxItems - addedCount).coerceAtLeast(0)
+        MockWeatherRepository.getCities().take(remainingSlots).forEach { city ->
+            val gpsPrefix = if (city.isCurrentLocation) "GPS · " else ""
+            val activeTag = if (city.id == activeCity.id) AppStrings.tr(" (Active)", " (Aktywne)") else ""
+            val temp = WeatherFormatters.formatTemp(city.tempC, units)
+            val headline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+            val road = AppStrings.roadCondition(city.roadCondition)
+
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("$gpsPrefix${city.name}$activeTag · $temp")
+                    .addText("$headline · ${AppStrings.tr("Road", "Droga")} $road")
+                    .setOnClickListener {
+                        if (isPopping) return@setOnClickListener
+                        isPopping = true
                         MockWeatherRepository.selectCity(city.id)
-                        screenManager.pop()
+                        popSafely()
                     }
                     .build()
             )
         }
 
+        val providerActionLabel = if (provider == WeatherProvider.OPEN_METEO) "Meteo" else "OWM"
         val unitLabel = if (units == UnitSystem.METRIC) "°C / mm" else "°F / in"
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
-                    .setTitle(provider.shortLabel)
+                    .setTitle(providerActionLabel)
                     .setOnClickListener {
                         MockWeatherRepository.toggleProvider()
-                        invalidate()
+                        try {
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                invalidate()
+                            }
+                        } catch (_: Throwable) {}
                     }
                     .build()
             )
@@ -52,14 +179,18 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                     .setTitle(unitLabel)
                     .setOnClickListener {
                         MockWeatherRepository.toggleUnits()
-                        invalidate()
+                        try {
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                invalidate()
+                            }
+                        } catch (_: Throwable) {}
                     }
                     .build()
             )
             .build()
 
         return ListTemplate.Builder()
-            .setTitle("Cities · ${provider.shortLabel}")
+            .setTitle("${AppStrings.tr("Places", "Miejsca")} · ${provider.shortLabel}")
             .setHeaderAction(Action.BACK)
             .setActionStrip(actionStrip)
             .setSingleList(listBuilder.build())

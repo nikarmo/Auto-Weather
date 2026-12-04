@@ -25,6 +25,15 @@ import {
 import { WeatherIcon } from './WeatherIcon';
 import { RainNowcastCard } from './RainNowcastCard';
 import { RainRadarCanvas } from './RainRadarCanvas';
+import {
+  tr,
+  translateCondition,
+  translateHourLabel,
+  translateRoadCondition,
+  translateVisibilityStatus,
+  translateWindDir,
+  translateWiper,
+} from '../i18n/translations';
 
 interface DashboardViewProps {
   city: WeatherCityData;
@@ -149,13 +158,13 @@ export function DashboardView({
                 {formatTemp(current.tempC, units)}
               </div>
               <div className="mt-2 text-lg font-medium text-white">
-                {current.conditionLabel}
+                {translateCondition(current.condition, current.conditionLabel)}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sky-100/85 tabular-nums">
-                <span>Feels {formatTemp(current.feelsLikeC, units)}</span>
+                <span>{tr('Feels', 'Odczuw.')} {formatTemp(current.feelsLikeC, units)}</span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  H {formatTemp(current.highC, units)} / L {formatTemp(current.lowC, units)}
+                  {tr('H', 'Maks.')} {formatTemp(current.highC, units)} / {tr('L', 'Min.')} {formatTemp(current.lowC, units)}
                 </span>
               </div>
             </div>
@@ -170,7 +179,7 @@ export function DashboardView({
             <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
             <div className="text-sm text-sky-50/90 leading-snug">
               <span className="font-semibold text-white">
-                Road {current.roadCondition}:
+                {tr('Road', 'Droga')} {translateRoadCondition(current.roadCondition)}:
               </span>{' '}
               {current.drivingAdvisory}
             </div>
@@ -205,17 +214,17 @@ export function DashboardView({
 
         {/* Right Stack: Driving Metrics + Next 6 Hours Rain Strip */}
         <div className="xl:col-span-6 flex flex-col gap-5">
-          {/* 4-Column One UI Driving Telemetry Strip */}
+          {/* 4-Column Driving Telemetry Strip */}
           <section
-            aria-label="Driving Weather Conditions"
+            aria-label={tr('Driving Weather Conditions', 'Warunki drogowe')}
             className="bg-white dark:bg-[#151A23] rounded-[28px] p-5 sm:p-6 border border-slate-200/80 dark:border-white/[0.06]"
           >
             <div className="flex items-center justify-between gap-2 mb-4">
               <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                Driving Conditions
+                {tr('Driving Conditions', 'Warunki drogowe')}
               </h3>
               <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                Rain rate {formatRainRate(current.rainRateMmH, units)} · Wipers {current.wiperRecommendation}
+                {tr('Rain rate', 'Opady')} {formatRainRate(current.rainRateMmH, units)} · {tr('Wipers', 'Wycieraczki')} {translateWiper(current.wiperRecommendation)}
               </span>
             </div>
 
@@ -223,52 +232,52 @@ export function DashboardView({
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>Visibility</span>
+                  <span>{tr('Visibility', 'Widoczność')}</span>
                 </div>
                 <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                   {formatDistance(current.visibilityKm, units)}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {current.visibilityKm < 5 ? 'Reduced' : current.visibilityKm < 9 ? 'Moderate' : 'Clear'}
+                  {translateVisibilityStatus(current.visibilityKm)}
                 </div>
               </div>
 
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <Wind className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>Wind</span>
+                  <span>{tr('Wind', 'Wiatr')}</span>
                 </div>
                 <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                   {formatSpeed(current.windKmh, units)}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {current.windDirection} · Gusts {formatSpeed(current.windGustKmh, units)}
+                  {translateWindDir(current.windDirection)} · {tr('Gusts', 'Porywy')} {formatSpeed(current.windGustKmh, units)}
                 </div>
               </div>
 
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <Droplets className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>Humidity</span>
+                  <span>{tr('Humidity', 'Wilgotność')}</span>
                 </div>
                 <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                   {current.humidity}%
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  Dew pt {formatTemp(current.dewPointC, units)}
+                  {tr('Dew pt', 'Punkt rosy')} {formatTemp(current.dewPointC, units)}
                 </div>
               </div>
 
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>Pressure</span>
+                  <span>{tr('Pressure', 'Ciśnienie')}</span>
                 </div>
                 <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                   {current.pressureHpa}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  hPa · {current.pressureHpa < 1005 ? 'Falling' : 'Steady'}
+                  hPa · {current.pressureHpa < 1005 ? tr('Falling', 'Spada') : tr('Steady', 'Stabilne')}
                 </div>
               </div>
             </div>
@@ -276,19 +285,19 @@ export function DashboardView({
 
           {/* Compact Next 6 Hours Rain Glance Card */}
           <section
-            aria-label="Upcoming Hourly Rain"
+            aria-label={tr('Upcoming Hourly Rain', 'Opady w kolejnych godzinach')}
             className="bg-white dark:bg-[#151A23] rounded-[28px] p-5 sm:p-6 border border-slate-200/80 dark:border-white/[0.06] flex-1 flex flex-col justify-between"
           >
             <div className="flex items-center justify-between gap-2 mb-4">
               <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                Next 6 Hours
+                {tr('Next 6 Hours', 'Kolejne 6 godzin')}
               </h3>
               <button
                 type="button"
                 onClick={() => onNavigate('forecast')}
                 className="min-h-[40px] px-3 py-1.5 rounded-[12px] text-sm font-medium text-blue-600 dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-blue-500/15 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>7-Day Forecast</span>
+                <span>{tr('7-Day Forecast', 'Prognoza 7-dniowa')}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -300,7 +309,7 @@ export function DashboardView({
                   className="py-3 px-2 rounded-[18px] bg-slate-50 dark:bg-white/[0.03] flex flex-col items-center justify-between gap-2 text-center"
                 >
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                    {slot.time}
+                    {translateHourLabel(slot.time)}
                   </span>
                   <WeatherIcon condition={slot.condition} size={34} />
                   <span className="font-display text-lg font-semibold text-slate-900 dark:text-white tabular-nums">

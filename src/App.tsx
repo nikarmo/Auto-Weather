@@ -5,6 +5,7 @@ import {
   Sun,
   Moon,
   MapPin,
+  LocateFixed,
   RefreshCw,
   AlertCircle,
   X,
@@ -17,12 +18,18 @@ import type {
   WeatherCityData,
   WeatherProvider,
 } from './types/weather';
-import { INITIAL_CITIES, formatRainRate, formatTemp } from './data/weatherData';
+import {
+  INITIAL_CITIES,
+  createCustomCityData,
+  formatRainRate,
+  formatTemp,
+} from './data/weatherData';
 import {
   WeatherProviderError,
   fetchLiveWeatherForCity,
   fetchProviderAvailability,
   fetchRainViewerManifest,
+  reverseGeocodeCoords,
 } from './services/weatherApi';
 import { AutoRail } from './components/AutoRail';
 import { DashboardView } from './components/DashboardView';
@@ -32,6 +39,14 @@ import { LocationsView } from './components/LocationsView';
 import { AndroidAutoPreviewView } from './components/AndroidAutoPreviewView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  getApiLang,
+  getLocaleTag,
+  tr,
+  translateCondition,
+  translateRainHeadline,
+  translateRoadCondition,
+} from './i18n/translations';
 
 const STORAGE_KEYS = {
   CITIES: 'oneui_auto_weather_cities_v2',
@@ -94,6 +109,7 @@ export default function App() {
   });
   const [rainViewerManifest, setRainViewerManifest] = useState<RainViewerManifest | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [voiceBannerText, setVoiceBannerText] = useState<string | null>(null);
@@ -139,12 +155,20 @@ export default function App() {
       } catch (err) {
         if (err instanceof WeatherProviderError && err.code === 'OPENWEATHER_API_KEY_MISSING') {
           setProviderNotice(
-            'OpenWeatherMap requires OPENWEATHER_API_KEY in Settings → Secrets. Switch to Open-Meteo + RainViewer for instant key-free live weather.'
+            tr(
+              'OpenWeatherMap requires OPENWEATHER_API_KEY in Settings → Secrets. Switch to Open-Meteo + RainViewer for instant key-free live weather.',
+              'OpenWeatherMap wymaga klucza OPENWEATHER_API_KEY w ustawieniach. Przełącz na Open-Meteo + RainViewer, aby korzystać bez klucza.'
+            )
           );
         } else if (err instanceof WeatherProviderError) {
           setProviderNotice(err.message);
         } else {
-          setProviderNotice('Unable to reach live weather provider. Showing cached forecast.');
+          setProviderNotice(
+            tr(
+              'Unable to reach live weather provider. Showing cached forecast.',
+              'Brak połączenia z dostawcą pogody. Wyświetlanie zapisanej prognozy.'
+            )
+          );
         }
       } finally {
         setIsRefreshing(false);
@@ -158,7 +182,15 @@ export default function App() {
     void refreshCityWeather(selectedCityId, provider);
   }, [selectedCityId, provider, refreshCityWeather]);
 
-  // Sync Tailwind v4 .dark class on <html> and browser theme-color meta tag
+  // Sync Tailwind v4 .dark class, document language/title, and browser theme-color meta tag
+  useEffect(() => {
+    document.documentElement.lang = getApiLang();
+    document.title = tr(
+      'Auto Weather — Rain Forecast & Radar',
+      'Pogoda Auto — Prognoza opadów i radar'
+    );
+  }, []);
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -227,12 +259,19 @@ export default function App() {
       return;
     }
 
-    const summary = `${activeCity.name} weather. ${formatTemp(
-      activeCity.current.tempC,
-      units
-    )} and ${activeCity.current.conditionLabel}. ${activeCity.current.rainSummaryHeadline}. ${
-      activeCity.current.rainSummarySubtext
-    } Road surface is ${activeCity.current.roadCondition}.`;
+    const condLabel = translateCondition(activeCity.current.condition, activeCity.current.conditionLabel);
+    const headline = translateRainHeadline(activeCity.current.rainSummaryHeadline);
+    const roadLabel = translateRoadCondition(activeCity.current.roadCondition);
+    const summary = tr(
+      `${activeCity.name} weather. ${formatTemp(
+        activeCity.current.tempC,
+        units
+      )} and ${condLabel}. ${headline}. ${activeCity.current.rainSummarySubtext} Road surface is ${roadLabel}.`,
+      `Pogoda: ${activeCity.name}. ${formatTemp(
+        activeCity.current.tempC,
+        units
+      )}, ${condLabel}. ${headline}. Nawierzchnia: ${roadLabel}.`
+    );
 
     setVoiceBannerText(summary);
     setIsSpeaking(true);
@@ -240,6 +279,7 @@ export default function App() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(summary);
+      utterance.lang = getLocaleTag();
       utterance.rate = 1.0;
       utterance.onend = () => {
         setIsSpeaking(false);
@@ -260,17 +300,145 @@ export default function App() {
     }
   };
 
-  const handleAddCity = (newCity: WeatherCityData) => {
-    setCities((prev) => [newCity, ...prev]);
-    citiesRef.current = [newCity, ...citiesRef.current];
-    setSelectedCityId(newCity.id);
-    setActiveView('dashboard');
+  const handleAddCity = (
+    newCity: WeatherCityData,
+    options?: { selectImmediately?: boolean }
+  ) => {
+    const selectNow = options?.selectImmediately ?? true;
+    const existing = citiesRef.current.find(
+      (c) =>
+        !c.isCurrentLocation &&
+        c.name.toLowerCase() === newCity.name.toLowerCase() &&
+        Math.abs(c.coordinates.lat - newCity.coordinates.lat) < 0.08 &&
+        Math.abs(c.coordinates.lng - newCity.coordinates.lng) < 0.08
+    );
+
+    if (existing) {
+      if (selectNow) {
+        setSelectedCityId(existing.id);
+        setActiveView('dashboard');
+      }
+      return;
+    }
+
+    setCities((prev) => {
+      const currentLoc = prev.find((c) => c.isCurrentLocation);
+      const rest = prev.filter((c) => !c.isCurrentLocation);
+      const next = currentLoc ? [currentLoc, newCity, ...rest] : [newCity, ...rest];
+      citiesRef.current = next;
+      return next;
+    });
+
+    if (selectNow) {
+      setSelectedCityId(newCity.id);
+      setActiveView('dashboard');
+    } else {
+      void refreshCityWeather(newCity.id, provider);
+    }
   };
+
+  const handlePinCityToTop = (cityId: string) => {
+    setCities((prev) => {
+      const target = prev.find((c) => c.id === cityId);
+      if (!target || target.isCurrentLocation) return prev;
+      const currentLoc = prev.find((c) => c.isCurrentLocation);
+      const others = prev.filter((c) => c.id !== cityId && !c.isCurrentLocation);
+      const next = currentLoc ? [currentLoc, target, ...others] : [target, ...others];
+      citiesRef.current = next;
+      return next;
+    });
+  };
+
+  const handleUseCurrentLocation = useCallback(
+    async (options?: { stayInView?: boolean }) => {
+      if (isLocating) return;
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+        setProviderNotice(
+          tr(
+            'Location services are not supported in this browser.',
+            'Usługi lokalizacji nie są obsługiwane w tej przeglądarce.'
+          )
+        );
+        return;
+      }
+
+      setIsLocating(true);
+      setProviderNotice(null);
+
+      try {
+        const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: false,
+            timeout: 10000,
+            maximumAge: 120000,
+          });
+        });
+
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const resolved = await reverseGeocodeCoords(lat, lng, provider);
+
+        const baseCity = createCustomCityData(
+          resolved.name,
+          resolved.region || tr('GPS Location', 'Lokalizacja GPS'),
+          resolved.country || '',
+          { lat, lng }
+        );
+        const gpsCity: WeatherCityData = {
+          ...baseCity,
+          id: 'current-location',
+          isCurrentLocation: true,
+          routeCorridor: `${tr('Current GPS', 'Bieżący GPS')} · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+        };
+
+        setCities((prev) => {
+          const withoutPrevGps = prev.filter((c) => c.id !== 'current-location' && !c.isCurrentLocation);
+          const next = [gpsCity, ...withoutPrevGps];
+          citiesRef.current = next;
+          return next;
+        });
+
+        setSelectedCityId('current-location');
+        if (!options?.stayInView && activeView === 'locations') {
+          setActiveView('dashboard');
+        }
+        await refreshCityWeather('current-location', provider);
+      } catch (err) {
+        const geoErr = err as GeolocationPositionError | undefined;
+        if (geoErr && geoErr.code === 1) {
+          setProviderNotice(
+            tr(
+              'Location permission was blocked. Allow location access in your browser or search and save a city instead.',
+              'Dostęp do lokalizacji został zablokowany. Zezwól na lokalizację w przeglądarce lub wyszukaj miasto.'
+            )
+          );
+        } else if (geoErr && geoErr.code === 3) {
+          setProviderNotice(
+            tr(
+              'GPS lookup timed out. Try again or pick a saved place.',
+              'Przekroczono czas oczekiwania na GPS. Spróbuj ponownie lub wybierz zapisane miejsce.'
+            )
+          );
+        } else {
+          setProviderNotice(
+            tr(
+              'Unable to determine your current location right now.',
+              'Nie można teraz ustalić Twojej bieżącej lokalizacji.'
+            )
+          );
+        }
+      } finally {
+        setIsLocating(false);
+      }
+    },
+    [activeView, isLocating, provider, refreshCityWeather]
+  );
 
   const handleRemoveCity = (cityId: string) => {
     setCities((prev) => {
       const next = prev.filter((c) => c.id !== cityId);
       if (next.length === 0) return prev;
+      citiesRef.current = next;
       if (selectedCityId === cityId) {
         setSelectedCityId(next[0].id);
       }
@@ -280,14 +448,14 @@ export default function App() {
 
   const viewTitle =
     activeView === 'dashboard'
-      ? 'Weather'
+      ? tr('Forecast', 'Prognoza')
       : activeView === 'radar'
-      ? 'Rain Radar'
+      ? tr('Rain Radar', 'Radar opadów')
       : activeView === 'forecast'
-      ? 'Hourly & 7-Day'
+      ? tr('Hourly & 7-Day', 'Godzinowa i 7 dni')
       : activeView === 'aa-preview'
-      ? 'Android Auto Preview'
-      : 'Routes & Cities';
+      ? tr('Android Auto Preview', 'Podgląd Android Auto')
+      : tr('Saved Places', 'Zapisane miejsca');
 
   return (
     <div className="min-h-screen lg:h-screen w-full flex flex-col lg:flex-row bg-[#F1F4F9] dark:bg-[#090C11] text-slate-900 dark:text-[#F4F7FB] overflow-x-hidden lg:overflow-hidden">
@@ -303,14 +471,14 @@ export default function App() {
         onToggleVoice={handleToggleVoice}
       />
 
-      {/* Main One UI Infotainment Canvas */}
+      {/* Main Automotive Infotainment Canvas */}
       <div className="flex-1 flex flex-col min-w-0 lg:h-full">
-        {/* Clean One UI Header Strip */}
+        {/* Clean Header Strip */}
         <header className="shrink-0 min-h-16 py-2 px-5 sm:px-7 border-b border-slate-200/80 dark:border-white/[0.06] bg-[#F1F4F9]/90 dark:bg-[#090C11]/90 backdrop-blur-md flex items-center justify-between gap-3">
           {/* Zone 1: Single-line App Title */}
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-display text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-              One UI Weather
+              {tr('Auto Weather', 'Pogoda Auto')}
             </span>
             <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
               /
@@ -375,10 +543,25 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => void handleUseCurrentLocation()}
+              disabled={isLocating}
+              aria-label={tr('Check current GPS location', 'Sprawdź bieżącą lokalizację GPS')}
+              title={tr('Use current GPS location', 'Użyj bieżącej lokalizacji GPS')}
+              className={`min-h-[40px] min-w-[40px] rounded-[12px] border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
+                activeCity.isCurrentLocation
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-white dark:bg-[#151A23] border-slate-200/80 dark:border-white/[0.06] text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400'
+              }`}
+            >
+              <LocateFixed className={`w-4 h-4 ${isLocating ? 'animate-pulse' : ''}`} />
+            </button>
+
+            <button
+              type="button"
               onClick={() => void refreshCityWeather(activeCity.id, provider)}
               disabled={isRefreshing}
-              aria-label="Refresh live weather"
-              title="Refresh live weather"
+              aria-label={tr('Refresh live weather', 'Odśwież pogodę')}
+              title={tr('Refresh live weather', 'Odśwież pogodę')}
               className="min-h-[40px] min-w-[40px] rounded-[12px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06] text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -396,7 +579,11 @@ export default function App() {
             <button
               type="button"
               onClick={handleToggleVoice}
-              aria-label={isSpeaking ? 'Stop voice briefing' : 'Speak rain forecast'}
+              aria-label={
+                isSpeaking
+                  ? tr('Stop voice briefing', 'Zatrzymaj komunikat głosowy')
+                  : tr('Speak rain forecast', 'Przeczytaj prognozę opadów')
+              }
               className={`lg:hidden min-h-[40px] min-w-[40px] rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${
                 isSpeaking
                   ? 'bg-amber-500 text-white'
@@ -417,14 +604,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsDark((d) => !d)}
-              aria-label="Toggle Day and Night mode"
+              aria-label={tr('Toggle Day and Night mode', 'Przełącz tryb Dzień / Noc')}
               className="lg:hidden min-h-[40px] min-w-[40px] rounded-[12px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
             <div className="hidden 2xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 mr-1">
-              <span>{activeCity.current.conditionLabel}</span>
+              <span>{translateCondition(activeCity.current.condition, activeCity.current.conditionLabel)}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono text-blue-600 dark:text-sky-400">
                 {formatRainRate(activeCity.current.rainRateMmH, units)}
@@ -435,7 +622,7 @@ export default function App() {
           </div>
         </header>
 
-        {/* Non-blocking Provider Notice Banner (e.g. if OpenWeatherMap key is not yet set in Secrets) */}
+        {/* Non-blocking Provider Notice Banner */}
         {providerNotice && (
           <div className="shrink-0 mx-5 sm:mx-7 mt-3 px-4 py-3 rounded-[18px] bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-400/25 text-amber-900 dark:text-amber-100 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm">
@@ -449,13 +636,13 @@ export default function App() {
                   onClick={() => setProvider('open-meteo')}
                   className="min-h-[34px] px-3 rounded-[10px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
-                  Use Open-Meteo
+                  {tr('Use Open-Meteo', 'Użyj Open-Meteo')}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setProviderNotice(null)}
-                aria-label="Dismiss notice"
+                aria-label={tr('Dismiss notice', 'Zamknij powiadomienie')}
                 className="w-8 h-8 rounded-[10px] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -476,7 +663,7 @@ export default function App() {
               onClick={stopVoice}
               className="min-h-[40px] px-3.5 py-1.5 rounded-[12px] bg-white/18 hover:bg-white/28 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
-              Stop
+              {tr('Stop', 'Zatrzymaj')}
             </button>
           </div>
         )}
@@ -519,9 +706,12 @@ export default function App() {
                 selectedCityId={activeCity.id}
                 units={units}
                 provider={provider}
+                isLocating={isLocating}
                 onSelectCity={handleSelectCity}
                 onAddCity={handleAddCity}
                 onRemoveCity={handleRemoveCity}
+                onPinCityToTop={handlePinCityToTop}
+                onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}
               />
             )}
 
@@ -532,9 +722,11 @@ export default function App() {
                 units={units}
                 isDark={isDark}
                 provider={provider}
+                isLocating={isLocating}
                 rainViewerManifest={rainViewerManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
                 onSelectCity={handleSelectCity}
+                onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}
                 onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
                 onToggleTheme={() => setIsDark((d) => !d)}
                 onSelectProvider={setProvider}

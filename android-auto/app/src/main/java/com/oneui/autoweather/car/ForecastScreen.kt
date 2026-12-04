@@ -8,6 +8,7 @@ import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import com.oneui.autoweather.data.AppStrings
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.WeatherFormatters
 
@@ -31,17 +32,20 @@ class ForecastScreen(carContext: CarContext) : Screen(carContext) {
             val hi = WeatherFormatters.formatTempShort(day.highC, units)
             val lo = WeatherFormatters.formatTempShort(day.lowC, units)
             val rainVol = WeatherFormatters.formatRainTotal(day.rainTotalMm, units)
+            val dayName = AppStrings.localizeDayName(day.day)
+            val condLabel = AppStrings.conditionLabel(day.condition, day.conditionLabel)
+            val window = AppStrings.localizeRainWindow(day.rainWindow)
 
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle("${day.day} (${day.date}) · $hi / $lo · ${day.rainChance}% rain")
-                    .addText("${day.conditionLabel} · $rainVol · ${day.rainWindow}")
+                    .setTitle("$dayName (${day.date}) · $hi / $lo · ${day.rainChance}% ${AppStrings.tr("rain", "deszczu")}")
+                    .addText("$condLabel · $rainVol · $window")
                     .build()
             )
         }
 
         return ListTemplate.Builder()
-            .setTitle("${city.name} · 7-Day Rain Outlook")
+            .setTitle("${city.name} · ${AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa")}")
             .setHeaderAction(Action.BACK)
             .setSingleList(listBuilder.build())
             .build()

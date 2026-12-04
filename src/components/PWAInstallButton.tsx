@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, X, Share, Smartphone, Monitor } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { tr } from '../i18n/translations';
 
 export function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
@@ -27,7 +28,7 @@ export function PWAInstallButton() {
         className="min-h-[40px] px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>Install App</span>
+        <span>{tr('Install App', 'Zainstaluj')}</span>
       </button>
 
       {showGuide && (
@@ -44,16 +45,19 @@ export function PWAInstallButton() {
                   id="pwa-install-title"
                   className="font-display text-xl font-semibold text-slate-900 dark:text-white"
                 >
-                  Install One UI Auto Weather
+                  {tr('Install Auto Weather', 'Zainstaluj Pogoda Auto')}
                 </h3>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  Run fullscreen offline on Android, tablet, or desktop
+                  {tr(
+                    'Run fullscreen offline on Android, tablet, or desktop',
+                    'Uruchamiaj na pełnym ekranie offline na telefonie, tablecie lub komputerze'
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                aria-label="Close install instructions"
+                aria-label={tr('Close install instructions', 'Zamknij instrukcję instalacji')}
                 className="min-h-[40px] min-w-[40px] rounded-[12px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -65,15 +69,21 @@ export function PWAInstallButton() {
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                     <Share className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                    <span>On iPhone / iPad (Safari)</span>
+                    <span>{tr('On iPhone / iPad (Safari)', 'Na iPhonie / iPadzie (Safari)')}</span>
                   </div>
                   <ol className="list-decimal list-inside space-y-1.5 text-slate-600 dark:text-slate-300">
-                    <li>Open the app directly in Safari.</li>
+                    <li>{tr('Open the app directly in Safari.', 'Otwórz aplikację bezpośrednio w Safari.')}</li>
                     <li>
-                      Tap the <strong className="text-slate-900 dark:text-white">Share</strong> button in the browser toolbar.
+                      {tr('Tap the ', 'Dotknij przycisku ')}
+                      <strong className="text-slate-900 dark:text-white">{tr('Share', 'Udostępnij')}</strong>
+                      {tr(' button in the browser toolbar.', ' na pasku przeglądarki.')}
                     </li>
                     <li>
-                      Scroll down and tap <strong className="text-slate-900 dark:text-white">Add to Home Screen</strong>.
+                      {tr('Scroll down and tap ', 'Przewiń w dół i wybierz ')}
+                      <strong className="text-slate-900 dark:text-white">
+                        {tr('Add to Home Screen', 'Do ekranu początkowego')}
+                      </strong>
+                      .
                     </li>
                   </ol>
                 </div>
@@ -81,7 +91,10 @@ export function PWAInstallButton() {
                 <>
                   {isInIframe && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      Browser install prompts are disabled inside embedded previews. Open this app in its own tab first to trigger one-tap installation.
+                      {tr(
+                        'Browser install prompts are disabled inside embedded previews. Open this app in its own tab first to trigger one-tap installation.',
+                        'Okna instalacji są wyłączone w osadzonym podglądzie. Otwórz aplikację w osobnej karcie, aby zainstalować jednym dotknięciem.'
+                      )}
                     </p>
                   )}
 
@@ -91,17 +104,33 @@ export function PWAInstallButton() {
                       <span>Android (Chrome / Samsung Internet)</span>
                     </div>
                     <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Open the app URL in Chrome or Samsung Internet, tap the menu button, and choose <strong className="text-slate-900 dark:text-white">Install app</strong> or <strong className="text-slate-900 dark:text-white">Add to Home screen</strong>.
+                      {tr(
+                        'Open the app URL in Chrome or Samsung Internet, tap the menu button, and choose ',
+                        'Otwórz aplikację w Chrome lub Samsung Internet, dotknij menu i wybierz '
+                      )}
+                      <strong className="text-slate-900 dark:text-white">
+                        {tr('Install app', 'Zainstaluj aplikację')}
+                      </strong>
+                      {tr(' or ', ' lub ')}
+                      <strong className="text-slate-900 dark:text-white">
+                        {tr('Add to Home screen', 'Dodaj do ekranu głównego')}
+                      </strong>
+                      .
                     </p>
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
                     <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                       <Monitor className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                      <span>Desktop (Chrome / Edge)</span>
+                      <span>{tr('Desktop (Chrome / Edge)', 'Komputer (Chrome / Edge)')}</span>
                     </div>
                     <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Open in a standalone browser tab and click the <strong className="text-slate-900 dark:text-white">Install</strong> icon on the right side of the address bar.
+                      {tr(
+                        'Open in a standalone browser tab and click the ',
+                        'Otwórz w osobnej karcie przeglądarki i kliknij ikonę '
+                      )}
+                      <strong className="text-slate-900 dark:text-white">{tr('Install', 'Zainstaluj')}</strong>
+                      {tr(' icon on the right side of the address bar.', ' po prawej stronie paska adresu.')}
                     </p>
                   </div>
                 </>
@@ -113,7 +142,7 @@ export function PWAInstallButton() {
               onClick={() => setShowGuide(false)}
               className="mt-6 w-full min-h-[48px] rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors cursor-pointer"
             >
-              Got it
+              {tr('Got it', 'Rozumiem')}
             </button>
           </div>
         </div>

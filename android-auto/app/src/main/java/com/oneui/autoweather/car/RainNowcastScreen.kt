@@ -8,6 +8,7 @@ import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import com.oneui.autoweather.data.AppStrings
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.WeatherFormatters
 
@@ -36,16 +37,19 @@ class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
         val listBuilder = ItemList.Builder()
         sourcePoints.forEach { pt ->
             val rateStr = WeatherFormatters.formatRainRate(pt.mmPerHour, units)
+            val ptLabel = AppStrings.localizeHourLabel(pt.label)
+            val intensity = AppStrings.rainIntensity(pt.intensityLabel)
+            val wipers = AppStrings.wiperSpeed(pt.wiperSpeed)
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle("${pt.label} · ${pt.intensityLabel} ($rateStr)")
-                    .addText("Chance ${pt.probability}% · Wipers: ${pt.wiperSpeed}")
+                    .setTitle("$ptLabel · $intensity ($rateStr)")
+                    .addText("${AppStrings.tr("Chance", "Szansa")} ${pt.probability}% · ${AppStrings.tr("Wipers", "Wycieraczki")}: $wipers")
                     .build()
             )
         }
 
         return ListTemplate.Builder()
-            .setTitle("${city.name} · 60-Min Rain")
+            .setTitle("${city.name} · ${AppStrings.tr("60-Min Rain", "Deszcz 60 min")}")
             .setHeaderAction(Action.BACK)
             .setSingleList(listBuilder.build())
             .build()

@@ -11,6 +11,7 @@ import {
   CarFront,
 } from 'lucide-react';
 import type { AutoView, UnitSystem } from '../types/weather';
+import { tr } from '../i18n/translations';
 
 interface AutoRailProps {
   activeView: AutoView;
@@ -25,14 +26,15 @@ interface AutoRailProps {
 
 const NAV_ITEMS: Array<{
   id: AutoView;
-  label: string;
+  en: string;
+  pl: string;
   icon: typeof CloudRain;
 }> = [
-  { id: 'dashboard', label: 'Now', icon: CloudRain },
-  { id: 'radar', label: 'Radar', icon: Radar },
-  { id: 'forecast', label: 'Forecast', icon: CalendarClock },
-  { id: 'locations', label: 'Cities', icon: MapPin },
-  { id: 'aa-preview', label: 'AA Car', icon: CarFront },
+  { id: 'dashboard', en: 'Now', pl: 'Teraz', icon: CloudRain },
+  { id: 'radar', en: 'Radar', pl: 'Radar', icon: Radar },
+  { id: 'forecast', en: 'Forecast', pl: 'Prognoza', icon: CalendarClock },
+  { id: 'locations', en: 'Places', pl: 'Miejsca', icon: MapPin },
+  { id: 'aa-preview', en: 'AA Car', pl: 'Auto AA', icon: CarFront },
 ];
 
 export function AutoRail({
@@ -94,7 +96,7 @@ export function AutoRail({
               >
                 <Icon className="w-5 h-5 shrink-0" />
                 <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-                  {item.label}
+                  {tr(item.en, item.pl)}
                 </span>
               </button>
             );
@@ -106,8 +108,16 @@ export function AutoRail({
           <button
             type="button"
             onClick={onToggleVoice}
-            aria-label={isSpeaking ? 'Stop voice weather briefing' : 'Read rain forecast aloud'}
-            title={isSpeaking ? 'Stop Voice Briefing' : 'Voice Rain Briefing'}
+            aria-label={
+              isSpeaking
+                ? tr('Stop voice weather briefing', 'Zatrzymaj komunikat głosowy')
+                : tr('Read rain forecast aloud', 'Przeczytaj prognozę opadów')
+            }
+            title={
+              isSpeaking
+                ? tr('Stop Voice Briefing', 'Zatrzymaj głos')
+                : tr('Voice Rain Briefing', 'Komunikat głosowy')
+            }
             className={`w-12 h-12 rounded-[18px] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 cursor-pointer ${
               isSpeaking
                 ? 'bg-amber-500 text-white'
@@ -120,8 +130,11 @@ export function AutoRail({
           <button
             type="button"
             onClick={onToggleUnits}
-            aria-label={`Switch to ${units === 'metric' ? 'imperial' : 'metric'} units`}
-            title="Switch Temperature & Rain Units"
+            aria-label={tr(
+              `Switch to ${units === 'metric' ? 'imperial' : 'metric'} units`,
+              `Przełącz jednostki na ${units === 'metric' ? 'imperialne' : 'metryczne'}`
+            )}
+            title={tr('Switch Temperature & Rain Units', 'Zmień jednostki temperatury i opadów')}
             className="w-12 h-12 rounded-[18px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 font-display text-sm font-semibold flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 cursor-pointer"
           >
             {units === 'metric' ? '°C' : '°F'}
@@ -130,8 +143,12 @@ export function AutoRail({
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to Day Drive theme' : 'Switch to Night Drive theme'}
-            title={isDark ? 'Day Drive Mode' : 'Night Drive Mode'}
+            aria-label={
+              isDark
+                ? tr('Switch to Day Drive theme', 'Przełącz na tryb dzienny')
+                : tr('Switch to Night Drive theme', 'Przełącz na tryb nocny')
+            }
+            title={isDark ? tr('Day Drive Mode', 'Tryb dzienny') : tr('Night Drive Mode', 'Tryb nocny')}
             className="w-12 h-12 rounded-[18px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 cursor-pointer"
           >
             {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
@@ -141,7 +158,7 @@ export function AutoRail({
 
       {/* Mobile / Narrow Tablet Bottom Thumb Dock (compact <= 68px height) */}
       <nav
-        aria-label="Mobile Navigation"
+        aria-label={tr('Mobile Navigation', 'Nawigacja mobilna')}
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 px-2 bg-white/95 dark:bg-[#0E1219]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-5 items-center gap-1"
       >
         {NAV_ITEMS.map((item) => {
@@ -161,7 +178,7 @@ export function AutoRail({
             >
               <Icon className="w-5 h-5" />
               <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
-                {item.label}
+                {tr(item.en, item.pl)}
               </span>
             </button>
           );

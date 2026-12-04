@@ -86,6 +86,15 @@ data class DailyForecastItem(
     val dayTempSlots: List<DayTempSlot>? = null,
 )
 
+data class PlaceSearchResult(
+    val name: String,
+    val region: String,
+    val country: String,
+    val lat: Double,
+    val lng: Double,
+    val placeType: String = "City",
+)
+
 data class WeatherCityData(
     val id: String,
     val name: String,
@@ -115,6 +124,7 @@ data class WeatherCityData(
     val hourly: List<HourlyForecastItem>,
     val daily: List<DailyForecastItem>,
     val dataSourceLabel: String = "Cached",
+    val isCurrentLocation: Boolean = false,
 )
 
 object WeatherFormatters {

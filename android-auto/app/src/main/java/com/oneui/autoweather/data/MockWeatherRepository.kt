@@ -3,6 +3,7 @@ package com.oneui.autoweather.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.oneui.autoweather.BuildConfig
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,18 +12,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Shared weather repository for both the Android Auto Car App Service and Companion Activity.
- * Seeds instant cached cities and automatically refreshes live forecasts and Doppler radar
- * from the user's selected provider: Open-Meteo + RainViewer or OpenWeatherMap.
+ * Persists user-saved cities & places plus Current Location (GPS) in SharedPreferences so
+ * any place saved on the phone is immediately available inside Android Auto.
  */
 object MockWeatherRepository {
     private const val PREFS_NAME = "oneui_auto_weather_prefs"
     private const val KEY_PROVIDER = "weather_provider"
+    private const val KEY_UNITS = "unit_system"
+    private const val KEY_SELECTED_CITY_ID = "selected_city_id"
+    private const val KEY_SAVED_PLACES = "saved_places_v1"
+    const val CURRENT_LOCATION_ID = "current-location"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var prefs: SharedPreferences? = null
+    private var appContext: Context? = null
     private var lastRadarDarkMode: Boolean = true
 
     private val _cities = MutableStateFlow(
@@ -320,6 +328,9 @@ object MockWeatherRepository {
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _isLocating = MutableStateFlow(false)
+    val isLocating: StateFlow<Boolean> = _isLocating.asStateFlow()
+
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -335,18 +346,35 @@ object MockWeatherRepository {
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun init(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
         if (prefs == null) {
-            val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
+
             val savedName = sp.getString(KEY_PROVIDER, WeatherProvider.OPEN_METEO.name)
-            val restored = runCatching { WeatherProvider.valueOf(savedName ?: "") }
+            _provider.value = runCatching { WeatherProvider.valueOf(savedName ?: "") }
                 .getOrDefault(WeatherProvider.OPEN_METEO)
-            _provider.value = restored
+
+            val savedUnits = sp.getString(KEY_UNITS, UnitSystem.METRIC.name)
+            _units.value = runCatching { UnitSystem.valueOf(savedUnits ?: "") }
+                .getOrDefault(UnitSystem.METRIC)
+
+            restoreSavedPlaces(sp)
+
+            val savedSelectedId = sp.getString(KEY_SELECTED_CITY_ID, null)
+            val matched = _cities.value.find { it.id == savedSelectedId } ?: _cities.value.first()
+            _selectedCity.value = matched
         }
         refreshActiveCity()
     }
 
     fun isOpenWeatherKeyConfigured(): Boolean = BuildConfig.OPENWEATHER_API_KEY.isNotBlank()
+
+    fun hasLocationPermission(context: Context? = appContext): Boolean {
+        val ctx = context ?: return false
+        return LocationHelper.hasLocationPermission(ctx)
+    }
 
     fun addChangeListener(listener: () -> Unit) {
         listeners.add(listener)
@@ -357,7 +385,13 @@ object MockWeatherRepository {
     }
 
     private fun notifyListeners() {
-        listeners.forEach { it.invoke() }
+        listeners.forEach { listener ->
+            try {
+                listener.invoke()
+            } catch (_: Throwable) {
+                // Keep remaining listeners isolated from transient UI/surface errors
+            }
+        }
     }
 
     fun getCities(): List<WeatherCityData> = _cities.value
@@ -365,6 +399,7 @@ object MockWeatherRepository {
     fun selectCity(cityId: String) {
         _cities.value.find { it.id == cityId }?.let {
             _selectedCity.value = it
+            prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, it.id)?.apply()
             if (_selectedDayIndex.value >= it.daily.size) {
                 _selectedDayIndex.value = 0
             }
@@ -372,6 +407,310 @@ object MockWeatherRepository {
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
         }
+    }
+
+    fun searchPlacesAsync(query: String, onResults: (List<PlaceSearchResult>) -> Unit) {
+        val activeProvider = _provider.value
+        scope.launch {
+            val results = runCatching {
+                LiveWeatherApiClient.searchPlaces(
+                    query = query,
+                    provider = activeProvider,
+                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                )
+            }.getOrDefault(emptyList())
+            onResults(results)
+        }
+    }
+
+    fun addAndSavePlace(place: PlaceSearchResult, selectImmediately: Boolean = true): WeatherCityData {
+        val existing = _cities.value.find {
+            !it.isCurrentLocation &&
+                it.name.equals(place.name, ignoreCase = true) &&
+                kotlin.math.abs(it.lat - place.lat) < 0.08 &&
+                kotlin.math.abs(it.lng - place.lng) < 0.08
+        }
+        if (existing != null) {
+            if (selectImmediately) {
+                selectCity(existing.id)
+            }
+            return existing
+        }
+
+        val slug = place.name.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifEmpty { "place" }
+        val uniqueId = "$slug-${System.currentTimeMillis() % 100000}"
+        val regionText = listOf(place.region, place.country)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(", ")
+            .ifBlank { AppStrings.tr("Saved Place", "Zapisane miejsce") }
+        val newCity = buildPlaceholderCity(
+            id = uniqueId,
+            name = place.name,
+            region = regionText,
+            routeCorridor = String.format(
+                Locale.US,
+                "%s · %.2f°, %.2f°",
+                AppStrings.tr("Saved Place", "Zapisane miejsce"),
+                place.lat,
+                place.lng,
+            ),
+            lat = place.lat,
+            lng = place.lng,
+            isCurrentLocation = false,
+        )
+
+        val currentGps = _cities.value.find { it.isCurrentLocation }
+        val rest = _cities.value.filterNot { it.isCurrentLocation }
+        val updated = if (currentGps != null) {
+            listOf(currentGps, newCity) + rest
+        } else {
+            listOf(newCity) + rest
+        }
+        _cities.value = updated
+        persistSavedPlaces(updated)
+
+        if (selectImmediately) {
+            _selectedCity.value = newCity
+            prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, newCity.id)?.apply()
+            notifyListeners()
+            refreshActiveCity()
+            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+        } else {
+            notifyListeners()
+            refreshCityById(newCity.id)
+        }
+        return newCity
+    }
+
+    fun removePlace(cityId: String) {
+        val current = _cities.value
+        if (current.size <= 1) return
+        val next = current.filterNot { it.id == cityId }
+        if (next.isEmpty()) return
+        _cities.value = next
+        persistSavedPlaces(next)
+        if (_selectedCity.value.id == cityId) {
+            _selectedCity.value = next.first()
+            prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, next.first().id)?.apply()
+            refreshActiveCity()
+            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+        }
+        notifyListeners()
+    }
+
+    fun movePlaceToTop(cityId: String) {
+        val target = _cities.value.find { it.id == cityId } ?: return
+        if (target.isCurrentLocation) return
+        val currentGps = _cities.value.find { it.isCurrentLocation }
+        val others = _cities.value.filterNot { it.id == cityId || it.isCurrentLocation }
+        val next = if (currentGps != null) {
+            listOf(currentGps, target) + others
+        } else {
+            listOf(target) + others
+        }
+        _cities.value = next
+        persistSavedPlaces(next)
+        notifyListeners()
+    }
+
+    fun refreshCurrentLocation(onComplete: ((Boolean, String) -> Unit)? = null) {
+        val ctx = appContext
+        if (ctx == null) {
+            onComplete?.invoke(false, AppStrings.tr("App context unavailable.", "Brak dostępu do aplikacji."))
+            return
+        }
+        if (!LocationHelper.hasLocationPermission(ctx)) {
+            val msg = AppStrings.tr(
+                "Grant location permission in Auto Weather on your phone.",
+                "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
+            )
+            _statusMessage.value = msg
+            notifyListeners()
+            onComplete?.invoke(false, msg)
+            return
+        }
+        if (_isLocating.value) return
+
+        val activeProvider = _provider.value
+        scope.launch {
+            _isLocating.value = true
+            _statusMessage.value = null
+            notifyListeners()
+            try {
+                val coords = LocationHelper.getCurrentCoordinates(ctx)
+                if (coords == null) {
+                    val msg = AppStrings.tr(
+                        "Unable to get GPS fix. Make sure Location is turned on.",
+                        "Brak sygnału GPS. Sprawdź, czy Lokalizacja jest włączona.",
+                    )
+                    _statusMessage.value = msg
+                    notifyListeners()
+                    onComplete?.invoke(false, msg)
+                    return@launch
+                }
+                val (lat, lng) = coords
+                val resolved = LiveWeatherApiClient.reverseGeocode(
+                    lat = lat,
+                    lng = lng,
+                    provider = activeProvider,
+                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                )
+                val regionText = resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
+                val baseGps = buildPlaceholderCity(
+                    id = CURRENT_LOCATION_ID,
+                    name = resolved.name,
+                    region = regionText,
+                    routeCorridor = String.format(
+                        Locale.US,
+                        "%s · %.2f°, %.2f°",
+                        AppStrings.tr("Current GPS", "Bieżący GPS"),
+                        lat,
+                        lng,
+                    ),
+                    lat = lat,
+                    lng = lng,
+                    isCurrentLocation = true,
+                )
+
+                val others = _cities.value.filterNot { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
+                val withGps = listOf(baseGps) + others
+                _cities.value = withGps
+                _selectedCity.value = baseGps
+                prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
+                persistSavedPlaces(withGps)
+                notifyListeners()
+
+                refreshActiveCity()
+                refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+                onComplete?.invoke(
+                    true,
+                    AppStrings.tr("Current location: ${resolved.name}", "Bieżąca lokalizacja: ${resolved.name}"),
+                )
+            } catch (e: Throwable) {
+                val msg = e.message ?: AppStrings.tr(
+                    "Unable to check current GPS location.",
+                    "Nie udało się sprawdzić bieżącej lokalizacji GPS.",
+                )
+                _statusMessage.value = msg
+                notifyListeners()
+                onComplete?.invoke(false, msg)
+            } finally {
+                _isLocating.value = false
+                notifyListeners()
+            }
+        }
+    }
+
+    private fun refreshCityById(cityId: String) {
+        val target = _cities.value.find { it.id == cityId } ?: return
+        val activeProvider = _provider.value
+        scope.launch {
+            runCatching {
+                val updated = LiveWeatherApiClient.fetchCityWeather(
+                    baseCity = target,
+                    provider = activeProvider,
+                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                )
+                _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
+                if (_selectedCity.value.id == updated.id) {
+                    _selectedCity.value = updated
+                }
+                notifyListeners()
+            }
+        }
+    }
+
+    private fun persistSavedPlaces(list: List<WeatherCityData>) {
+        val sp = prefs ?: return
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { city ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", city.id)
+                        put("name", city.name)
+                        put("region", city.region)
+                        put("routeCorridor", city.routeCorridor)
+                        put("lat", city.lat)
+                        put("lng", city.lng)
+                        put("isCurrentLocation", city.isCurrentLocation)
+                    }
+                )
+            }
+            sp.edit().putString(KEY_SAVED_PLACES, arr.toString()).apply()
+        }
+    }
+
+    private fun restoreSavedPlaces(sp: SharedPreferences) {
+        val raw = sp.getString(KEY_SAVED_PLACES, null) ?: return
+        runCatching {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return
+            val defaultById = _cities.value.associateBy { it.id }
+            val restored = mutableListOf<WeatherCityData>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { continue }
+                val name = obj.optString("name", "").ifBlank { continue }
+                val region = obj.optString("region", "Saved Place")
+                val corridor = obj.optString("routeCorridor", "Saved Place")
+                val lat = obj.optDouble("lat", Double.NaN)
+                val lng = obj.optDouble("lng", Double.NaN)
+                val isGps = obj.optBoolean("isCurrentLocation", id == CURRENT_LOCATION_ID)
+                if (!lat.isFinite() || !lng.isFinite()) continue
+
+                val seed = defaultById[id]
+                restored.add(
+                    seed?.copy(
+                        name = name,
+                        region = region,
+                        routeCorridor = corridor,
+                        lat = lat,
+                        lng = lng,
+                        isCurrentLocation = isGps,
+                    ) ?: buildPlaceholderCity(
+                        id = id,
+                        name = name,
+                        region = region,
+                        routeCorridor = corridor,
+                        lat = lat,
+                        lng = lng,
+                        isCurrentLocation = isGps,
+                    )
+                )
+            }
+            if (restored.isNotEmpty()) {
+                _cities.value = restored
+            }
+        }
+    }
+
+    private fun buildPlaceholderCity(
+        id: String,
+        name: String,
+        region: String,
+        routeCorridor: String,
+        lat: Double,
+        lng: Double,
+        isCurrentLocation: Boolean,
+    ): WeatherCityData {
+        val template = _cities.value.first()
+        return template.copy(
+            id = id,
+            name = name,
+            region = region,
+            routeCorridor = routeCorridor,
+            lat = lat,
+            lng = lng,
+            rainSummaryHeadline = AppStrings.tr("Fetching live weather…", "Pobieranie prognozy na żywo…"),
+            rainSummarySubtext = AppStrings.tr("Loading forecast for $name.", "Ładowanie prognozy dla: $name."),
+            dataSourceLabel = AppStrings.tr("Loading", "Ładowanie"),
+            isCurrentLocation = isCurrentLocation,
+        )
     }
 
     fun setProvider(newProvider: WeatherProvider) {
@@ -412,8 +751,11 @@ object MockWeatherRepository {
                     _selectedCity.value = updated
                 }
                 notifyListeners()
-            } catch (e: Exception) {
-                _statusMessage.value = e.message ?: "Unable to fetch live weather from ${activeProvider.shortLabel}."
+            } catch (e: Throwable) {
+                _statusMessage.value = e.message ?: AppStrings.tr(
+                    "Unable to fetch live weather from ${activeProvider.shortLabel}.",
+                    "Nie udało się pobrać pogody z ${activeProvider.shortLabel}.",
+                )
                 notifyListeners()
             } finally {
                 _isRefreshing.value = false
@@ -452,14 +794,16 @@ object MockWeatherRepository {
         lastRadarAttemptMs = now
         scope.launch {
             try {
-                val bundle = runCatching {
+                val bundle = try {
                     LiveWeatherApiClient.fetchRadarComposite(
                         city = city,
                         provider = activeProvider,
                         isDark = isDark,
                         owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
                     )
-                }.getOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
                 if (bundle != null) {
                     _radarBundle.value = bundle
                     notifyListeners()
@@ -471,7 +815,9 @@ object MockWeatherRepository {
     }
 
     fun toggleUnits() {
-        _units.value = if (_units.value == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC
+        val next = if (_units.value == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC
+        _units.value = next
+        prefs?.edit()?.putString(KEY_UNITS, next.name)?.apply()
         notifyListeners()
     }
 
@@ -482,6 +828,22 @@ object MockWeatherRepository {
         }
         if (mode == CarCanvasMode.RAIN_RADAR) {
             refreshRadarIfNeeded(lastRadarDarkMode)
+        }
+    }
+
+    fun cycleCanvasMode(delta: Int) {
+        val modes = CarCanvasMode.entries
+        val currentIdx = modes.indexOf(_canvasMode.value).coerceAtLeast(0)
+        val nextIdx = ((currentIdx + delta) % modes.size + modes.size) % modes.size
+        setCanvasMode(modes[nextIdx])
+    }
+
+    fun selectDay(index: Int) {
+        val count = _selectedCity.value.daily.size.coerceAtLeast(1)
+        val safeIdx = index.coerceIn(0, count - 1)
+        if (_selectedDayIndex.value != safeIdx) {
+            _selectedDayIndex.value = safeIdx
+            notifyListeners()
         }
     }
 

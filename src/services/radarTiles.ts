@@ -74,7 +74,8 @@ export function drawLiveMapAndRadarTiles(
   const offsetX = (centerTx - baseTx) * tileSize;
   const offsetY = (centerTy - baseTy) * tileSize;
 
-  const stylePath = isDark ? 'dark_all' : 'light_all';
+  const baseLayer = isDark ? 'World_Dark_Gray_Base' : 'World_Light_Gray_Base';
+  const refLayer = isDark ? 'World_Dark_Gray_Reference' : 'World_Light_Gray_Reference';
   let drewBasemap = false;
   let drewRadar = false;
 
@@ -104,13 +105,18 @@ export function drawLiveMapAndRadarTiles(
       const drawX = Math.floor(cx - offsetX + dx * tileSize);
       const drawY = Math.floor(cy - offsetY + dy * tileSize);
 
-      // 1. CartoDB Basemap Tile (matches Day/Night mode)
-      const sub = ['a', 'b', 'c', 'd'][Math.abs(x + y) % 4];
-      const baseUrl = `https://${sub}.basemaps.cartocdn.com/${stylePath}/${z}/${x}/${y}.png`;
+      // 1. Key-free Esri Canvas Day/Night Basemap + City/Road Reference Labels (z/y/x order)
+      const baseUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${baseLayer}/MapServer/tile/${z}/${y}/${x}`;
       const baseImg = requestTile(baseUrl, onTileLoaded);
       if (baseImg) {
         ctx.drawImage(baseImg, drawX, drawY, tileSize, tileSize);
         drewBasemap = true;
+      }
+
+      const refUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${refLayer}/MapServer/tile/${z}/${y}/${x}`;
+      const refImg = requestTile(refUrl, onTileLoaded);
+      if (refImg) {
+        ctx.drawImage(refImg, drawX, drawY, tileSize, tileSize);
       }
 
       // 2. Live Doppler Radar Layer

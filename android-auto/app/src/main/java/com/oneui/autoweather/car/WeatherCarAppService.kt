@@ -28,7 +28,7 @@ class WeatherCarAppService : CarAppService() {
             override fun onCarConfigurationChanged(newConfiguration: Configuration) {
                 super.onCarConfigurationChanged(newConfiguration)
                 MockWeatherRepository.refreshRadarIfNeeded(carContext.isDarkMode)
-                surfaceRenderer?.renderFrame()
+                surfaceRenderer?.scheduleRender()
             }
         }
     }

@@ -2,19 +2,19 @@ import { useState, useEffect } from 'react';
 import { CloudRain, ArrowUpRight } from 'lucide-react';
 import type { RainIntensity, UnitSystem, WeatherCityData } from '../types/weather';
 import { formatRainRate, getWiperForRain } from '../data/weatherData';
+import {
+  tr,
+  translateHourLabel,
+  translateIntensity,
+  translateRainHeadline,
+  translateWiper,
+} from '../i18n/translations';
 
 interface RainNowcastCardProps {
   city: WeatherCityData;
   units: UnitSystem;
   onOpenRadar?: () => void;
 }
-
-const INTENSITY_LABEL: Record<RainIntensity, string> = {
-  none: 'Dry',
-  light: 'Light Rain',
-  moderate: 'Moderate Rain',
-  heavy: 'Heavy Rain',
-};
 
 function getBarColorClass(intensity: RainIntensity, isSelected: boolean): string {
   if (intensity === 'heavy') {
@@ -60,7 +60,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
 
   return (
     <section
-      aria-label="60-Minute Rain Forecast"
+      aria-label={tr('60-Minute Rain Forecast', '60-minutowa prognoza opadów')}
       className="bg-white dark:bg-[#151A23] rounded-[28px] p-6 border border-slate-200/80 dark:border-white/[0.06] flex flex-col justify-between gap-5"
     >
       {/* Top Header */}
@@ -68,12 +68,12 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
             <CloudRain className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
-            <span>60-Minute Rain Forecast</span>
+            <span>{tr('60-Minute Rain Forecast', '60-minutowa prognoza opadów')}</span>
             <span aria-hidden="true">·</span>
-            <span>5-min intervals</span>
+            <span>{tr('5-min intervals', 'co 5 min')}</span>
           </div>
           <h2 className="mt-1.5 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
-            {city.current.rainSummaryHeadline}
+            {translateRainHeadline(city.current.rainSummaryHeadline)}
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             {city.current.rainSummarySubtext}
@@ -86,7 +86,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
             onClick={onOpenRadar}
             className="min-h-[44px] px-4 py-2 rounded-[16px] bg-slate-100 dark:bg-white/[0.07] hover:bg-blue-50 dark:hover:bg-blue-500/20 text-slate-800 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
           >
-            <span>Open Radar</span>
+            <span>{tr('Open Radar', 'Otwórz radar')}</span>
             <ArrowUpRight className="w-4 h-4" />
           </button>
         )}
@@ -96,22 +96,22 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 py-3 border-y border-slate-100 dark:border-white/[0.06]">
         <div className="flex items-baseline gap-3">
           <span className="font-mono text-sm font-medium text-blue-600 dark:text-sky-400 tabular-nums">
-            {selectedPoint.label}
+            {translateHourLabel(selectedPoint.label)}
           </span>
           <span className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
             {formatRainRate(selectedPoint.mmPerHour, units)}
           </span>
           <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-            {INTENSITY_LABEL[selectedPoint.intensity]}
+            {translateIntensity(selectedPoint.intensity)}
           </span>
         </div>
 
         <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-          <span>Chance {selectedPoint.probability}%</span>
+          <span>{tr('Chance', 'Szansa')} {selectedPoint.probability}%</span>
           <span aria-hidden="true">·</span>
-          <span>Wipers: {wiperAtPoint}</span>
+          <span>{tr('Wipers:', 'Wycieraczki:')} {translateWiper(wiperAtPoint)}</span>
           <span aria-hidden="true">·</span>
-          <span>Peak {formatRainRate(peakRate, units)}</span>
+          <span>{tr('Peak', 'Maks.')} {formatRainRate(peakRate, units)}</span>
         </div>
       </div>
 
@@ -121,12 +121,12 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
           {/* Reference intensity hairlines */}
           <div className="pointer-events-none absolute inset-x-0 top-4 border-t border-dashed border-slate-200 dark:border-white/[0.07] flex justify-end">
             <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 -mt-4 bg-white dark:bg-[#151A23] pl-1.5">
-              Heavy
+              {tr('Heavy', 'Silny')}
             </span>
           </div>
           <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-200 dark:border-white/[0.07] flex justify-end">
             <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 -mt-4 bg-white dark:bg-[#151A23] pl-1.5">
-              Moderate
+              {tr('Moderate', 'Umiark.')}
             </span>
           </div>
 
@@ -142,7 +142,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
                 key={point.minuteOffset}
                 type="button"
                 onClick={() => setSelectedIndex(idx)}
-                aria-label={`${point.label}: ${formatRainRate(point.mmPerHour, units)}, ${INTENSITY_LABEL[point.intensity]}`}
+                aria-label={`${translateHourLabel(point.label)}: ${formatRainRate(point.mmPerHour, units)}, ${translateIntensity(point.intensity)}`}
                 aria-pressed={isSelected}
                 className="group relative flex-1 h-full flex flex-col justify-end items-center min-w-[22px] focus-visible:outline-2 focus-visible:outline-blue-500 rounded-xl cursor-pointer"
               >
@@ -164,7 +164,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
 
         {/* Time Axis Labels */}
         <div className="mt-2.5 flex items-center justify-between text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-          <span>Now</span>
+          <span>{tr('Now', 'Teraz')}</span>
           <span>+15m</span>
           <span>+30m</span>
           <span>+45m</span>
@@ -177,18 +177,18 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-sky-400" aria-hidden="true" />
-            Light
+            {tr('Light', 'Lekki')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" aria-hidden="true" />
-            Moderate
+            {tr('Moderate', 'Umiarkowany')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
-            Heavy
+            {tr('Heavy', 'Silny')}
           </span>
         </div>
-        <span>Tap any bar to inspect wiper &amp; rainfall rate</span>
+        <span>{tr('Tap any bar to inspect wiper & rainfall rate', 'Dotknij słupek, aby sprawdzić opady i wycieraczki')}</span>
       </div>
     </section>
   );
