@@ -1,0 +1,1035 @@
+import type {
+  DailyForecastItem,
+  DayRainSlot,
+  DayTempSlot,
+  HourlyForecastItem,
+  ProviderAvailability,
+  RainMinutePoint,
+  RainViewerManifest,
+  RoadCondition,
+  WeatherCityData,
+  WeatherCondition,
+  WeatherProvider,
+} from '../types/weather';
+import { classifyRainIntensity, getWiperForRain } from '../data/weatherData';
+
+export interface GeocodedPlace {
+  name: string;
+  region: string;
+  country: string;
+  lat: number;
+  lng: number;
+}
+
+export interface LiveWeatherFetchResult {
+  city: WeatherCityData;
+  provider: WeatherProvider;
+  apiVersion: string;
+}
+
+export class WeatherProviderError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const COMPASS_DIRS = [
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+];
+
+function degToCompass(deg: number): string {
+  const norm = ((deg % 360) + 360) % 360;
+  return COMPASS_DIRS[Math.round(norm / 22.5) % 16];
+}
+
+function computeDewPointC(tempC: number, humidityPct: number): number {
+  const rh = Math.max(5, Math.min(100, humidityPct));
+  const a = 17.27;
+  const b = 237.7;
+  const alpha = (a * tempC) / (b + tempC) + Math.log(rh / 100);
+  return Math.round((b * alpha) / (a - alpha));
+}
+
+function mapWmoCode(code: number): { condition: WeatherCondition; label: string } {
+  if (code === 0) return { condition: 'clear', label: 'Clear Skies' };
+  if (code === 1 || code === 2) return { condition: 'partly-cloudy', label: 'Partly Cloudy' };
+  if (code === 3) return { condition: 'cloudy', label: 'Overcast' };
+  if (code === 45 || code === 48) return { condition: 'fog', label: 'Fog & Mist' };
+  if (code >= 51 && code <= 57) return { condition: 'drizzle', label: 'Light Drizzle' };
+  if (code === 61 || code === 63 || code === 80 || code === 81) {
+    return { condition: 'rain', label: 'Steady Rain' };
+  }
+  if (code === 65 || code === 66 || code === 67 || code === 82) {
+    return { condition: 'heavy-rain', label: 'Heavy Rain' };
+  }
+  if (code >= 71 && code <= 77 || code === 85 || code === 86) {
+    return { condition: 'drizzle', label: 'Wintry Mix' };
+  }
+  if (code >= 95) return { condition: 'thunderstorm', label: 'Thunderstorm' };
+  return { condition: 'cloudy', label: 'Cloudy' };
+}
+
+function mapOwmCode(id: number, rawDesc?: string): { condition: WeatherCondition; label: string } {
+  const pretty = rawDesc
+    ? rawDesc.replace(/\b\w/g, (c) => c.toUpperCase())
+    : '';
+  if (id >= 200 && id < 300) return { condition: 'thunderstorm', label: pretty || 'Thunderstorm' };
+  if (id >= 300 && id < 400) return { condition: 'drizzle', label: pretty || 'Light Drizzle' };
+  if (id === 500 || id === 501 || id === 520 || id === 521) {
+    return { condition: 'rain', label: pretty || 'Rain Showers' };
+  }
+  if (id >= 502 && id < 600) return { condition: 'heavy-rain', label: pretty || 'Heavy Rain' };
+  if (id >= 600 && id < 700) return { condition: 'drizzle', label: pretty || 'Snow / Mix' };
+  if (id >= 700 && id < 800) return { condition: 'fog', label: pretty || 'Fog & Haze' };
+  if (id === 800) return { condition: 'clear', label: pretty || 'Clear Skies' };
+  if (id === 801 || id === 802) return { condition: 'partly-cloudy', label: pretty || 'Partly Cloudy' };
+  return { condition: 'cloudy', label: pretty || 'Overcast' };
+}
+
+function deriveRoadCondition(rainMmH: number, peak60m: number): RoadCondition {
+  const eff = Math.max(rainMmH, peak60m * 0.75);
+  if (eff >= 7.0) return 'Standing Water';
+  if (eff >= 1.8) return 'Wet';
+  if (eff >= 0.15) return 'Damp';
+  return 'Dry';
+}
+
+function deriveRainHeadline(nowcast: RainMinutePoint[], cityName: string): {
+  headline: string;
+  subtext: string;
+} {
+  const current = nowcast[0]?.mmPerHour ?? 0;
+  const peakPoint = nowcast.reduce((best, pt) => (pt.mmPerHour > best.mmPerHour ? pt : best), nowcast[0]);
+  const peak = peakPoint?.mmPerHour ?? 0;
+
+  if (peak < 0.15) {
+    return {
+      headline: 'No rain expected this hour',
+      subtext: `Dry pavement expected across ${cityName} for the next 60 minutes.`,
+    };
+  }
+
+  if (current < 0.15) {
+    const startPt = nowcast.find((p) => p.mmPerHour >= 0.15);
+    const startMin = startPt?.minuteOffset ?? 15;
+    return {
+      headline: `Rain starting in ${startMin} min`,
+      subtext: `Precipitation peaking at ${peak.toFixed(1)} mm/h around +${peakPoint.minuteOffset}m.`,
+    };
+  }
+
+  const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.15);
+  if (endPt) {
+    return {
+      headline: `${current >= 2.2 ? 'Rain' : 'Light rain'} ending in ${endPt.minuteOffset} min`,
+      subtext: `Tapering from ${current.toFixed(1)} mm/h; drier pavement expected after +${endPt.minuteOffset}m.`,
+    };
+  }
+
+  return {
+    headline: peak >= 6.5 ? 'Heavy rain for the next hour' : 'Steady rain for the next hour',
+    subtext: `Continuous rainfall peaking around ${peak.toFixed(1)} mm/h across ${cityName}.`,
+  };
+}
+
+function deriveDrivingAdvisory(
+  road: RoadCondition,
+  visKm: number,
+  gustKmh: number,
+  tempC: number
+): string {
+  if (tempC <= 1 && road !== 'Dry') {
+    return 'Near-freezing wet roads; watch for black ice on bridges and overpasses.';
+  }
+  if (road === 'Standing Water') {
+    return 'Heavy spray and pooling risk; reduce expressway speed to avoid hydroplaning.';
+  }
+  if (visKm < 3.5) {
+    return `Reduced visibility (${visKm.toFixed(1)} km); use dipped headlights and widen following distance.`;
+  }
+  if (gustKmh >= 45) {
+    return `Strong crosswind gusts up to ${Math.round(gustKmh)} km/h on bridges and open highways.`;
+  }
+  if (road === 'Wet') {
+    return 'Wet tarmac with moderate tire spray; allow extra braking distance.';
+  }
+  if (road === 'Damp') {
+    return 'Slightly slick surface markings; intermittent wipers recommended.';
+  }
+  return 'Good driving visibility and dry road surface along main routes.';
+}
+
+function formatDayShort(isoDateStr: string, idx: number): { day: string; date: string } {
+  const parts = isoDateStr.split('-').map(Number);
+  const dt =
+    parts.length === 3
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date(Date.now() + idx * 86400000);
+  const day =
+    idx === 0
+      ? 'Today'
+      : dt.toLocaleDateString('en-US', { weekday: 'short' });
+  const date = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return { day, date };
+}
+
+function computeRainWindow(slots: DayRainSlot[]): string {
+  const wet = slots.filter((s) => s.mmPerHour >= 0.12 || s.rainChance >= 45);
+  if (wet.length === 0) return 'Dry all day';
+  if (wet.length >= 6) return 'Most of day';
+  if (wet.length === 1) return `Around ${wet[0].hourLabel}`;
+  return `${wet[0].hourLabel} – ${wet[wet.length - 1].hourLabel}`;
+}
+
+function buildRadarCellsFromRain(rainRate: number, peak60m: number, windDeg: number, baseCity: WeatherCityData) {
+  const eff = Math.max(rainRate, peak60m);
+  if (eff < 0.1) {
+    // Subtle distant weather system off-screen
+    return [
+      {
+        id: `${baseCity.id}-live-0`,
+        x: -0.95,
+        y: -0.6,
+        vx: 0.35,
+        vy: 0.18,
+        radiusX: 0.3,
+        radiusY: 0.22,
+        rotation: 0.2,
+        intensity: 0.35,
+      },
+    ];
+  }
+  const rad = ((windDeg + 180) * Math.PI) / 180;
+  const vx = Math.cos(rad) * 0.65;
+  const vy = Math.sin(rad) * 0.65;
+  const peakInt = Math.min(1.0, Math.max(0.4, eff / 10));
+  return [
+    {
+      id: `${baseCity.id}-live-1`,
+      x: -vx * 0.35,
+      y: -vy * 0.35,
+      vx,
+      vy,
+      radiusX: 0.44,
+      radiusY: 0.3,
+      rotation: rad * 0.5,
+      intensity: peakInt,
+    },
+    {
+      id: `${baseCity.id}-live-2`,
+      x: -vx * 0.75 + 0.18,
+      y: -vy * 0.75 - 0.12,
+      vx: vx * 0.95,
+      vy: vy * 0.95,
+      radiusX: 0.38,
+      radiusY: 0.25,
+      rotation: rad * 0.4,
+      intensity: Math.max(0.35, peakInt * 0.75),
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Open-Meteo Normalizer
+// ---------------------------------------------------------------------------
+function normalizeOpenMeteo(
+  raw: Record<string, unknown>,
+  baseCity: WeatherCityData
+): WeatherCityData {
+  const cur = (raw.current || {}) as Record<string, number | string | undefined>;
+  const min15 = (raw.minutely_15 || {}) as {
+    time?: string[];
+    precipitation?: number[];
+  };
+  const hr = (raw.hourly || {}) as {
+    time?: string[];
+    temperature_2m?: number[];
+    apparent_temperature?: number[];
+    precipitation_probability?: number[];
+    precipitation?: number[];
+    weather_code?: number[];
+    wind_speed_10m?: number[];
+  };
+  const dy = (raw.daily || {}) as {
+    time?: string[];
+    weather_code?: number[];
+    temperature_2m_max?: number[];
+    temperature_2m_min?: number[];
+    precipitation_sum?: number[];
+    precipitation_probability_max?: number[];
+    wind_speed_10m_max?: number[];
+  };
+
+  const tempC = Math.round(Number(cur.temperature_2m ?? baseCity.current.tempC));
+  const feelsLikeC = Math.round(Number(cur.apparent_temperature ?? tempC));
+  const humidity = Math.round(Number(cur.relative_humidity_2m ?? 70));
+  const dewPointC = Math.round(Number(cur.dew_point_2m ?? computeDewPointC(tempC, humidity)));
+  const windKmh = Math.round(Number(cur.wind_speed_10m ?? 12));
+  const windGustKmh = Math.round(Number(cur.wind_gusts_10m ?? Math.max(windKmh + 8, windKmh * 1.35)));
+  const windDeg = Math.round(Number(cur.wind_direction_10m ?? 225));
+  const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
+  const pressureHpa = Math.round(Number(cur.surface_pressure ?? 1013));
+  const uvIndex = Math.round(Number(cur.uv_index ?? 1));
+  const wmo = mapWmoCode(Number(cur.weather_code ?? 3));
+
+  // Build 13 points (0..60m in 5-min steps) by linearly interpolating 15-minute precipitation
+  const p15 = (min15.precipitation || []).map((v) => Math.max(0, Number(v || 0) * 4)); // mm per 15m -> mm/h
+  const nowcast60m: RainMinutePoint[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const minOff = i * 5;
+    const fIdx = minOff / 15;
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(Math.max(p15.length - 1, 0), i0 + 1);
+    const frac = fIdx - i0;
+    const v0 = p15[i0] ?? Number(cur.precipitation ?? 0);
+    const v1 = p15[i1] ?? v0;
+    const mmPerHour = Number((v0 + (v1 - v0) * frac).toFixed(2));
+    const prob = mmPerHour >= 0.1 ? Math.min(98, Math.round(45 + mmPerHour * 10)) : Math.min(25, Math.round(Number(hr.precipitation_probability?.[0] ?? 10) * 0.5));
+    nowcast60m.push({
+      minuteOffset: minOff,
+      label: minOff === 0 ? 'Now' : `+${minOff}m`,
+      mmPerHour,
+      probability: prob,
+      intensity: classifyRainIntensity(mmPerHour),
+    });
+  }
+
+  const currentRainMmH = Number(Math.max(Number(cur.precipitation ?? 0), nowcast60m[0]?.mmPerHour ?? 0).toFixed(1));
+  const peak60m = Math.max(...nowcast60m.map((p) => p.mmPerHour), 0);
+
+  // Locate current hour index in hourly array
+  const curTimeStr = typeof cur.time === 'string' ? cur.time.slice(0, 13) : '';
+  const hourlyTimes = hr.time || [];
+  let startHrIdx = hourlyTimes.findIndex((t) => t.slice(0, 13) >= curTimeStr);
+  if (startHrIdx < 0) startHrIdx = 0;
+
+  const hourly: HourlyForecastItem[] = [];
+  for (let i = 0; i < 12 && startHrIdx + i < hourlyTimes.length; i++) {
+    const idx = startHrIdx + i;
+    const tStr = hourlyTimes[idx] || '';
+    const hhmm = i === 0 ? 'Now' : tStr.slice(11, 16) || `+${i}h`;
+    const code = mapWmoCode(Number(hr.weather_code?.[idx] ?? 3));
+    hourly.push({
+      time: hhmm,
+      tempC: Math.round(Number(hr.temperature_2m?.[idx] ?? tempC)),
+      condition: code.condition,
+      rainChance: Math.round(Number(hr.precipitation_probability?.[idx] ?? 0)),
+      rainMm: Number(Number(hr.precipitation?.[idx] ?? 0).toFixed(1)),
+      windKmh: Math.round(Number(hr.wind_speed_10m?.[idx] ?? windKmh)),
+    });
+  }
+
+  // Group all 168 hourly points by date YYYY-MM-DD for real per-day Day Rain & Day Temp slots
+  const hourlyByDate = new Map<string, number[]>();
+  hourlyTimes.forEach((t, idx) => {
+    const dKey = t.slice(0, 10);
+    const list = hourlyByDate.get(dKey);
+    if (list) list.push(idx);
+    else hourlyByDate.set(dKey, [idx]);
+  });
+
+  const dailyTimes = dy.time || [];
+  const daily: DailyForecastItem[] = dailyTimes.slice(0, 7).map((dKey, idx) => {
+    const { day, date } = formatDayShort(dKey, idx);
+    const w = mapWmoCode(Number(dy.weather_code?.[idx] ?? 3));
+    const indices = hourlyByDate.get(dKey) || [];
+
+    // Build 8 real 3-hour slots (00:00, 03:00, ..., 21:00) from Open-Meteo's 168-hour dataset
+    const targetHours = [0, 3, 6, 9, 12, 15, 18, 21];
+    const dayRainSlots: DayRainSlot[] = [];
+    const dayTempSlots: DayTempSlot[] = [];
+
+    if (indices.length >= 8) {
+      for (const targetH of targetHours) {
+        const slotIdxList = indices.filter((hi) => {
+          const hVal = Number((hourlyTimes[hi] || '').slice(11, 13));
+          return hVal >= targetH && hVal < targetH + 3;
+        });
+        const label = `${String(targetH).padStart(2, '0')}:00`;
+        if (slotIdxList.length > 0) {
+          const maxMm = Math.max(...slotIdxList.map((hi) => Number(hr.precipitation?.[hi] ?? 0)));
+          const avgMm = slotIdxList.reduce((s, hi) => s + Number(hr.precipitation?.[hi] ?? 0), 0) / slotIdxList.length;
+          const maxProb = Math.max(...slotIdxList.map((hi) => Number(hr.precipitation_probability?.[hi] ?? 0)));
+          const midIdx = slotIdxList[Math.floor(slotIdxList.length / 2)];
+          dayRainSlots.push({
+            hourLabel: label,
+            mmPerHour: Number(Math.max(avgMm, maxMm * 0.75).toFixed(2)),
+            rainChance: Math.round(maxProb),
+          });
+          dayTempSlots.push({
+            hourLabel: label,
+            tempC: Math.round(Number(hr.temperature_2m?.[midIdx] ?? tempC)),
+            feelsLikeC: Math.round(Number(hr.apparent_temperature?.[midIdx] ?? hr.temperature_2m?.[midIdx] ?? tempC)),
+          });
+        }
+      }
+    }
+
+    const lowC = Math.round(Number(dy.temperature_2m_min?.[idx] ?? tempC - 3));
+    const highC = Math.round(Number(dy.temperature_2m_max?.[idx] ?? tempC + 3));
+    const rainChance = Math.round(Number(dy.precipitation_probability_max?.[idx] ?? 0));
+    const rainTotalMm = Number(Number(dy.precipitation_sum?.[idx] ?? 0).toFixed(1));
+
+    return {
+      day,
+      date,
+      condition: w.condition,
+      conditionLabel: w.label,
+      lowC,
+      highC,
+      rainChance,
+      rainTotalMm,
+      rainWindow: dayRainSlots.length === 8 ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Showers likely' : 'Dry all day',
+      windKmh: Math.round(Number(dy.wind_speed_10m_max?.[idx] ?? windKmh)),
+      dayRainSlots: dayRainSlots.length === 8 ? dayRainSlots : undefined,
+      dayTempSlots: dayTempSlots.length === 8 ? dayTempSlots : undefined,
+    };
+  });
+
+  const roadCondition = deriveRoadCondition(currentRainMmH, peak60m);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
+
+  return {
+    ...baseCity,
+    localTimeLabel: localTime,
+    dataSource: 'open-meteo',
+    apiVersion: 'Open-Meteo + RainViewer',
+    lastUpdatedIso: new Date().toISOString(),
+    current: {
+      tempC,
+      feelsLikeC,
+      highC: daily[0]?.highC ?? tempC + 2,
+      lowC: daily[0]?.lowC ?? tempC - 2,
+      condition: wmo.condition,
+      conditionLabel: wmo.label,
+      humidity,
+      dewPointC,
+      windKmh,
+      windGustKmh,
+      windDirection: degToCompass(windDeg),
+      windDeg,
+      visibilityKm,
+      pressureHpa,
+      uvIndex,
+      rainRateMmH: currentRainMmH,
+      rainSummaryHeadline: headline,
+      rainSummarySubtext: subtext,
+      roadCondition,
+      wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65)),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+    },
+    nowcast60m,
+    hourly: hourly.length > 0 ? hourly : baseCity.hourly,
+    daily: daily.length > 0 ? daily : baseCity.daily,
+    radarCells: buildRadarCellsFromRain(currentRainMmH, peak60m, windDeg, baseCity),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// OpenWeatherMap Normalizer (supports both One Call 3.0 and Free 2.5)
+// ---------------------------------------------------------------------------
+function normalizeOpenWeatherOneCall(
+  raw: Record<string, unknown>,
+  baseCity: WeatherCityData
+): WeatherCityData {
+  const cur = (raw.current || {}) as Record<string, unknown>;
+  const weatherArr = (cur.weather as Array<{ id: number; description?: string }>) || [];
+  const owmCond = mapOwmCode(weatherArr[0]?.id ?? 803, weatherArr[0]?.description);
+
+  const tempC = Math.round(Number(cur.temp ?? baseCity.current.tempC));
+  const feelsLikeC = Math.round(Number(cur.feels_like ?? tempC));
+  const humidity = Math.round(Number(cur.humidity ?? 70));
+  const dewPointC = Math.round(Number(cur.dew_point ?? computeDewPointC(tempC, humidity)));
+  const windKmh = Math.round(Number(cur.wind_speed ?? 3) * 3.6);
+  const windGustKmh = Math.round(Number(cur.wind_gust ?? Number(cur.wind_speed ?? 3) * 1.35) * 3.6);
+  const windDeg = Math.round(Number(cur.wind_deg ?? 225));
+  const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
+  const pressureHpa = Math.round(Number(cur.pressure ?? 1013));
+  const uvIndex = Math.round(Number(cur.uvi ?? 1));
+  const rainObj = cur.rain as { '1h'?: number } | undefined;
+  const curRain1h = Number(rainObj?.['1h'] ?? 0);
+
+  // True 1-minute rain array -> 13 points (0..60m in 5-min steps)
+  const minutely = (raw.minutely as Array<{ dt: number; precipitation: number }>) || [];
+  const nowcast60m: RainMinutePoint[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const minOff = i * 5;
+    let mmPerHour = curRain1h;
+    if (minutely.length > 0) {
+      const start = Math.min(minutely.length - 1, minOff);
+      const end = Math.min(minutely.length, start + 5);
+      const slice = minutely.slice(start, Math.max(start + 1, end));
+      const avg = slice.reduce((s, p) => s + Number(p.precipitation || 0), 0) / slice.length;
+      mmPerHour = Number(avg.toFixed(2));
+    }
+    nowcast60m.push({
+      minuteOffset: minOff,
+      label: minOff === 0 ? 'Now' : `+${minOff}m`,
+      mmPerHour,
+      probability: mmPerHour >= 0.1 ? Math.min(99, Math.round(50 + mmPerHour * 10)) : 10,
+      intensity: classifyRainIntensity(mmPerHour),
+    });
+  }
+
+  const peak60m = Math.max(...nowcast60m.map((p) => p.mmPerHour), 0);
+  const tzOffsetSec = Number(raw.timezone_offset ?? 0);
+
+  const rawHourly = (raw.hourly as Array<Record<string, unknown>>) || [];
+  const hourly: HourlyForecastItem[] = rawHourly.slice(0, 12).map((h, i) => {
+    const dtMs = (Number(h.dt ?? 0) + tzOffsetSec) * 1000;
+    const d = new Date(dtMs);
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const wArr = (h.weather as Array<{ id: number; description?: string }>) || [];
+    const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
+    const rObj = h.rain as { '1h'?: number } | undefined;
+    return {
+      time: i === 0 ? 'Now' : `${hh}:00`,
+      tempC: Math.round(Number(h.temp ?? tempC)),
+      condition: wc.condition,
+      rainChance: Math.round(Number(h.pop ?? 0) * 100),
+      rainMm: Number(Number(rObj?.['1h'] ?? 0).toFixed(1)),
+      windKmh: Math.round(Number(h.wind_speed ?? 3) * 3.6),
+    };
+  });
+
+  // Group 48h hourly items by local date for real Day 1 & Day 2 timelines
+  const hourlyByDate = new Map<string, Array<Record<string, unknown>>>();
+  rawHourly.forEach((h) => {
+    const dtMs = (Number(h.dt ?? 0) + tzOffsetSec) * 1000;
+    const dKey = new Date(dtMs).toISOString().slice(0, 10);
+    const list = hourlyByDate.get(dKey);
+    if (list) list.push(h);
+    else hourlyByDate.set(dKey, [h]);
+  });
+
+  const rawDaily = (raw.daily as Array<Record<string, unknown>>) || [];
+  const daily: DailyForecastItem[] = rawDaily.slice(0, 7).map((d, idx) => {
+    const dtMs = (Number(d.dt ?? 0) + tzOffsetSec) * 1000;
+    const dKey = new Date(dtMs).toISOString().slice(0, 10);
+    const { day, date } = formatDayShort(dKey, idx);
+    const wArr = (d.weather as Array<{ id: number; description?: string }>) || [];
+    const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
+    const tObj = (d.temp || {}) as { min?: number; max?: number };
+    const rainTotalMm = Number(Number(d.rain ?? 0).toFixed(1));
+    const rainChance = Math.round(Number(d.pop ?? 0) * 100);
+
+    // If we have hourly coverage for this day (days 1-2 in One Call 3.0), build real slots
+    const dayHours = hourlyByDate.get(dKey);
+    let dayRainSlots: DayRainSlot[] | undefined;
+    let dayTempSlots: DayTempSlot[] | undefined;
+    if (dayHours && dayHours.length >= 16) {
+      const rSlots: DayRainSlot[] = [];
+      const tSlots: DayTempSlot[] = [];
+      for (const targetH of [0, 3, 6, 9, 12, 15, 18, 21]) {
+        const match = dayHours.find((h) => {
+          const hrNum = new Date((Number(h.dt ?? 0) + tzOffsetSec) * 1000).getUTCHours();
+          return hrNum >= targetH && hrNum < targetH + 3;
+        }) ?? dayHours[0];
+        const rObj = match.rain as { '1h'?: number } | undefined;
+        const lbl = `${String(targetH).padStart(2, '0')}:00`;
+        rSlots.push({
+          hourLabel: lbl,
+          mmPerHour: Number(Number(rObj?.['1h'] ?? 0).toFixed(2)),
+          rainChance: Math.round(Number(match.pop ?? 0) * 100),
+        });
+        tSlots.push({
+          hourLabel: lbl,
+          tempC: Math.round(Number(match.temp ?? tempC)),
+          feelsLikeC: Math.round(Number(match.feels_like ?? match.temp ?? tempC)),
+        });
+      }
+      dayRainSlots = rSlots;
+      dayTempSlots = tSlots;
+    }
+
+    return {
+      day,
+      date,
+      condition: wc.condition,
+      conditionLabel: wc.label,
+      lowC: Math.round(Number(tObj.min ?? tempC - 3)),
+      highC: Math.round(Number(tObj.max ?? tempC + 3)),
+      rainChance,
+      rainTotalMm,
+      rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Intermittent showers' : 'Dry all day',
+      windKmh: Math.round(Number(d.wind_speed ?? 3) * 3.6),
+      dayRainSlots,
+      dayTempSlots,
+    };
+  });
+
+  const roadCondition = deriveRoadCondition(curRain1h, peak60m);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
+  const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
+
+  return {
+    ...baseCity,
+    localTimeLabel,
+    dataSource: 'openweathermap',
+    apiVersion: 'OpenWeatherMap One Call 3.0',
+    lastUpdatedIso: new Date().toISOString(),
+    current: {
+      tempC,
+      feelsLikeC,
+      highC: daily[0]?.highC ?? tempC + 2,
+      lowC: daily[0]?.lowC ?? tempC - 2,
+      condition: owmCond.condition,
+      conditionLabel: owmCond.label,
+      humidity,
+      dewPointC,
+      windKmh,
+      windGustKmh,
+      windDirection: degToCompass(windDeg),
+      windDeg,
+      visibilityKm,
+      pressureHpa,
+      uvIndex,
+      rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
+      rainSummaryHeadline: headline,
+      rainSummarySubtext: subtext,
+      roadCondition,
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+    },
+    nowcast60m,
+    hourly: hourly.length > 0 ? hourly : baseCity.hourly,
+    daily: daily.length > 0 ? daily : baseCity.daily,
+    radarCells: buildRadarCellsFromRain(curRain1h, peak60m, windDeg, baseCity),
+  };
+}
+
+function normalizeOpenWeather25(
+  raw: { current: Record<string, unknown>; forecast: Record<string, unknown> },
+  baseCity: WeatherCityData
+): WeatherCityData {
+  const cur = raw.current || {};
+  const fc = raw.forecast || {};
+  const main = (cur.main || {}) as Record<string, number>;
+  const wind = (cur.wind || {}) as Record<string, number>;
+  const weatherArr = (cur.weather as Array<{ id: number; description?: string }>) || [];
+  const owmCond = mapOwmCode(weatherArr[0]?.id ?? 803, weatherArr[0]?.description);
+
+  const tempC = Math.round(Number(main.temp ?? baseCity.current.tempC));
+  const feelsLikeC = Math.round(Number(main.feels_like ?? tempC));
+  const humidity = Math.round(Number(main.humidity ?? 70));
+  const dewPointC = computeDewPointC(tempC, humidity);
+  const windKmh = Math.round(Number(wind.speed ?? 3) * 3.6);
+  const windGustKmh = Math.round(Number(wind.gust ?? Number(wind.speed ?? 3) * 1.35) * 3.6);
+  const windDeg = Math.round(Number(wind.deg ?? 225));
+  const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
+  const pressureHpa = Math.round(Number(main.pressure ?? 1013));
+  const rainObj = cur.rain as { '1h'?: number } | undefined;
+  const curRain1h = Number(rainObj?.['1h'] ?? 0);
+
+  const list = (fc.list as Array<Record<string, unknown>>) || [];
+  const firstFcRain = Number(((list[0]?.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) / 3);
+
+  const nowcast60m: RainMinutePoint[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const rate = Number((curRain1h * (1 - t * 0.6) + firstFcRain * (t * 0.6)).toFixed(2));
+    nowcast60m.push({
+      minuteOffset: i * 5,
+      label: i === 0 ? 'Now' : `+${i * 5}m`,
+      mmPerHour: rate,
+      probability: rate >= 0.1 ? Math.min(95, Math.round(45 + rate * 10)) : Math.round(Number(list[0]?.pop ?? 0) * 60),
+      intensity: classifyRainIntensity(rate),
+    });
+  }
+
+  const peak60m = Math.max(...nowcast60m.map((p) => p.mmPerHour), 0);
+  const tzOffsetSec = Number(cur.timezone ?? 0);
+
+  const hourly: HourlyForecastItem[] = list.slice(0, 10).map((item, i) => {
+    const dtMs = (Number(item.dt ?? 0) + tzOffsetSec) * 1000;
+    const d = new Date(dtMs);
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const m = (item.main || {}) as Record<string, number>;
+    const w = (item.wind || {}) as Record<string, number>;
+    const wArr = (item.weather as Array<{ id: number; description?: string }>) || [];
+    const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
+    const r3h = Number((item.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0);
+    return {
+      time: i === 0 ? 'Now' : `${hh}:00`,
+      tempC: Math.round(Number(m.temp ?? tempC)),
+      condition: wc.condition,
+      rainChance: Math.round(Number(item.pop ?? 0) * 100),
+      rainMm: Number((r3h / 3).toFixed(1)),
+      windKmh: Math.round(Number(w.speed ?? 3) * 3.6),
+    };
+  });
+
+  // Group 5-day/3h entries into daily cards with real 3h DayRain/DayTemp slots
+  const byDate = new Map<string, Array<Record<string, unknown>>>();
+  list.forEach((item) => {
+    const dtMs = (Number(item.dt ?? 0) + tzOffsetSec) * 1000;
+    const dKey = new Date(dtMs).toISOString().slice(0, 10);
+    const arr = byDate.get(dKey);
+    if (arr) arr.push(item);
+    else byDate.set(dKey, [item]);
+  });
+
+  const daily: DailyForecastItem[] = Array.from(byDate.entries())
+    .slice(0, 7)
+    .map(([dKey, entries], idx) => {
+      const { day, date } = formatDayShort(dKey, idx);
+      const temps = entries.map((e) => Number((e.main as Record<string, number>)?.temp ?? tempC));
+      const lowC = Math.round(Math.min(...temps));
+      const highC = Math.round(Math.max(...temps));
+      const rainTotalMm = Number(
+        entries
+          .reduce((s, e) => s + Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0), 0)
+          .toFixed(1)
+      );
+      const rainChance = Math.round(Math.max(...entries.map((e) => Number(e.pop ?? 0))) * 100);
+      const maxWind = Math.round(
+        Math.max(...entries.map((e) => Number((e.wind as Record<string, number>)?.speed ?? 3))) * 3.6
+      );
+      const midEntry = entries[Math.floor(entries.length / 2)] || entries[0];
+      const wArr = (midEntry.weather as Array<{ id: number; description?: string }>) || [];
+      const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
+
+      let dayRainSlots: DayRainSlot[] | undefined;
+      let dayTempSlots: DayTempSlot[] | undefined;
+      if (entries.length >= 6) {
+        dayRainSlots = entries.slice(0, 8).map((e) => {
+          const dt = new Date((Number(e.dt ?? 0) + tzOffsetSec) * 1000);
+          const lbl = `${String(dt.getUTCHours()).padStart(2, '0')}:00`;
+          const r3h = Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0);
+          return {
+            hourLabel: lbl,
+            mmPerHour: Number((r3h / 3).toFixed(2)),
+            rainChance: Math.round(Number(e.pop ?? 0) * 100),
+          };
+        });
+        dayTempSlots = entries.slice(0, 8).map((e) => {
+          const dt = new Date((Number(e.dt ?? 0) + tzOffsetSec) * 1000);
+          const lbl = `${String(dt.getUTCHours()).padStart(2, '0')}:00`;
+          const m = (e.main || {}) as Record<string, number>;
+          return {
+            hourLabel: lbl,
+            tempC: Math.round(Number(m.temp ?? tempC)),
+            feelsLikeC: Math.round(Number(m.feels_like ?? m.temp ?? tempC)),
+          };
+        });
+      }
+
+      return {
+        day,
+        date,
+        condition: wc.condition,
+        conditionLabel: wc.label,
+        lowC,
+        highC,
+        rainChance,
+        rainTotalMm,
+        rainWindow: dayRainSlots ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? 'Showers likely' : 'Dry all day',
+        windKmh: maxWind,
+        dayRainSlots,
+        dayTempSlots,
+      };
+    });
+
+  const roadCondition = deriveRoadCondition(curRain1h, peak60m);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
+  const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
+
+  return {
+    ...baseCity,
+    localTimeLabel,
+    dataSource: 'openweathermap',
+    apiVersion: 'OpenWeatherMap 2.5',
+    lastUpdatedIso: new Date().toISOString(),
+    current: {
+      tempC,
+      feelsLikeC,
+      highC: daily[0]?.highC ?? Math.round(Number(main.temp_max ?? tempC + 2)),
+      lowC: daily[0]?.lowC ?? Math.round(Number(main.temp_min ?? tempC - 2)),
+      condition: owmCond.condition,
+      conditionLabel: owmCond.label,
+      humidity,
+      dewPointC,
+      windKmh,
+      windGustKmh,
+      windDirection: degToCompass(windDeg),
+      windDeg,
+      visibilityKm,
+      pressureHpa,
+      uvIndex: 1,
+      rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
+      rainSummaryHeadline: headline,
+      rainSummarySubtext: subtext,
+      roadCondition,
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+    },
+    nowcast60m,
+    hourly: hourly.length > 0 ? hourly : baseCity.hourly,
+    daily: daily.length > 0 ? daily : baseCity.daily,
+    radarCells: buildRadarCellsFromRain(curRain1h, peak60m, windDeg, baseCity),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Public API Client Functions
+// ---------------------------------------------------------------------------
+
+export async function fetchProviderAvailability(): Promise<ProviderAvailability> {
+  try {
+    const res = await fetch('/api/providers', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('no-backend');
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) throw new Error('static-host');
+    const data = (await res.json()) as {
+      openMeteoConfigured?: boolean;
+      rainViewerConfigured?: boolean;
+      openWeatherConfigured?: boolean;
+    };
+    return {
+      openMeteoConfigured: data.openMeteoConfigured ?? true,
+      rainViewerConfigured: data.rainViewerConfigured ?? true,
+      openWeatherConfigured: Boolean(data.openWeatherConfigured),
+      hasBackendProxy: true,
+    };
+  } catch {
+    return {
+      openMeteoConfigured: true,
+      rainViewerConfigured: true,
+      openWeatherConfigured: false,
+      hasBackendProxy: false,
+    };
+  }
+}
+
+async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<string, unknown>> {
+  const url = new URL('https://api.open-meteo.com/v1/forecast');
+  url.searchParams.set('latitude', lat.toFixed(4));
+  url.searchParams.set('longitude', lng.toFixed(4));
+  url.searchParams.set('timezone', 'auto');
+  url.searchParams.set('forecast_days', '7');
+  url.searchParams.set(
+    'current',
+    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index'
+  );
+  url.searchParams.set('minutely_15', 'precipitation,weather_code');
+  url.searchParams.set('forecast_minutely_15', '8');
+  url.searchParams.set(
+    'hourly',
+    'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility'
+  );
+  url.searchParams.set(
+    'daily',
+    'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
+  );
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new WeatherProviderError('UPSTREAM_ERROR', 'Open-Meteo request failed.');
+  return (await res.json()) as Record<string, unknown>;
+}
+
+export async function fetchLiveWeatherForCity(
+  city: WeatherCityData,
+  provider: WeatherProvider
+): Promise<LiveWeatherFetchResult> {
+  const { lat, lng } = city.coordinates;
+  const proxyUrl = `/api/weather?provider=${encodeURIComponent(provider)}&lat=${encodeURIComponent(
+    lat.toFixed(4)
+  )}&lng=${encodeURIComponent(lng.toFixed(4))}`;
+
+  try {
+    const res = await fetch(proxyUrl, { headers: { Accept: 'application/json' } });
+    const contentType = res.headers.get('content-type') || '';
+
+    if (contentType.includes('application/json')) {
+      const json = (await res.json()) as {
+        error?: string;
+        message?: string;
+        apiVersion?: string;
+        payload?: Record<string, unknown>;
+      };
+
+      if (!res.ok) {
+        throw new WeatherProviderError(
+          json.error || 'UPSTREAM_ERROR',
+          json.message || json.error || 'Weather provider request failed.'
+        );
+      }
+
+      if (provider === 'open-meteo' && json.payload) {
+        return {
+          city: normalizeOpenMeteo(json.payload, city),
+          provider: 'open-meteo',
+          apiVersion: 'Open-Meteo + RainViewer',
+        };
+      }
+
+      if (provider === 'openweathermap' && json.payload) {
+        if (json.apiVersion === 'onecall-3.0') {
+          return {
+            city: normalizeOpenWeatherOneCall(json.payload, city),
+            provider: 'openweathermap',
+            apiVersion: 'OpenWeatherMap One Call 3.0',
+          };
+        }
+        return {
+          city: normalizeOpenWeather25(
+            json.payload as { current: Record<string, unknown>; forecast: Record<string, unknown> },
+            city
+          ),
+          provider: 'openweathermap',
+          apiVersion: 'OpenWeatherMap 2.5',
+        };
+      }
+    }
+  } catch (err) {
+    if (err instanceof WeatherProviderError) {
+      throw err;
+    }
+    // Fall through to direct Open-Meteo if backend proxy isn't present (e.g. GitHub Pages static build)
+  }
+
+  if (provider === 'openweathermap') {
+    throw new WeatherProviderError(
+      'OPENWEATHER_API_KEY_MISSING',
+      'OpenWeatherMap requires the backend proxy with OPENWEATHER_API_KEY configured.'
+    );
+  }
+
+  const directPayload = await fetchDirectOpenMeteo(lat, lng);
+  return {
+    city: normalizeOpenMeteo(directPayload, city),
+    provider: 'open-meteo',
+    apiVersion: 'Open-Meteo + RainViewer',
+  };
+}
+
+// Cached RainViewer manifest (valid 3 minutes)
+let cachedManifest: RainViewerManifest | null = null;
+
+export async function fetchRainViewerManifest(): Promise<RainViewerManifest | null> {
+  if (cachedManifest && Date.now() - cachedManifest.fetchedAt < 180_000) {
+    return cachedManifest;
+  }
+
+  const parseManifest = (data: Record<string, unknown>): RainViewerManifest | null => {
+    const host = typeof data.host === 'string' ? data.host : '';
+    if (!/^https:\/\/tilecache\.rainviewer\.com$/.test(host)) {
+      return null;
+    }
+    const radar = (data.radar || {}) as {
+      past?: Array<{ time: number; path: string }>;
+      nowcast?: Array<{ time: number; path: string }>;
+    };
+    const safePath = /^\/v2\/radar\/[a-zA-Z0-9/_-]+$/;
+    const past = (radar.past || [])
+      .filter((f) => typeof f.time === 'number' && typeof f.path === 'string' && safePath.test(f.path))
+      .slice(-6)
+      .map((f) => ({ time: f.time, path: f.path, isNowcast: false }));
+    const nowcast = (radar.nowcast || [])
+      .filter((f) => typeof f.time === 'number' && typeof f.path === 'string' && safePath.test(f.path))
+      .slice(0, 4)
+      .map((f) => ({ time: f.time, path: f.path, isNowcast: true }));
+    const frames = [...past, ...nowcast];
+    if (frames.length === 0) return null;
+    return { host, frames, fetchedAt: Date.now() };
+  };
+
+  try {
+    const res = await fetch('/api/radar/rainviewer', { headers: { Accept: 'application/json' } });
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+      const parsed = parseManifest((await res.json()) as Record<string, unknown>);
+      if (parsed) {
+        cachedManifest = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // fallback to direct RainViewer public JSON
+  }
+
+  try {
+    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    if (res.ok) {
+      const parsed = parseManifest((await res.json()) as Record<string, unknown>);
+      if (parsed) {
+        cachedManifest = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // offline
+  }
+
+  return cachedManifest;
+}
+
+export async function geocodeCity(
+  query: string,
+  provider: WeatherProvider
+): Promise<GeocodedPlace | null> {
+  const clean = query.trim();
+  if (clean.length < 2) return null;
+
+  try {
+    const res = await fetch(
+      `/api/geocode?q=${encodeURIComponent(clean)}&provider=${encodeURIComponent(provider)}`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+      const json = (await res.json()) as { results?: GeocodedPlace[] };
+      if (json.results && json.results.length > 0) {
+        return json.results[0];
+      }
+    }
+  } catch {
+    // fall through to direct Open-Meteo geocoding
+  }
+
+  try {
+    const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
+    url.searchParams.set('name', clean);
+    url.searchParams.set('count', '1');
+    url.searchParams.set('language', 'en');
+    url.searchParams.set('format', 'json');
+    const res = await fetch(url.toString());
+    if (res.ok) {
+      const json = (await res.json()) as {
+        results?: Array<{
+          name: string;
+          admin1?: string;
+          country?: string;
+          latitude: number;
+          longitude: number;
+        }>;
+      };
+      const first = json.results?.[0];
+      if (first) {
+        return {
+          name: first.name,
+          region: first.admin1 || first.country || 'Metro Area',
+          country: first.country || '',
+          lat: first.latitude,
+          lng: first.longitude,
+        };
+      }
+    }
+  } catch {
+    // offline
+  }
+
+  return null;
+}
+
+/** Converts (lat, lng, zoom) into fractional Web Mercator Slippy Map tile coordinates */
+export function latLngToTile(lat: number, lng: number, zoom: number): { tx: number; ty: number } {
+  const n = Math.pow(2, zoom);
+  const latRad = (lat * Math.PI) / 180;
+  const tx = ((lng + 180) / 360) * n;
+  const ty = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  return { tx, ty };
+}

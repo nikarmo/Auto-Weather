@@ -19,9 +19,13 @@ import {
 } from 'lucide-react';
 import type {
   DailyForecastItem,
+  DayRainSlot,
+  DayTempSlot,
+  RainViewerManifest,
   UnitSystem,
   WeatherCityData,
   WeatherCondition,
+  WeatherProvider,
 } from '../types/weather';
 import {
   formatDistance,
@@ -31,15 +35,20 @@ import {
   formatTemp,
   formatTempValue,
 } from '../data/weatherData';
+import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
 
 interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
   activeCity: WeatherCityData;
   units: UnitSystem;
   isDark: boolean;
+  provider: WeatherProvider;
+  rainViewerManifest: RainViewerManifest | null;
+  openWeatherConfigured: boolean;
   onSelectCity: (cityId: string) => void;
   onToggleUnits: () => void;
   onToggleTheme: () => void;
+  onSelectProvider: (provider: WeatherProvider) => void;
 }
 
 type AAScreen = 'canvas' | 'locations';
@@ -246,9 +255,13 @@ export function AndroidAutoPreviewView({
   activeCity,
   units,
   isDark,
+  provider,
+  rainViewerManifest,
+  openWeatherConfigured,
   onSelectCity,
   onToggleUnits,
   onToggleTheme,
+  onSelectProvider,
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
@@ -300,7 +313,18 @@ export function AndroidAutoPreviewView({
             } else if (canvasMode === 'outlook') {
               drawRainOutlookCanvas(ctx, w, h, activeCity, units, palette);
             } else {
-              drawRadarCanvas(ctx, w, h, activeCity, units, tickRef.current, palette);
+              drawRadarCanvas(
+                ctx,
+                w,
+                h,
+                activeCity,
+                units,
+                tickRef.current,
+                palette,
+                provider,
+                rainViewerManifest,
+                openWeatherConfigured
+              );
             }
             ctx.restore();
           }
@@ -311,7 +335,18 @@ export function AndroidAutoPreviewView({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [aaScreen, canvasMode, activeCity, units, layoutMode, safeDayIdx, isDark]);
+  }, [
+    aaScreen,
+    canvasMode,
+    activeCity,
+    units,
+    layoutMode,
+    safeDayIdx,
+    isDark,
+    provider,
+    rainViewerManifest,
+    openWeatherConfigured,
+  ]);
 
   const handlePrevDay = () => {
     const count = Math.max(1, activeCity.daily.length);
@@ -684,17 +719,34 @@ export function AndroidAutoPreviewView({
                         Routes &amp; Cities
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onToggleUnits}
-                      className={`min-h-[38px] px-3.5 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                        isDark
-                          ? 'bg-white/10 hover:bg-white/20 text-white'
-                          : 'bg-slate-900/10 hover:bg-slate-900/15 text-slate-900'
-                      }`}
-                    >
-                      {units === 'metric' ? '°C / mm' : '°F / in'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectProvider(
+                            provider === 'open-meteo' ? 'openweathermap' : 'open-meteo'
+                          )
+                        }
+                        className={`min-h-[38px] px-3 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          isDark
+                            ? 'bg-blue-500/20 hover:bg-blue-500/30 text-sky-300'
+                            : 'bg-blue-50 hover:bg-blue-100 text-blue-700'
+                        }`}
+                      >
+                        {provider === 'open-meteo' ? 'Open-Meteo' : 'OpenWeather'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleUnits}
+                        className={`min-h-[38px] px-3.5 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          isDark
+                            ? 'bg-white/10 hover:bg-white/20 text-white'
+                            : 'bg-slate-900/10 hover:bg-slate-900/15 text-slate-900'
+                        }`}
+                      >
+                        {units === 'metric' ? '°C / mm' : '°F / in'}
+                      </button>
+                    </div>
                   </div>
                   <div
                     className={`flex-1 overflow-y-auto divide-y px-4 ${
@@ -1201,7 +1253,10 @@ function drawRadarCanvas(
   city: WeatherCityData,
   units: UnitSystem,
   tick: number,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  provider: WeatherProvider,
+  rainViewerManifest: RainViewerManifest | null,
+  openWeatherConfigured: boolean
 ) {
   ctx.fillStyle = palette.radarBg;
   ctx.fillRect(0, 0, w, h);
@@ -1209,30 +1264,48 @@ function drawRadarCanvas(
   const cx = w / 2;
   const cy = h / 2;
   const radius = Math.min(w, h) * 0.44;
+  const cycle = (tick * 0.22) % 1;
+  const offsetMin = Math.round(-30 + cycle * 120);
 
-  ctx.strokeStyle = palette.radarGrid;
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx < w; gx += 42) {
+  const tileResult = drawLiveMapAndRadarTiles(
+    ctx,
+    w,
+    h,
+    city.coordinates.lat,
+    city.coordinates.lng,
+    1.0,
+    palette.isDark,
+    provider,
+    rainViewerManifest,
+    offsetMin,
+    openWeatherConfigured
+  );
+
+  if (!tileResult.drewBasemap) {
+    ctx.strokeStyle = palette.radarGrid;
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < w; gx += 42) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, h);
+      ctx.stroke();
+    }
+    for (let gy = 0; gy < h; gy += 42) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = palette.radarRoadPrimary;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, h);
+    ctx.moveTo(cx - radius * 0.15, 0);
+    ctx.lineTo(cx + radius * 0.18, h);
+    ctx.moveTo(0, cy + radius * 0.12);
+    ctx.lineTo(w, cy - radius * 0.18);
     ctx.stroke();
   }
-  for (let gy = 0; gy < h; gy += 42) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(w, gy);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = palette.radarRoadPrimary;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx - radius * 0.15, 0);
-  ctx.lineTo(cx + radius * 0.18, h);
-  ctx.moveTo(0, cy + radius * 0.12);
-  ctx.lineTo(w, cy - radius * 0.18);
-  ctx.stroke();
 
   ctx.strokeStyle = palette.radarRing;
   ctx.lineWidth = 1.2;
@@ -1245,12 +1318,10 @@ function drawRadarCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const cycle = (tick * 0.22) % 1;
-  const offsetMin = Math.round(-30 + cycle * 120);
   const drift = (offsetMin / 60) * radius * 0.65;
-  const peak = Math.max(...city.nowcast60m.map((p) => p.mmPerHour));
+  const peak = Math.max(...city.nowcast60m.map((p) => p.mmPerHour), 0);
 
-  if (peak > 0.15) {
+  if (!tileResult.drewRadar && peak > 0.15) {
     const cells: Array<[number, number, number]> = [
       [-0.32, 0.25, peak >= 6.5 ? 1.0 : 0.72],
       [-0.62, 0.52, 0.65],
@@ -1308,17 +1379,20 @@ function drawRadarCanvas(
   ctx.stroke();
 
   const offsetText =
-    offsetMin >= -2 && offsetMin <= 2
+    tileResult.activeFrameTimeLabel ??
+    (offsetMin >= -2 && offsetMin <= 2
       ? 'Now'
       : offsetMin > 0
       ? `+${offsetMin} min`
-      : `${offsetMin} min`;
+      : `${offsetMin} min`);
+
+  const sourceTag = provider === 'open-meteo' ? 'RainViewer' : 'OpenWeather';
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
   ctx.font = '600 13px "Outfit", sans-serif';
   ctx.fillText(
-    `Rain Radar · ${city.name} (${city.current.rainSummaryHeadline})`,
+    `${sourceTag} · ${city.name} (${city.current.rainSummaryHeadline})`,
     28,
     h - 14 - hudH / 2 + 4.5
   );
@@ -1687,13 +1761,10 @@ function drawOutlookHighlightTiles(
   ctx.fillText(clip(`${driest.conditionLabel} · ${driest.rainWindow}`), rx + p, y + h - p * 0.72);
 }
 
-interface DayRainSlot {
-  hourLabel: string;
-  mmPerHour: number;
-  rainChance: number;
-}
-
 function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
+  if (day.dayRainSlots && day.dayRainSlots.length >= 6) {
+    return day.dayRainSlots;
+  }
   const hours = [0, 3, 6, 9, 12, 15, 18, 21];
   const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
 
@@ -2043,13 +2114,10 @@ function drawDayRainCanvas(
   });
 }
 
-interface DayTempSlot {
-  hourLabel: string;
-  tempC: number;
-  feelsLikeC: number;
-}
-
 function buildDayTempTimeline(day: DailyForecastItem): DayTempSlot[] {
+  if (day.dayTempSlots && day.dayTempSlots.length >= 6) {
+    return day.dayTempSlots;
+  }
   const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
   const weights = [0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.4];
   const span = day.highC - day.lowC;

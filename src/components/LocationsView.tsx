@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { Plus, Trash2, Check, MapPin, Search } from 'lucide-react';
-import type { UnitSystem, WeatherCityData } from '../types/weather';
+import { Plus, Trash2, Check, MapPin, Search, Loader2 } from 'lucide-react';
+import type { UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import {
   QUICK_ADD_PRESETS,
   createCustomCityData,
   formatRainRate,
   formatTemp,
 } from '../data/weatherData';
+import { geocodeCity } from '../services/weatherApi';
 import { WeatherIcon } from './WeatherIcon';
 
 interface LocationsViewProps {
   cities: WeatherCityData[];
   selectedCityId: string;
   units: UnitSystem;
+  provider: WeatherProvider;
   onSelectCity: (cityId: string) => void;
   onAddCity: (city: WeatherCityData) => void;
   onRemoveCity: (cityId: string) => void;
@@ -22,16 +24,18 @@ export function LocationsView({
   cities,
   selectedCityId,
   units,
+  provider,
   onSelectCity,
   onAddCity,
   onRemoveCity,
 }: LocationsViewProps) {
   const [query, setQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
-    if (!trimmed) return;
+    if (!trimmed || isSearching) return;
 
     const existing = cities.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
     if (existing) {
@@ -40,18 +44,35 @@ export function LocationsView({
       return;
     }
 
-    const newCity = createCustomCityData(trimmed);
-    onAddCity(newCity);
-    setQuery('');
+    setIsSearching(true);
+    try {
+      const geo = await geocodeCity(trimmed, provider);
+      const newCity = geo
+        ? createCustomCityData(geo.name, geo.region, geo.country, { lat: geo.lat, lng: geo.lng })
+        : createCustomCityData(trimmed);
+      onAddCity(newCity);
+      setQuery('');
+    } finally {
+      setIsSearching(false);
+    }
   };
 
-  const handleQuickPreset = (preset: { name: string; region: string; country: string }) => {
+  const handleQuickPreset = (preset: {
+    name: string;
+    region: string;
+    country: string;
+    lat: number;
+    lng: number;
+  }) => {
     const existing = cities.find((c) => c.name.toLowerCase() === preset.name.toLowerCase());
     if (existing) {
       onSelectCity(existing.id);
       return;
     }
-    const newCity = createCustomCityData(preset.name, preset.region, preset.country);
+    const newCity = createCustomCityData(preset.name, preset.region, preset.country, {
+      lat: preset.lat,
+      lng: preset.lng,
+    });
     onAddCity(newCity);
   };
 
@@ -86,11 +107,11 @@ export function LocationsView({
             </div>
             <button
               type="submit"
-              disabled={!query.trim()}
+              disabled={!query.trim() || isSearching}
               className="min-h-[48px] px-5 py-2.5 rounded-[18px] bg-blue-600 hover:bg-blue-500 disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
-              <Plus className="w-4 h-4" />
-              <span>Add</span>
+              {isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              <span>{isSearching ? 'Finding' : 'Add'}</span>
             </button>
           </form>
         </div>

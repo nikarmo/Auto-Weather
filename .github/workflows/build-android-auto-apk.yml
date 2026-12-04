@@ -42,6 +42,8 @@ jobs:
 
       - name: Build Android Auto Debug APK
         working-directory: android-auto
+        env:
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
         run: gradle assembleDebug --stacktrace
 
       - name: Upload APK artifact

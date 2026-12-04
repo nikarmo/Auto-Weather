@@ -1740,37 +1740,63 @@ class OneUiCarSurfaceRenderer(
         val cx = safe.centerX()
         val cy = safe.centerY()
         val radius = min(safe.width(), safe.height()) * 0.46f
+        val provider = MockWeatherRepository.provider.value
 
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.radarGrid
-            strokeWidth = dp(1f)
-        }
-        val step = dp(42f)
-        var gx = safe.left
-        while (gx < safe.right) {
-            canvas.drawLine(gx, 0f, gx, surfaceHeight.toFloat(), gridPaint)
-            gx += step
-        }
-        var gy = safe.top
-        while (gy < safe.bottom) {
-            canvas.drawLine(0f, gy, surfaceWidth.toFloat(), gy, gridPaint)
-            gy += step
-        }
+        MockWeatherRepository.refreshRadarIfNeeded(theme.isDark)
+        val bundle = MockWeatherRepository.radarBundle.value
+        val hasLiveBitmap = bundle != null &&
+            bundle.cityId == city.id &&
+            bundle.provider == provider &&
+            bundle.isDark == theme.isDark &&
+            !bundle.bitmap.isRecycled
 
-        val roadPrimary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.radarRoadPrimary
-            strokeWidth = dp(3f)
-            strokeCap = Paint.Cap.ROUND
-            style = Paint.Style.STROKE
+        if (hasLiveBitmap && bundle != null) {
+            val bmp = bundle.bitmap
+            val scale = max(safe.width() / bmp.width.toFloat(), safe.height() / bmp.height.toFloat())
+            val drawW = bmp.width * scale
+            val drawH = bmp.height * scale
+            val dst = RectF(
+                cx - drawW * 0.5f,
+                cy - drawH * 0.5f,
+                cx + drawW * 0.5f,
+                cy + drawH * 0.5f,
+            )
+            canvas.save()
+            canvas.clipRect(safe)
+            canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+        } else {
+            val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.radarGrid
+                strokeWidth = dp(1f)
+            }
+            val step = dp(42f)
+            var gx = safe.left
+            while (gx < safe.right) {
+                canvas.drawLine(gx, 0f, gx, surfaceHeight.toFloat(), gridPaint)
+                gx += step
+            }
+            var gy = safe.top
+            while (gy < safe.bottom) {
+                canvas.drawLine(0f, gy, surfaceWidth.toFloat(), gy, gridPaint)
+                gy += step
+            }
+
+            val roadPrimary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.radarRoadPrimary
+                strokeWidth = dp(3f)
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+            val roadSecondary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.radarRoadSecondary
+                strokeWidth = dp(1.6f)
+                style = Paint.Style.STROKE
+            }
+            canvas.drawLine(cx - radius * 0.15f, safe.top, cx + radius * 0.18f, safe.bottom, roadPrimary)
+            canvas.drawLine(safe.left, cy + radius * 0.12f, safe.right, cy - radius * 0.18f, roadPrimary)
+            canvas.drawCircle(cx, cy, radius * 0.62f, roadSecondary)
         }
-        val roadSecondary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.radarRoadSecondary
-            strokeWidth = dp(1.6f)
-            style = Paint.Style.STROKE
-        }
-        canvas.drawLine(cx - radius * 0.15f, safe.top, cx + radius * 0.18f, safe.bottom, roadPrimary)
-        canvas.drawLine(safe.left, cy + radius * 0.12f, safe.right, cy - radius * 0.18f, roadPrimary)
-        canvas.drawCircle(cx, cy, radius * 0.62f, roadSecondary)
 
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.radarRing
@@ -1786,7 +1812,7 @@ class OneUiCarSurfaceRenderer(
         val drift = (offsetMin / 60f) * radius * 0.65f
         val peak = city.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
 
-        if (peak > 0.15) {
+        if (!hasLiveBitmap && peak > 0.15) {
             val cells = listOf(
                 Triple(-0.32f, 0.25f, if (peak >= 6.5) 1.0f else 0.72f),
                 Triple(-0.62f, 0.52f, 0.65f),
@@ -1856,10 +1882,14 @@ class OneUiCarSurfaceRenderer(
         canvas.drawRoundRect(hudRect, dp(18f), dp(18f), hudBg)
         canvas.drawRoundRect(hudRect, dp(18f), dp(18f), hudBorder)
 
-        val offsetLabel = when {
-            offsetMin in -2..2 -> "Now"
-            offsetMin > 0 -> "+$offsetMin min"
-            else -> "$offsetMin min"
+        val offsetLabel = if (hasLiveBitmap && bundle != null) {
+            bundle.frameLabel
+        } else {
+            when {
+                offsetMin in -2..2 -> "Now"
+                offsetMin > 0 -> "+$offsetMin min"
+                else -> "$offsetMin min"
+            }
         }
         val hudTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
@@ -1873,7 +1903,12 @@ class OneUiCarSurfaceRenderer(
             textAlign = Paint.Align.RIGHT
         }
         val textY = hudRect.centerY() + hudTitle.textSize * 0.35f
-        canvas.drawText("Rain Radar · ${city.name} (${city.rainSummaryHeadline})", hudRect.left + dp(16f), textY, hudTitle)
+        canvas.drawText(
+            "${provider.radarLabel} · ${city.name} (${city.rainSummaryHeadline})",
+            hudRect.left + dp(16f),
+            textY,
+            hudTitle,
+        )
         canvas.drawText(
             "$offsetLabel · ${WeatherFormatters.formatRainRate(city.rainRateMmH, units)}",
             hudRect.right - dp(16f),

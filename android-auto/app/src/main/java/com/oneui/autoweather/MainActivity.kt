@@ -38,11 +38,13 @@ import androidx.compose.ui.unit.sp
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.UnitSystem
 import com.oneui.autoweather.data.WeatherFormatters
+import com.oneui.autoweather.data.WeatherProvider
 import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MockWeatherRepository.init(this)
         setContent {
             val scheme = darkColorScheme(
                 primary = Color(0xFF2563EB),
@@ -64,8 +66,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OneUiCompanionScreen() {
     val activeCity by MockWeatherRepository.selectedCity.collectAsState()
+    val cities by MockWeatherRepository.citiesFlow.collectAsState()
     val units by MockWeatherRepository.units.collectAsState()
-    val cities = MockWeatherRepository.getCities()
+    val provider by MockWeatherRepository.provider.collectAsState()
+    val isRefreshing by MockWeatherRepository.isRefreshing.collectAsState()
+    val statusMessage by MockWeatherRepository.statusMessage.collectAsState()
     val maxRate = max(8.0, activeCity.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 8.0)
 
     Column(
@@ -81,7 +86,7 @@ private fun OneUiCompanionScreen() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "One UI Auto Weather",
                     fontSize = 22.sp,
@@ -94,15 +99,89 @@ private fun OneUiCompanionScreen() {
                     color = Color(0xFF94A3B8),
                 )
             }
-            Button(
-                onClick = { MockWeatherRepository.toggleUnits() },
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D2432)),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { MockWeatherRepository.refreshActiveCity() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D2432)),
+                ) {
+                    Text(
+                        text = if (isRefreshing) "..." else "Sync",
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Button(
+                    onClick = { MockWeatherRepository.toggleUnits() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D2432)),
+                ) {
+                    Text(
+                        text = if (units == UnitSystem.METRIC) "°C" else "°F",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        // Switchable Weather API Provider Card (Syncs directly with Android Auto)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF151A23))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (units == UnitSystem.METRIC) "°C" else "°F",
-                    color = Color.White,
+                    text = "Weather Data Source",
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+                Text(
+                    text = activeCity.dataSourceLabel,
+                    fontSize = 12.sp,
+                    color = Color(0xFF38BDF8),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WeatherProvider.entries.forEach { option ->
+                    val selected = option == provider
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) Color(0xFF2563EB) else Color(0xFF1D2432))
+                            .clickable { MockWeatherRepository.setProvider(option) }
+                            .padding(vertical = 12.dp, horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else Color(0xFFCBD5E1),
+                        )
+                    }
+                }
+            }
+
+            if (statusMessage != null) {
+                Text(
+                    text = statusMessage ?: "",
+                    fontSize = 12.sp,
+                    color = Color(0xFFFBBF24),
                 )
             }
         }

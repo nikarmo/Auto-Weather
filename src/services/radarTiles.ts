@@ -1,0 +1,142 @@
+import type { RainViewerManifest, WeatherProvider } from '../types/weather';
+import { latLngToTile } from './weatherApi';
+
+type CacheEntry =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; img: HTMLImageElement };
+
+const MAX_CACHE_ENTRIES = 160;
+const tileCache = new Map<string, CacheEntry>();
+
+function requestTile(url: string, onLoaded?: () => void): HTMLImageElement | null {
+  const existing = tileCache.get(url);
+  if (existing) {
+    if (existing.status === 'ready') return existing.img;
+    return null;
+  }
+
+  if (tileCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = tileCache.keys().next().value;
+    if (oldestKey) tileCache.delete(oldestKey);
+  }
+
+  tileCache.set(url, { status: 'loading' });
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    tileCache.set(url, { status: 'ready', img });
+    onLoaded?.();
+  };
+  img.onerror = () => {
+    tileCache.set(url, { status: 'error' });
+  };
+  img.src = url;
+  return null;
+}
+
+export interface TileLayerDrawResult {
+  drewBasemap: boolean;
+  drewRadar: boolean;
+  activeFrameTimeLabel?: string;
+}
+
+/**
+ * Draws real CartoDB Day/Night basemap tiles + live RainViewer or OpenWeatherMap radar tiles
+ * directly onto an HTML5 Canvas centered at (lat, lng).
+ */
+export function drawLiveMapAndRadarTiles(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  lat: number,
+  lng: number,
+  zoomFactor: number,
+  isDark: boolean,
+  provider: WeatherProvider,
+  rainViewerManifest: RainViewerManifest | null,
+  offsetMinutes: number,
+  openWeatherConfigured: boolean,
+  onTileLoaded?: () => void
+): TileLayerDrawResult {
+  const z = Math.max(5, Math.min(9, Math.round(6 + (zoomFactor - 1) * 2)));
+  const tileSize = 256;
+  const maxTile = (1 << z) - 1;
+  const { tx: centerTx, ty: centerTy } = latLngToTile(lat, lng, z);
+
+  const cx = width / 2;
+  const cy = height / 2;
+  const tilesX = Math.ceil(width / tileSize / 2) + 1;
+  const tilesY = Math.ceil(height / tileSize / 2) + 1;
+
+  const baseTx = Math.floor(centerTx);
+  const baseTy = Math.floor(centerTy);
+  const offsetX = (centerTx - baseTx) * tileSize;
+  const offsetY = (centerTy - baseTy) * tileSize;
+
+  const stylePath = isDark ? 'dark_all' : 'light_all';
+  let drewBasemap = false;
+  let drewRadar = false;
+
+  // Select RainViewer frame corresponding to timeline offset (-30m .. +90m -> 0 .. frames.length-1)
+  let activeFramePath: string | null = null;
+  let activeFrameTimeLabel: string | undefined;
+  if (provider === 'open-meteo' && rainViewerManifest && rainViewerManifest.frames.length > 0) {
+    const norm = Math.max(0, Math.min(1, (offsetMinutes + 30) / 120));
+    const idx = Math.min(
+      rainViewerManifest.frames.length - 1,
+      Math.floor(norm * rainViewerManifest.frames.length)
+    );
+    const frame = rainViewerManifest.frames[idx];
+    activeFramePath = `${rainViewerManifest.host}${frame.path}`;
+    const frameDate = new Date(frame.time * 1000);
+    const hh = String(frameDate.getHours()).padStart(2, '0');
+    const mm = String(frameDate.getMinutes()).padStart(2, '0');
+    activeFrameTimeLabel = `${hh}:${mm}${frame.isNowcast ? ' (Nowcast)' : ''}`;
+  }
+
+  for (let dx = -tilesX; dx <= tilesX; dx++) {
+    for (let dy = -tilesY; dy <= tilesY; dy++) {
+      const x = ((baseTx + dx) % (maxTile + 1) + (maxTile + 1)) % (maxTile + 1);
+      const y = baseTy + dy;
+      if (y < 0 || y > maxTile) continue;
+
+      const drawX = Math.floor(cx - offsetX + dx * tileSize);
+      const drawY = Math.floor(cy - offsetY + dy * tileSize);
+
+      // 1. CartoDB Basemap Tile (matches Day/Night mode)
+      const sub = ['a', 'b', 'c', 'd'][Math.abs(x + y) % 4];
+      const baseUrl = `https://${sub}.basemaps.cartocdn.com/${stylePath}/${z}/${x}/${y}.png`;
+      const baseImg = requestTile(baseUrl, onTileLoaded);
+      if (baseImg) {
+        ctx.drawImage(baseImg, drawX, drawY, tileSize, tileSize);
+        drewBasemap = true;
+      }
+
+      // 2. Live Doppler Radar Layer
+      if (provider === 'open-meteo' && activeFramePath) {
+        const rvUrl = `${activeFramePath}/256/${z}/${x}/${y}/2/1_1.png`;
+        const rvImg = requestTile(rvUrl, onTileLoaded);
+        if (rvImg) {
+          ctx.save();
+          ctx.globalAlpha = isDark ? 0.74 : 0.68;
+          ctx.drawImage(rvImg, drawX, drawY, tileSize, tileSize);
+          ctx.restore();
+          drewRadar = true;
+        }
+      } else if (provider === 'openweathermap' && openWeatherConfigured) {
+        const owmUrl = `/api/radar/owm-tile/${z}/${x}/${y}`;
+        const owmImg = requestTile(owmUrl, onTileLoaded);
+        if (owmImg) {
+          ctx.save();
+          ctx.globalAlpha = isDark ? 0.8 : 0.72;
+          ctx.drawImage(owmImg, drawX, drawY, tileSize, tileSize);
+          ctx.restore();
+          drewRadar = true;
+        }
+      }
+    }
+  }
+
+  return { drewBasemap, drewRadar, activeFrameTimeLabel };
+}

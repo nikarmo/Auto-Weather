@@ -447,20 +447,27 @@ export const INITIAL_CITIES: WeatherCityData[] = [
   },
 ];
 
-export const QUICK_ADD_PRESETS: Array<{ name: string; region: string; country: string }> = [
-  { name: 'Seoul', region: 'Seoul', country: 'South Korea' },
-  { name: 'Chicago', region: 'Illinois', country: 'United States' },
-  { name: 'Amsterdam', region: 'North Holland', country: 'Netherlands' },
-  { name: 'Singapore', region: 'Central', country: 'Singapore' },
-  { name: 'Vancouver', region: 'British Columbia', country: 'Canada' },
-  { name: 'Munich', region: 'Bavaria', country: 'Germany' },
+export const QUICK_ADD_PRESETS: Array<{
+  name: string;
+  region: string;
+  country: string;
+  lat: number;
+  lng: number;
+}> = [
+  { name: 'Warsaw', region: 'Masovia', country: 'Poland', lat: 52.2297, lng: 21.0122 },
+  { name: 'Seoul', region: 'Seoul', country: 'South Korea', lat: 37.5665, lng: 126.978 },
+  { name: 'Chicago', region: 'Illinois', country: 'United States', lat: 41.8781, lng: -87.6298 },
+  { name: 'Amsterdam', region: 'North Holland', country: 'Netherlands', lat: 52.3676, lng: 4.9041 },
+  { name: 'Vancouver', region: 'British Columbia', country: 'Canada', lat: 49.2827, lng: -123.1207 },
+  { name: 'Munich', region: 'Bavaria', country: 'Germany', lat: 48.1351, lng: 11.582 },
 ];
 
-/** Deterministic mock city generator so users can add any custom location cleanly */
+/** Deterministic base city generator so newly added locations render immediately while live API loads */
 export function createCustomCityData(
   cityName: string,
   region = 'Metro Area',
-  country = 'Custom Route'
+  country = 'Custom Route',
+  coordinates?: { lat: number; lng: number }
 ): WeatherCityData {
   const cleanName = cityName.trim();
   const seed = cleanName.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
@@ -516,7 +523,7 @@ export function createCustomCityData(
     region,
     country,
     routeCorridor: `${cleanName} Ring Road · Express`,
-    coordinates: { lat: 40 + (seed % 15), lng: -100 + (seed % 80) },
+    coordinates: coordinates ?? { lat: 40 + (seed % 15), lng: -100 + (seed % 80) },
     localTimeLabel: 'Local',
     current: {
       tempC: picked.temp,

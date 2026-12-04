@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2 } from 'lucide-react';
-import type { UnitSystem, WeatherCityData } from '../types/weather';
+import type { RainViewerManifest, UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import { formatDistance, formatRainRate, classifyRainIntensity } from '../data/weatherData';
+import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
 
 interface RainRadarCanvasProps {
   city: WeatherCityData;
   units: UnitSystem;
   isDark: boolean;
+  provider: WeatherProvider;
+  rainViewerManifest: RainViewerManifest | null;
+  openWeatherConfigured: boolean;
   compact?: boolean;
   onExpand?: () => void;
 }
@@ -52,6 +56,9 @@ export function RainRadarCanvas({
   city,
   units,
   isDark,
+  provider,
+  rainViewerManifest,
+  openWeatherConfigured,
   compact = false,
   onExpand,
 }: RainRadarCanvasProps) {
@@ -64,6 +71,7 @@ export function RainRadarCanvas({
   const [showWind, setShowWind] = useState<boolean>(true);
   const [showRoads, setShowRoads] = useState<boolean>(true);
   const [probe, setProbe] = useState<ProbePoint | null>(null);
+  const [tileTick, setTileTick] = useState<number>(0);
 
   // Reset probe and offset gently on city switch
   useEffect(() => {
@@ -126,72 +134,86 @@ export function RainRadarCanvas({
       cy + ny * scale,
     ];
 
-    // 1. Base automotive map canvas
+    // 1. Base automotive map canvas + Real CartoDB & Live RainViewer / OWM tiles
     ctx.fillStyle = isDark ? '#0D131E' : '#EAF0F7';
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle coordinate grid
-    ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.06)' : 'rgba(15, 23, 42, 0.05)';
-    ctx.lineWidth = 1;
-    const gridStep = Math.max(36, scale * 0.35);
-    for (let x = cx % gridStep; x < width; x += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = cy % gridStep; y < height; y += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
+    const tileResult = drawLiveMapAndRadarTiles(
+      ctx,
+      width,
+      height,
+      city.coordinates.lat,
+      city.coordinates.lng,
+      zoom,
+      isDark,
+      provider,
+      rainViewerManifest,
+      offsetMinutes,
+      openWeatherConfigured,
+      () => setTileTick((t) => (t + 1) % 10000)
+    );
 
-    // 2. Water coastline polygon
-    if (city.waterPolygon && city.waterPolygon.length > 2) {
-      ctx.beginPath();
-      city.waterPolygon.forEach(([wx, wy], i) => {
-        const [sx, sy] = toScreen(wx, wy);
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      });
-      ctx.closePath();
-      ctx.fillStyle = isDark ? '#122033' : '#D3E3F5';
-      ctx.fill();
-      ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.18)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // 3. Highway & arterial corridors
-    if (showRoads) {
-      for (const road of city.mapRoads) {
-        if (road.points.length < 2) continue;
+    // Subtle coordinate grid & vector fallback when offline or basemap still loading
+    if (!tileResult.drewBasemap) {
+      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.06)' : 'rgba(15, 23, 42, 0.05)';
+      ctx.lineWidth = 1;
+      const gridStep = Math.max(36, scale * 0.35);
+      for (let x = cx % gridStep; x < width; x += gridStep) {
         ctx.beginPath();
-        road.points.forEach(([rx, ry], i) => {
-          const [sx, sy] = toScreen(rx, ry);
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      for (let y = cy % gridStep; y < height; y += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      if (city.waterPolygon && city.waterPolygon.length > 2) {
+        ctx.beginPath();
+        city.waterPolygon.forEach(([wx, wy], i) => {
+          const [sx, sy] = toScreen(wx, wy);
           if (i === 0) ctx.moveTo(sx, sy);
           else ctx.lineTo(sx, sy);
         });
-        ctx.strokeStyle = road.isPrimary
-          ? isDark
-            ? 'rgba(148, 163, 184, 0.34)'
-            : 'rgba(71, 85, 105, 0.38)'
-          : isDark
-          ? 'rgba(148, 163, 184, 0.17)'
-          : 'rgba(100, 116, 139, 0.22)';
-        ctx.lineWidth = road.isPrimary ? 3 : 1.6;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+        ctx.closePath();
+        ctx.fillStyle = isDark ? '#122033' : '#D3E3F5';
+        ctx.fill();
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.18)';
+        ctx.lineWidth = 1.2;
         ctx.stroke();
+      }
 
-        // Route label near midpoint
-        if (road.label && !compact) {
-          const mid = road.points[Math.floor(road.points.length / 2)];
-          const [lx, ly] = toScreen(mid[0], mid[1]);
-          ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-          ctx.fillStyle = isDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(30, 41, 59, 0.75)';
-          ctx.fillText(road.label, lx + 8, ly - 6);
+      if (showRoads) {
+        for (const road of city.mapRoads) {
+          if (road.points.length < 2) continue;
+          ctx.beginPath();
+          road.points.forEach(([rx, ry], i) => {
+            const [sx, sy] = toScreen(rx, ry);
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          });
+          ctx.strokeStyle = road.isPrimary
+            ? isDark
+              ? 'rgba(148, 163, 184, 0.34)'
+              : 'rgba(71, 85, 105, 0.38)'
+            : isDark
+            ? 'rgba(148, 163, 184, 0.17)'
+            : 'rgba(100, 116, 139, 0.22)';
+          ctx.lineWidth = road.isPrimary ? 3 : 1.6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          if (road.label && !compact) {
+            const mid = road.points[Math.floor(road.points.length / 2)];
+            const [lx, ly] = toScreen(mid[0], mid[1]);
+            ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = isDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(30, 41, 59, 0.75)';
+            ctx.fillText(road.label, lx + 8, ly - 6);
+          }
         }
       }
     }
@@ -202,7 +224,7 @@ export function RainRadarCanvas({
       const pxR = r * scale;
       ctx.beginPath();
       ctx.arc(cx, cy, pxR, 0, Math.PI * 2);
-      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(51, 65, 85, 0.14)';
+      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.24)' : 'rgba(51, 65, 85, 0.22)';
       ctx.setLineDash([4, 6]);
       ctx.lineWidth = 1;
       ctx.stroke();
@@ -211,50 +233,50 @@ export function RainRadarCanvas({
       if (!compact) {
         const kmDist = (idx + 1) * (18 / zoom);
         ctx.font = '500 10px "JetBrains Mono", monospace';
-        ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.65)' : 'rgba(71, 85, 105, 0.7)';
+        ctx.fillStyle = isDark ? 'rgba(226, 232, 240, 0.75)' : 'rgba(30, 41, 59, 0.75)';
         ctx.fillText(formatDistance(kmDist, units), cx + 6, cy - pxR + 12);
       }
     });
 
-    // 5. Animated Doppler Rain Cells
-    const hours = offsetMinutes / 60;
-    for (const cell of city.radarCells) {
-      const cellX = cell.x + cell.vx * hours;
-      const cellY = cell.y + cell.vy * hours;
-      const [sx, sy] = toScreen(cellX, cellY);
-      const rx = cell.radiusX * scale;
-      const ry = cell.radiusY * scale;
+    // 5. Fallback Animated Doppler Rain Cells (drawn only when live radar tiles aren't loaded)
+    if (!tileResult.drewRadar) {
+      const hours = offsetMinutes / 60;
+      for (const cell of city.radarCells) {
+        const cellX = cell.x + cell.vx * hours;
+        const cellY = cell.y + cell.vy * hours;
+        const [sx, sy] = toScreen(cellX, cellY);
+        const rx = cell.radiusX * scale;
+        const ry = cell.radiusY * scale;
 
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(cell.rotation);
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(cell.rotation);
+        ctx.scale(1, ry / rx);
+        const grad = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
 
-      // Outer light rain envelope
-      ctx.scale(1, ry / rx);
-      const grad = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+        if (cell.intensity >= 0.85) {
+          grad.addColorStop(0, 'rgba(249, 115, 22, 0.78)');
+          grad.addColorStop(0.26, 'rgba(250, 204, 21, 0.68)');
+          grad.addColorStop(0.55, 'rgba(37, 99, 235, 0.58)');
+          grad.addColorStop(0.82, 'rgba(56, 189, 248, 0.34)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        } else if (cell.intensity >= 0.6) {
+          grad.addColorStop(0, 'rgba(37, 99, 235, 0.72)');
+          grad.addColorStop(0.45, 'rgba(59, 130, 246, 0.52)');
+          grad.addColorStop(0.78, 'rgba(56, 189, 248, 0.30)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.54)');
+          grad.addColorStop(0.58, 'rgba(56, 189, 248, 0.28)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        }
 
-      if (cell.intensity >= 0.85) {
-        grad.addColorStop(0, 'rgba(249, 115, 22, 0.78)');
-        grad.addColorStop(0.26, 'rgba(250, 204, 21, 0.68)');
-        grad.addColorStop(0.55, 'rgba(37, 99, 235, 0.58)');
-        grad.addColorStop(0.82, 'rgba(56, 189, 248, 0.34)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      } else if (cell.intensity >= 0.6) {
-        grad.addColorStop(0, 'rgba(37, 99, 235, 0.72)');
-        grad.addColorStop(0.45, 'rgba(59, 130, 246, 0.52)');
-        grad.addColorStop(0.78, 'rgba(56, 189, 248, 0.30)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      } else {
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.54)');
-        grad.addColorStop(0.58, 'rgba(56, 189, 248, 0.28)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
 
     // 6. Optional Wind Vectors
@@ -344,7 +366,21 @@ export function RainRadarCanvas({
     }
 
     ctx.restore();
-  }, [city, isDark, offsetMinutes, zoom, showWind, showRoads, compact, probe, units]);
+  }, [
+    city,
+    isDark,
+    offsetMinutes,
+    zoom,
+    showWind,
+    showRoads,
+    compact,
+    probe,
+    units,
+    provider,
+    rainViewerManifest,
+    openWeatherConfigured,
+    tileTick,
+  ]);
 
   useEffect(() => {
     drawRadar();
@@ -404,13 +440,15 @@ export function RainRadarCanvas({
               {offsetText}
             </span>
             <span aria-hidden="true">·</span>
+            <span>
+              {provider === 'open-meteo'
+                ? 'RainViewer Live Radar'
+                : openWeatherConfigured
+                ? 'OpenWeatherMap Radar'
+                : 'Radar Layer'}
+            </span>
+            <span aria-hidden="true">·</span>
             <span>At vehicle: {formatRainRate(vehicleRate, units)}</span>
-            {!compact && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{city.routeCorridor}</span>
-              </>
-            )}
           </div>
         </div>
 

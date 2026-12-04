@@ -18,6 +18,39 @@ export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations' | 'aa-pr
 
 export type UnitSystem = 'metric' | 'imperial';
 
+export type WeatherProvider = 'open-meteo' | 'openweathermap';
+
+export interface ProviderAvailability {
+  openMeteoConfigured: boolean;
+  rainViewerConfigured: boolean;
+  openWeatherConfigured: boolean;
+  hasBackendProxy: boolean;
+}
+
+export interface RainViewerFrame {
+  time: number;
+  path: string;
+  isNowcast: boolean;
+}
+
+export interface RainViewerManifest {
+  host: string;
+  frames: RainViewerFrame[];
+  fetchedAt: number;
+}
+
+export interface DayRainSlot {
+  hourLabel: string;
+  mmPerHour: number;
+  rainChance: number;
+}
+
+export interface DayTempSlot {
+  hourLabel: string;
+  tempC: number;
+  feelsLikeC: number;
+}
+
 export interface RainMinutePoint {
   minuteOffset: number;
   label: string;
@@ -46,6 +79,8 @@ export interface DailyForecastItem {
   rainTotalMm: number;
   rainWindow: string;
   windKmh: number;
+  dayRainSlots?: DayRainSlot[];
+  dayTempSlots?: DayTempSlot[];
 }
 
 export interface RadarCell {
@@ -80,6 +115,9 @@ export interface WeatherCityData {
     lng: number;
   };
   localTimeLabel: string;
+  dataSource?: WeatherProvider | 'sample';
+  apiVersion?: string;
+  lastUpdatedIso?: string;
   current: {
     tempC: number;
     feelsLikeC: number;
@@ -110,3 +148,4 @@ export interface WeatherCityData {
   mapRoads: RadarRoadSegment[];
   waterPolygon?: Array<[number, number]>;
 }
+

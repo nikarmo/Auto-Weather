@@ -1,7 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Volume2, VolumeX, Sun, Moon, MapPin } from 'lucide-react';
-import type { AutoView, UnitSystem, WeatherCityData } from './types/weather';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Volume2,
+  VolumeX,
+  Sun,
+  Moon,
+  MapPin,
+  RefreshCw,
+  AlertCircle,
+  X,
+} from 'lucide-react';
+import type {
+  AutoView,
+  ProviderAvailability,
+  RainViewerManifest,
+  UnitSystem,
+  WeatherCityData,
+  WeatherProvider,
+} from './types/weather';
 import { INITIAL_CITIES, formatRainRate, formatTemp } from './data/weatherData';
+import {
+  WeatherProviderError,
+  fetchLiveWeatherForCity,
+  fetchProviderAvailability,
+  fetchRainViewerManifest,
+} from './services/weatherApi';
 import { AutoRail } from './components/AutoRail';
 import { DashboardView } from './components/DashboardView';
 import { RainRadarCanvas } from './components/RainRadarCanvas';
@@ -12,10 +34,11 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEYS = {
-  CITIES: 'oneui_auto_weather_cities_v1',
+  CITIES: 'oneui_auto_weather_cities_v2',
   SELECTED: 'oneui_auto_weather_selected_v1',
   THEME: 'oneui_auto_weather_theme_v1',
   UNITS: 'oneui_auto_weather_units_v1',
+  PROVIDER: 'oneui_auto_weather_provider_v1',
 };
 
 function loadInitialCities(): WeatherCityData[] {
@@ -55,6 +78,23 @@ export default function App() {
       return 'metric';
     }
   });
+  const [provider, setProvider] = useState<WeatherProvider>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.PROVIDER);
+      return saved === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+    } catch {
+      return 'open-meteo';
+    }
+  });
+  const [availability, setAvailability] = useState<ProviderAvailability>({
+    openMeteoConfigured: true,
+    rainViewerConfigured: true,
+    openWeatherConfigured: false,
+    hasBackendProxy: false,
+  });
+  const [rainViewerManifest, setRainViewerManifest] = useState<RainViewerManifest | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [voiceBannerText, setVoiceBannerText] = useState<string | null>(null);
 
@@ -62,6 +102,61 @@ export default function App() {
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0],
     [cities, selectedCityId]
   );
+
+  // Track the latest city snapshot for async refresh without stale closures
+  const citiesRef = useRef<WeatherCityData[]>(cities);
+  citiesRef.current = cities;
+
+  // Check backend provider capabilities + fetch live RainViewer radar manifest on mount
+  useEffect(() => {
+    let active = true;
+    fetchProviderAvailability().then((status) => {
+      if (active) setAvailability(status);
+    });
+    fetchRainViewerManifest().then((manifest) => {
+      if (active && manifest) setRainViewerManifest(manifest);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshCityWeather = useCallback(
+    async (cityId: string, targetProvider: WeatherProvider) => {
+      const target = citiesRef.current.find((c) => c.id === cityId);
+      if (!target) return;
+
+      setIsRefreshing(true);
+      setProviderNotice(null);
+      try {
+        const result = await fetchLiveWeatherForCity(target, targetProvider);
+        setCities((prev) => prev.map((c) => (c.id === cityId ? result.city : c)));
+        if (targetProvider === 'open-meteo') {
+          fetchRainViewerManifest().then((manifest) => {
+            if (manifest) setRainViewerManifest(manifest);
+          });
+        }
+      } catch (err) {
+        if (err instanceof WeatherProviderError && err.code === 'OPENWEATHER_API_KEY_MISSING') {
+          setProviderNotice(
+            'OpenWeatherMap requires OPENWEATHER_API_KEY in Settings → Secrets. Switch to Open-Meteo + RainViewer for instant key-free live weather.'
+          );
+        } else if (err instanceof WeatherProviderError) {
+          setProviderNotice(err.message);
+        } else {
+          setProviderNotice('Unable to reach live weather provider. Showing cached forecast.');
+        }
+      } finally {
+        setIsRefreshing(false);
+      }
+    },
+    []
+  );
+
+  // Auto-refresh live weather whenever active city or chosen API provider changes
+  useEffect(() => {
+    void refreshCityWeather(selectedCityId, provider);
+  }, [selectedCityId, provider, refreshCityWeather]);
 
   // Sync Tailwind v4 .dark class on <html> and browser theme-color meta tag
   useEffect(() => {
@@ -100,6 +195,14 @@ export default function App() {
       // ignore storage errors
     }
   }, [units]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PROVIDER, provider);
+    } catch {
+      // ignore storage errors
+    }
+  }, [provider]);
 
   // Cancel speech synthesis cleanly on unmount
   useEffect(() => {
@@ -159,6 +262,7 @@ export default function App() {
 
   const handleAddCity = (newCity: WeatherCityData) => {
     setCities((prev) => [newCity, ...prev]);
+    citiesRef.current = [newCity, ...citiesRef.current];
     setSelectedCityId(newCity.id);
     setActiveView('dashboard');
   };
@@ -202,22 +306,22 @@ export default function App() {
       {/* Main One UI Infotainment Canvas */}
       <div className="flex-1 flex flex-col min-w-0 lg:h-full">
         {/* Clean One UI Header Strip */}
-        <header className="shrink-0 h-16 px-5 sm:px-7 border-b border-slate-200/80 dark:border-white/[0.06] bg-[#F1F4F9]/90 dark:bg-[#090C11]/90 backdrop-blur-md flex items-center justify-between gap-4">
+        <header className="shrink-0 min-h-16 py-2 px-5 sm:px-7 border-b border-slate-200/80 dark:border-white/[0.06] bg-[#F1F4F9]/90 dark:bg-[#090C11]/90 backdrop-blur-md flex items-center justify-between gap-3">
           {/* Zone 1: Single-line App Title */}
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-display text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
               One UI Weather
             </span>
-            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+            <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
               /
             </span>
-            <span className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+            <span className="hidden sm:inline text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               {viewTitle}
             </span>
           </div>
 
           {/* Zone 2: Quick City Switcher Strip (Desktop) */}
-          <div className="hidden md:flex items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
+          <div className="hidden xl:flex items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
             {cities.slice(0, 4).map((c) => {
               const active = c.id === activeCity.id;
               return (
@@ -237,8 +341,49 @@ export default function App() {
             })}
           </div>
 
-          {/* Zone 3: Quick Action (Mobile theme/voice/unit controls or Active City status on desktop) */}
+          {/* Zone 3: Switchable Weather API Selector + Quick Actions */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Switchable Weather API Toggle: Open-Meteo + RainViewer vs OpenWeatherMap */}
+            <div
+              role="group"
+              aria-label="Weather Data Provider"
+              className="flex items-center gap-0.5 p-1 rounded-[14px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]"
+            >
+              <button
+                type="button"
+                onClick={() => setProvider('open-meteo')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  provider === 'open-meteo'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Open-Meteo
+              </button>
+              <button
+                type="button"
+                onClick={() => setProvider('openweathermap')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  provider === 'openweathermap'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                OpenWeather
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshCityWeather(activeCity.id, provider)}
+              disabled={isRefreshing}
+              aria-label="Refresh live weather"
+              title="Refresh live weather"
+              className="min-h-[40px] min-w-[40px] rounded-[12px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06] text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveView('locations')}
@@ -278,7 +423,7 @@ export default function App() {
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 mr-1">
+            <div className="hidden 2xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 mr-1">
               <span>{activeCity.current.conditionLabel}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono text-blue-600 dark:text-sky-400">
@@ -289,6 +434,35 @@ export default function App() {
             <PWAInstallButton />
           </div>
         </header>
+
+        {/* Non-blocking Provider Notice Banner (e.g. if OpenWeatherMap key is not yet set in Secrets) */}
+        {providerNotice && (
+          <div className="shrink-0 mx-5 sm:mx-7 mt-3 px-4 py-3 rounded-[18px] bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-400/25 text-amber-900 dark:text-amber-100 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">{providerNotice}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {provider === 'openweathermap' && (
+                <button
+                  type="button"
+                  onClick={() => setProvider('open-meteo')}
+                  className="min-h-[34px] px-3 rounded-[10px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  Use Open-Meteo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setProviderNotice(null)}
+                aria-label="Dismiss notice"
+                className="w-8 h-8 rounded-[10px] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Active Voice Briefing Banner (Non-blocking, dismissible) */}
         {voiceBannerText && (
@@ -315,6 +489,9 @@ export default function App() {
                 city={activeCity}
                 units={units}
                 isDark={isDark}
+                provider={provider}
+                rainViewerManifest={rainViewerManifest}
+                openWeatherConfigured={availability.openWeatherConfigured}
                 onNavigate={setActiveView}
               />
             )}
@@ -325,6 +502,9 @@ export default function App() {
                   city={activeCity}
                   units={units}
                   isDark={isDark}
+                  provider={provider}
+                  rainViewerManifest={rainViewerManifest}
+                  openWeatherConfigured={availability.openWeatherConfigured}
                 />
               </div>
             )}
@@ -338,6 +518,7 @@ export default function App() {
                 cities={cities}
                 selectedCityId={activeCity.id}
                 units={units}
+                provider={provider}
                 onSelectCity={handleSelectCity}
                 onAddCity={handleAddCity}
                 onRemoveCity={handleRemoveCity}
@@ -350,9 +531,13 @@ export default function App() {
                 activeCity={activeCity}
                 units={units}
                 isDark={isDark}
+                provider={provider}
+                rainViewerManifest={rainViewerManifest}
+                openWeatherConfigured={availability.openWeatherConfigured}
                 onSelectCity={handleSelectCity}
                 onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
                 onToggleTheme={() => setIsDark((d) => !d)}
+                onSelectProvider={setProvider}
               />
             )}
           </div>

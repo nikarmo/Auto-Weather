@@ -17,6 +17,7 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val activeCity = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
+        val provider = MockWeatherRepository.provider.value
 
         val listBuilder = ItemList.Builder()
         MockWeatherRepository.getCities().forEach { city ->
@@ -39,6 +40,15 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
+                    .setTitle(provider.shortLabel)
+                    .setOnClickListener {
+                        MockWeatherRepository.toggleProvider()
+                        invalidate()
+                    }
+                    .build()
+            )
+            .addAction(
+                Action.Builder()
                     .setTitle(unitLabel)
                     .setOnClickListener {
                         MockWeatherRepository.toggleUnits()
@@ -49,7 +59,7 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle("Routes & Cities")
+            .setTitle("Cities · ${provider.shortLabel}")
             .setHeaderAction(Action.BACK)
             .setActionStrip(actionStrip)
             .setSingleList(listBuilder.build())

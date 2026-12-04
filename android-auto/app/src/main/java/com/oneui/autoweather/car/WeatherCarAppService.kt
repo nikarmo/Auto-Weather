@@ -6,6 +6,7 @@ import androidx.car.app.CarAppService
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
+import com.oneui.autoweather.data.MockWeatherRepository
 
 class WeatherCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator {
@@ -17,6 +18,7 @@ class WeatherCarAppService : CarAppService() {
             private var surfaceRenderer: OneUiCarSurfaceRenderer? = null
 
             override fun onCreateScreen(intent: Intent): Screen {
+                MockWeatherRepository.init(carContext)
                 if (surfaceRenderer == null) {
                     surfaceRenderer = OneUiCarSurfaceRenderer(carContext, lifecycle)
                 }
@@ -25,6 +27,7 @@ class WeatherCarAppService : CarAppService() {
 
             override fun onCarConfigurationChanged(newConfiguration: Configuration) {
                 super.onCarConfigurationChanged(newConfiguration)
+                MockWeatherRepository.refreshRadarIfNeeded(carContext.isDarkMode)
                 surfaceRenderer?.renderFrame()
             }
         }

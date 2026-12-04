@@ -1,8 +1,24 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) {
+        f.inputStream().use { load(it) }
+    }
+}
+
+val rawOwmKey = (
+    System.getenv("OPENWEATHER_API_KEY")
+        ?: localProps.getProperty("OPENWEATHER_API_KEY")
+        ?: ""
+).trim()
+val safeOwmKey = rawOwmKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.oneui.autoweather"
@@ -12,8 +28,10 @@ android {
         applicationId = "com.oneui.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
     }
 
     buildTypes {
@@ -37,6 +55,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -44,6 +63,9 @@ dependencies {
     // Android Auto Car App Library (1.7.0 adds official WEATHER category support)
     implementation("androidx.car.app:app:1.7.0")
     implementation("androidx.car.app:app-projected:1.7.0")
+
+    // Coroutines for non-blocking live weather & radar tile fetching
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Core & Companion One UI Compose UI
     implementation("androidx.core:core-ktx:1.15.0")

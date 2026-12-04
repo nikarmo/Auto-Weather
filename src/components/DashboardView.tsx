@@ -7,7 +7,14 @@ import {
   ChevronRight,
   AlertTriangle,
 } from 'lucide-react';
-import type { AutoView, UnitSystem, WeatherCityData, WeatherCondition } from '../types/weather';
+import type {
+  AutoView,
+  RainViewerManifest,
+  UnitSystem,
+  WeatherCityData,
+  WeatherCondition,
+  WeatherProvider,
+} from '../types/weather';
 import {
   formatDistance,
   formatRainAmount,
@@ -23,6 +30,9 @@ interface DashboardViewProps {
   city: WeatherCityData;
   units: UnitSystem;
   isDark: boolean;
+  provider: WeatherProvider;
+  rainViewerManifest: RainViewerManifest | null;
+  openWeatherConfigured: boolean;
   onNavigate: (view: AutoView) => void;
 }
 
@@ -64,7 +74,15 @@ function isRainyCondition(condition: WeatherCondition): boolean {
   );
 }
 
-export function DashboardView({ city, units, isDark, onNavigate }: DashboardViewProps) {
+export function DashboardView({
+  city,
+  units,
+  isDark,
+  provider,
+  rainViewerManifest,
+  openWeatherConfigured,
+  onNavigate,
+}: DashboardViewProps) {
   const { current } = city;
   const showRainStreaks = isRainyCondition(current.condition);
   const nextRainHours = city.hourly.slice(0, 6);
@@ -177,6 +195,9 @@ export function DashboardView({ city, units, isDark, onNavigate }: DashboardView
             city={city}
             units={units}
             isDark={isDark}
+            provider={provider}
+            rainViewerManifest={rainViewerManifest}
+            openWeatherConfigured={openWeatherConfigured}
             compact
             onExpand={() => onNavigate('radar')}
           />

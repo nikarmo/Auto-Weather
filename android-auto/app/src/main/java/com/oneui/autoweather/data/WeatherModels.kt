@@ -18,6 +18,23 @@ enum class UnitSystem {
     IMPERIAL,
 }
 
+enum class WeatherProvider(
+    val shortLabel: String,
+    val displayName: String,
+    val radarLabel: String,
+) {
+    OPEN_METEO(
+        shortLabel = "Open-Meteo",
+        displayName = "Open-Meteo + RainViewer",
+        radarLabel = "RainViewer",
+    ),
+    OPEN_WEATHER_MAP(
+        shortLabel = "OpenWeather",
+        displayName = "OpenWeatherMap",
+        radarLabel = "OpenWeather",
+    ),
+}
+
 enum class CarCanvasMode {
     ONE_UI_DASHBOARD,
     DAY_RAIN,
@@ -65,6 +82,8 @@ data class DailyForecastItem(
     val rainChance: Int,
     val rainTotalMm: Double,
     val rainWindow: String,
+    val dayRainSlots: List<DayRainSlot>? = null,
+    val dayTempSlots: List<DayTempSlot>? = null,
 )
 
 data class WeatherCityData(
@@ -72,6 +91,8 @@ data class WeatherCityData(
     val name: String,
     val region: String,
     val routeCorridor: String,
+    val lat: Double,
+    val lng: Double,
     val tempC: Int,
     val feelsLikeC: Int,
     val highC: Int,
@@ -93,6 +114,7 @@ data class WeatherCityData(
     val nowcast60m: List<RainMinutePoint>,
     val hourly: List<HourlyForecastItem>,
     val daily: List<DailyForecastItem>,
+    val dataSourceLabel: String = "Cached",
 )
 
 object WeatherFormatters {
