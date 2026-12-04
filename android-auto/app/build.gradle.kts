@@ -41,9 +41,9 @@ android {
 }
 
 dependencies {
-    // Android Auto Car App Library
-    implementation("androidx.car.app:app:1.4.0")
-    implementation("androidx.car.app:app-projected:1.4.0")
+    // Android Auto Car App Library (1.7.0 adds official WEATHER category support)
+    implementation("androidx.car.app:app:1.7.0")
+    implementation("androidx.car.app:app-projected:1.7.0")
 
     // Core & Companion One UI Compose UI
     implementation("androidx.core:core-ktx:1.15.0")

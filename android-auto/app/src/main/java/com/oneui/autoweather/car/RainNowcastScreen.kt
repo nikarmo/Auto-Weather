@@ -21,6 +21,7 @@ class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
             carContext
                 .getCarService(ConstraintManager::class.java)
                 .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                .coerceIn(1, 12)
         } catch (_: Exception) {
             6
         }
