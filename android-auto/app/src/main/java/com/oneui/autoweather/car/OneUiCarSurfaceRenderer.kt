@@ -31,8 +31,106 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Full-screen Samsung One UI Multi-Tile Weather Dashboard & Animated Doppler Rain Radar
- * rendered natively on Android Auto's SurfaceCallback inside NavigationTemplate (no host side pane).
+ * Adaptive Day (Light) / Night (Dark) Samsung One UI palette driven by Android Auto's carContext.isDarkMode.
+ */
+private data class CarUiTheme(
+    val isDark: Boolean,
+    val bg: Int,
+    val cardBg: Int,
+    val cardStroke: Int,
+    val slotBg: Int,
+    val textPrimary: Int,
+    val textSecondary: Int,
+    val textDetail: Int,
+    val divider: Int,
+    val guideLine: Int,
+    val rainAccent: Int,
+    val rainMuted: Int,
+    val warmAccent: Int,
+    val feelsAccent: Int,
+    val advisoryText: Int,
+    val dryBar: Int,
+    val trackBg: Int,
+    val radarBg: Int,
+    val radarGrid: Int,
+    val radarRoadPrimary: Int,
+    val radarRoadSecondary: Int,
+    val radarRing: Int,
+    val hudBg: Int,
+    val hudStroke: Int,
+    val vehicleDiscBg: Int,
+    val dryStatus: Int,
+    val warnStatus: Int,
+) {
+    companion object {
+        fun resolve(isDark: Boolean): CarUiTheme = if (isDark) {
+            CarUiTheme(
+                isDark = true,
+                bg = Color.parseColor("#090C11"),
+                cardBg = Color.parseColor("#151A23"),
+                cardStroke = Color.argb(24, 255, 255, 255),
+                slotBg = Color.parseColor("#1D2432"),
+                textPrimary = Color.WHITE,
+                textSecondary = Color.parseColor("#94A3B8"),
+                textDetail = Color.parseColor("#CBD5E1"),
+                divider = Color.argb(20, 255, 255, 255),
+                guideLine = Color.argb(38, 148, 163, 184),
+                rainAccent = Color.parseColor("#38BDF8"),
+                rainMuted = Color.parseColor("#64748B"),
+                warmAccent = Color.parseColor("#FBBF24"),
+                feelsAccent = Color.parseColor("#FCD34D"),
+                advisoryText = Color.parseColor("#FCD34D"),
+                dryBar = Color.parseColor("#2A3446"),
+                trackBg = Color.argb(26, 255, 255, 255),
+                radarBg = Color.parseColor("#0C121D"),
+                radarGrid = Color.argb(20, 148, 163, 184),
+                radarRoadPrimary = Color.argb(95, 148, 163, 184),
+                radarRoadSecondary = Color.argb(52, 148, 163, 184),
+                radarRing = Color.argb(65, 148, 163, 184),
+                hudBg = Color.argb(232, 21, 26, 35),
+                hudStroke = Color.argb(36, 255, 255, 255),
+                vehicleDiscBg = Color.parseColor("#0B0E14"),
+                dryStatus = Color.parseColor("#34D399"),
+                warnStatus = Color.parseColor("#F59E0B"),
+            )
+        } else {
+            CarUiTheme(
+                isDark = false,
+                bg = Color.parseColor("#EEF2F7"),
+                cardBg = Color.parseColor("#FFFFFF"),
+                cardStroke = Color.argb(24, 15, 23, 42),
+                slotBg = Color.parseColor("#F1F5F9"),
+                textPrimary = Color.parseColor("#0F172A"),
+                textSecondary = Color.parseColor("#475569"),
+                textDetail = Color.parseColor("#334155"),
+                divider = Color.argb(22, 15, 23, 42),
+                guideLine = Color.argb(42, 71, 85, 105),
+                rainAccent = Color.parseColor("#0284C7"),
+                rainMuted = Color.parseColor("#64748B"),
+                warmAccent = Color.parseColor("#B45309"),
+                feelsAccent = Color.parseColor("#C2410C"),
+                advisoryText = Color.parseColor("#B45309"),
+                dryBar = Color.parseColor("#DCE4F0"),
+                trackBg = Color.argb(26, 15, 23, 42),
+                radarBg = Color.parseColor("#E6EEF7"),
+                radarGrid = Color.argb(24, 51, 65, 85),
+                radarRoadPrimary = Color.argb(150, 100, 116, 139),
+                radarRoadSecondary = Color.argb(85, 100, 116, 139),
+                radarRing = Color.argb(85, 71, 85, 105),
+                hudBg = Color.argb(242, 255, 255, 255),
+                hudStroke = Color.argb(34, 15, 23, 42),
+                vehicleDiscBg = Color.WHITE,
+                dryStatus = Color.parseColor("#059669"),
+                warnStatus = Color.parseColor("#B45309"),
+            )
+        }
+    }
+}
+
+/**
+ * Full-screen Samsung One UI Multi-Tile Weather Dashboard, Day Rain, Day Temp,
+ * 7-Day Outlook & Animated Doppler Rain Radar rendered natively on Android Auto's SurfaceCallback.
+ * Automatically adapts to Android Auto's system Day (Light) / Night (Dark) mode via carContext.isDarkMode.
  */
 class OneUiCarSurfaceRenderer(
     private val carContext: CarContext,
@@ -149,6 +247,7 @@ class OneUiCarSurfaceRenderer(
                 val city = MockWeatherRepository.selectedCity.value
                 val units = MockWeatherRepository.units.value
                 val mode = MockWeatherRepository.canvasMode.value
+                val theme = CarUiTheme.resolve(carContext.isDarkMode)
 
                 val safeRect = if (visibleArea.width() > 100 && visibleArea.height() > 100) {
                     RectF(visibleArea)
@@ -157,13 +256,14 @@ class OneUiCarSurfaceRenderer(
                 }
 
                 when (mode) {
-                    CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, safeRect, city, units)
+                    CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, safeRect, city, units, theme)
                     CarCanvasMode.DAY_RAIN -> drawDayRainDashboard(
                         canvas,
                         safeRect,
                         city,
                         units,
                         MockWeatherRepository.selectedDayIndex.value,
+                        theme,
                     )
                     CarCanvasMode.DAY_TEMP -> drawDayTempDashboard(
                         canvas,
@@ -171,9 +271,10 @@ class OneUiCarSurfaceRenderer(
                         city,
                         units,
                         MockWeatherRepository.selectedDayIndex.value,
+                        theme,
                     )
-                    CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, safeRect, city, units)
-                    CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, safeRect, city, units)
+                    CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, safeRect, city, units, theme)
+                    CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, safeRect, city, units, theme)
                 }
             }
         } catch (_: Exception) {
@@ -190,19 +291,16 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Full-Screen 2x2 Samsung One UI Multi-Tile Dashboard:
-     * - Top-Left: Weather Hero Tile (Dynamic sky + rain streaks + giant temp + icon)
-     * - Top-Right: 60-Minute Rain Forecast Bar Chart Tile
-     * - Bottom-Left: 2x2 Driving Conditions Tiles (Road/Wipers, Visibility, Wind/Gusts, Humidity/Dew)
-     * - Bottom-Right: Next 5 Hours Rain Strip + Driving Advisory Tile
+     * Full-Screen 2x2 Samsung One UI Multi-Tile Dashboard
      */
     private fun drawOneUiBentoDashboard(
         canvas: Canvas,
         safe: RectF,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        canvas.drawColor(Color.parseColor("#090C11"))
+        canvas.drawColor(theme.bg)
 
         val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
         val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
@@ -218,7 +316,6 @@ class OneUiCarSurfaceRenderer(
         val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
 
         if (isWide) {
-            // 2-Column x 2-Row Widescreen Android Auto Bento Grid
             val leftColW = (totalW - gap) * 0.46f
             val topRowH = (totalH - gap) * 0.51f
 
@@ -227,21 +324,20 @@ class OneUiCarSurfaceRenderer(
             val drivingRect = RectF(left, heroRect.bottom + gap, left + leftColW, bottom)
             val hourlyRect = RectF(heroRect.right + gap, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units)
-            drawNowcastTile(canvas, nowcastRect, corner, city, units)
-            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units)
-            drawHourlyTile(canvas, hourlyRect, corner, city, units)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme)
+            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme)
+            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme)
+            drawHourlyTile(canvas, hourlyRect, corner, city, units, theme)
         } else {
-            // Compact vertical/square fallback (Hero + 60-Min Rain + Driving Strip)
             val h1 = (totalH - gap * 2f) * 0.38f
             val h2 = (totalH - gap * 2f) * 0.34f
             val heroRect = RectF(left, top, right, top + h1)
             val nowcastRect = RectF(left, heroRect.bottom + gap, right, heroRect.bottom + gap + h2)
             val drivingRect = RectF(left, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units)
-            drawNowcastTile(canvas, nowcastRect, corner, city, units)
-            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme)
+            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme)
+            drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme)
         }
     }
 
@@ -251,14 +347,26 @@ class OneUiCarSurfaceRenderer(
         corner: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        val (skyStart, skyMid, skyEnd) = when (city.condition) {
-            WeatherCondition.THUNDERSTORM -> Triple("#17233D", "#1E3156", "#0F172A")
-            WeatherCondition.HEAVY_RAIN -> Triple("#162B4D", "#1E3A66", "#101E35")
-            WeatherCondition.RAIN -> Triple("#1C4070", "#22518A", "#152E52")
-            WeatherCondition.DRIZZLE -> Triple("#27496E", "#2F5A87", "#1C3552")
-            WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#1E63B8", "#2B7BD6", "#184A8C")
-            else -> Triple("#2E435C", "#3A5270", "#203045")
+        val (skyStart, skyMid, skyEnd) = if (theme.isDark) {
+            when (city.condition) {
+                WeatherCondition.THUNDERSTORM -> Triple("#17233D", "#1E3156", "#0F172A")
+                WeatherCondition.HEAVY_RAIN -> Triple("#162B4D", "#1E3A66", "#101E35")
+                WeatherCondition.RAIN -> Triple("#1C4070", "#22518A", "#152E52")
+                WeatherCondition.DRIZZLE -> Triple("#27496E", "#2F5A87", "#1C3552")
+                WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#1E63B8", "#2B7BD6", "#184A8C")
+                else -> Triple("#2E435C", "#3A5270", "#203045")
+            }
+        } else {
+            when (city.condition) {
+                WeatherCondition.THUNDERSTORM -> Triple("#243B6B", "#314E87", "#1E2F54")
+                WeatherCondition.HEAVY_RAIN -> Triple("#1E4B8A", "#2563B5", "#193A6B")
+                WeatherCondition.RAIN -> Triple("#2563C2", "#347CE0", "#1E4E99")
+                WeatherCondition.DRIZZLE -> Triple("#316AA6", "#4284C9", "#28578A")
+                WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#2675E0", "#3B95F7", "#1D5BB3")
+                else -> Triple("#476282", "#587699", "#374F6B")
+            }
         }
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -278,7 +386,6 @@ class OneUiCarSurfaceRenderer(
         }
         canvas.drawRoundRect(rect, corner, corner, bgPaint)
 
-        // Subtle falling rain streaks when rainy
         val isRainy = city.condition == WeatherCondition.RAIN ||
             city.condition == WeatherCondition.HEAVY_RAIN ||
             city.condition == WeatherCondition.DRIZZLE ||
@@ -287,7 +394,7 @@ class OneUiCarSurfaceRenderer(
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(78, 186, 230, 253)
+                color = Color.argb(85, 224, 242, 254)
                 strokeWidth = dp(1.6f)
                 strokeCap = Paint.Cap.ROUND
             }
@@ -312,7 +419,7 @@ class OneUiCarSurfaceRenderer(
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(215, 219, 234, 254)
+            color = Color.argb(230, 239, 246, 255)
             textSize = (h * 0.088f).coerceIn(dp(10f), dp(14f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
@@ -321,10 +428,11 @@ class OneUiCarSurfaceRenderer(
             textSize = (h * 0.42f).coerceIn(dp(30f), dp(66f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        val condPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = (h * 0.115f).coerceIn(dp(12f), dp(18f))
+        val ratePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#BAE6FD")
+            textSize = subPaint.textSize
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
         }
 
         val tx = rect.left + p
@@ -333,8 +441,7 @@ class OneUiCarSurfaceRenderer(
         canvas.drawText(city.routeCorridor, tx, topY + subPaint.textSize * 1.35f, subPaint)
 
         val tempY = rect.bottom - p - subPaint.textSize * 1.35f
-        val tempStr = WeatherFormatters.formatTempShort(city.tempC, units)
-        canvas.drawText(tempStr, tx, tempY, tempPaint)
+        canvas.drawText(WeatherFormatters.formatTempShort(city.tempC, units), tx, tempY, tempPaint)
 
         val condY = rect.bottom - p * 0.72f
         val feelsLine = "${city.conditionLabel} · Feels ${
@@ -344,7 +451,6 @@ class OneUiCarSurfaceRenderer(
         }"
         canvas.drawText(feelsLine, tx, condY, subPaint)
 
-        // Sculpted One UI Weather Icon on Right
         val iconSize = (h * 0.46f).coerceAtMost(rect.width() * 0.28f)
         drawOneUiWeatherGlyph(
             canvas,
@@ -352,14 +458,9 @@ class OneUiCarSurfaceRenderer(
             rect.centerY() - dp(4f),
             iconSize,
             city.condition,
+            onLightSurface = false,
         )
 
-        // Subtle Rain Rate top-right
-        val ratePaint = Paint(condPaint).apply {
-            color = Color.parseColor("#7DD3FC")
-            textSize = subPaint.textSize
-            textAlign = Paint.Align.RIGHT
-        }
         canvas.drawText(
             WeatherFormatters.formatRainRate(city.rainRateMmH, units),
             rect.right - p,
@@ -374,8 +475,9 @@ class OneUiCarSurfaceRenderer(
         corner: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        drawOneUiSurfaceCard(canvas, rect, corner)
+        drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
         val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
         val h = rect.height()
@@ -383,16 +485,16 @@ class OneUiCarSurfaceRenderer(
         val right = rect.right - p
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (h * 0.125f).coerceIn(dp(12f), dp(20f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (h * 0.085f).coerceIn(dp(9.5f), dp(13.5f))
         }
         val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = metaPaint.textSize
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
@@ -412,7 +514,7 @@ class OneUiCarSurfaceRenderer(
         val chartH = (chartBottom - chartTop).coerceAtLeast(20f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(38, 148, 163, 184)
+            color = theme.guideLine
             strokeWidth = dp(1f)
             pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
         }
@@ -432,10 +534,10 @@ class OneUiCarSurfaceRenderer(
             val bh = chartH * frac
             val bx = left + idx * (barW + barGap)
             barPaint.color = when {
-                pt.mmPerHour >= 6.5 -> Color.parseColor("#FBBF24")
-                pt.mmPerHour >= 2.2 -> Color.parseColor("#3B82F6")
+                pt.mmPerHour >= 6.5 -> Color.parseColor("#F59E0B")
+                pt.mmPerHour >= 2.2 -> Color.parseColor("#2563EB")
                 pt.mmPerHour >= 0.15 -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#2A3446")
+                else -> theme.dryBar
             }
             canvas.drawRoundRect(RectF(bx, chartBottom - bh, bx + barW, chartBottom), barR, barR, barPaint)
         }
@@ -455,11 +557,6 @@ class OneUiCarSurfaceRenderer(
         }
     }
 
-    /**
-     * 2x2 One UI Driving Conditions Tile Grid:
-     * 1) Road Surface & Wipers  2) Visibility
-     * 3) Wind & Gusts           4) Humidity & Dew Point
-     */
     private fun drawDrivingTilesGrid(
         canvas: Canvas,
         rect: RectF,
@@ -467,16 +564,17 @@ class OneUiCarSurfaceRenderer(
         gap: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
         val tileW = (rect.width() - gap) * 0.5f
         val tileH = (rect.height() - gap) * 0.5f
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val roadAccent = when (city.roadCondition) {
-            "Standing Water" -> Color.parseColor("#F59E0B")
-            "Wet" -> Color.parseColor("#38BDF8")
-            "Damp" -> Color.parseColor("#60A5FA")
-            else -> Color.parseColor("#34D399")
+            "Standing Water" -> theme.warnStatus
+            "Wet" -> theme.rainAccent
+            "Damp" -> Color.parseColor("#2563EB")
+            else -> theme.dryStatus
         }
         val visStatus = when {
             city.visibilityKm < 5.0 -> "Reduced"
@@ -486,9 +584,9 @@ class OneUiCarSurfaceRenderer(
 
         val tiles = listOf(
             Triple("Road Surface", city.roadCondition, "Wipers: ${city.wiperRecommendation}") to roadAccent,
-            Triple("Visibility", WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to Color.parseColor("#38BDF8"),
-            Triple("Wind", WeatherFormatters.formatSpeed(city.windKmh, units), "${city.windDirection} · Gusts ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}") to Color.parseColor("#60A5FA"),
-            Triple("Humidity", "${city.humidity}%", "Dew pt ${WeatherFormatters.formatTempShort(city.dewPointC, units)}") to Color.parseColor("#38BDF8"),
+            Triple("Visibility", WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to theme.textPrimary,
+            Triple("Wind", WeatherFormatters.formatSpeed(city.windKmh, units), "${city.windDirection} · Gusts ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}") to theme.textPrimary,
+            Triple("Humidity", "${city.humidity}%", "Dew pt ${WeatherFormatters.formatTempShort(city.dewPointC, units)}") to theme.textPrimary,
         )
 
         tiles.forEachIndexed { idx, (info, accent) ->
@@ -498,21 +596,21 @@ class OneUiCarSurfaceRenderer(
             val ty = rect.top + row * (tileH + gap)
             val tr = RectF(tx, ty, tx + tileW, ty + tileH)
 
-            drawOneUiSurfaceCard(canvas, tr, subCorner)
+            drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
 
             val pad = dp(11f).coerceAtMost(tileH * 0.15f)
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#94A3B8")
+                color = theme.textSecondary
                 textSize = (tileH * 0.16f).coerceIn(dp(9.5f), dp(13f))
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (idx == 0) accent else Color.WHITE
+                color = if (idx == 0) accent else theme.textPrimary
                 textSize = (tileH * 0.28f).coerceIn(dp(13f), dp(22f))
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#CBD5E1")
+                color = theme.textDetail
                 textSize = (tileH * 0.15f).coerceIn(dp(9f), dp(12.5f))
             }
 
@@ -522,17 +620,15 @@ class OneUiCarSurfaceRenderer(
         }
     }
 
-    /**
-     * Bottom-Right One UI Tile: Next 5 Hours Rain Strip + Driving Safety Advisory
-     */
     private fun drawHourlyTile(
         canvas: Canvas,
         rect: RectF,
         corner: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        drawOneUiSurfaceCard(canvas, rect, corner)
+        drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
         val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
         val h = rect.height()
@@ -540,12 +636,12 @@ class OneUiCarSurfaceRenderer(
         val right = rect.right - p
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (h * 0.125f).coerceIn(dp(12f), dp(19f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (h * 0.085f).coerceIn(dp(9.5f), dp(13f))
             textAlign = Paint.Align.RIGHT
         }
@@ -563,20 +659,20 @@ class OneUiCarSurfaceRenderer(
         val slotBottom = (rect.bottom - p - advisoryH).coerceAtLeast(slotTop + dp(44f))
         val slotH = slotBottom - slotTop
 
-        val slotBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1D2432") }
+        val slotBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.slotBg }
         val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (slotH * 0.15f).coerceIn(dp(9f), dp(12.5f))
             textAlign = Paint.Align.CENTER
         }
         val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (slotH * 0.22f).coerceIn(dp(12f), dp(17f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val chancePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = (slotH * 0.15f).coerceIn(dp(9.5f), dp(12.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -591,7 +687,7 @@ class OneUiCarSurfaceRenderer(
             canvas.drawText(slot.time, cx, sr.top + dp(6f) + timePaint.textSize, timePaint)
 
             val glyphSize = (slotH * 0.30f).coerceAtMost(slotW * 0.52f)
-            drawOneUiWeatherGlyph(canvas, cx, sr.top + slotH * 0.44f, glyphSize, slot.condition)
+            drawOneUiWeatherGlyph(canvas, cx, sr.top + slotH * 0.44f, glyphSize, slot.condition, onLightSurface = !theme.isDark)
 
             canvas.drawText(
                 WeatherFormatters.formatTempShort(slot.tempC, units),
@@ -602,9 +698,8 @@ class OneUiCarSurfaceRenderer(
             canvas.drawText("${slot.rainChance}%", cx, sr.bottom - dp(6f), chancePaint)
         }
 
-        // Bottom Driving Advisory Line
         val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FCD34D")
+            color = theme.advisoryText
             textSize = (h * 0.088f).coerceIn(dp(10f), dp(13.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
@@ -615,18 +710,16 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Full-Screen Samsung One UI Visual 7-Day Rain Outlook:
-     * - Left Card (~57%): 7-Day rows with One UI weather glyphs, rain %, volume & proportional gradient temp bars
-     * - Top-Right Card: Daily Rainfall Volume vertical bar chart across the week
-     * - Bottom-Right Pair: Wettest Day highlight tile + Best Dry Driving Day tile
+     * Full-Screen Samsung One UI Visual 7-Day Rain Outlook
      */
     private fun drawRainOutlookDashboard(
         canvas: Canvas,
         safe: RectF,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        canvas.drawColor(Color.parseColor("#090C11"))
+        canvas.drawColor(theme.bg)
 
         val pad = dp(12f).coerceAtMost(min(safe.width(), safe.height()) * 0.04f)
         val gap = dp(10f).coerceAtMost(min(safe.width(), safe.height()) * 0.03f)
@@ -639,14 +732,13 @@ class OneUiCarSurfaceRenderer(
         val totalH = (bottom - top).coerceAtLeast(160f)
         val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
 
-        // Subtle One UI top-left header text in the ActionStrip clearance bar
         val headerBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = dp(16f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = dp(12f)
         }
         val headerBaseline = top - dp(16f)
@@ -668,15 +760,15 @@ class OneUiCarSurfaceRenderer(
             val volRect = RectF(listRect.right + gap, top, right, top + rightTopH)
             val highlightsRect = RectF(listRect.right + gap, volRect.bottom + gap, right, bottom)
 
-            drawSevenDayTempCard(canvas, listRect, corner, city, units, 7)
-            drawRainfallVolumeCard(canvas, volRect, corner, city, units)
-            drawOutlookHighlightTiles(canvas, highlightsRect, corner, gap * 0.85f, city, units)
+            drawSevenDayTempCard(canvas, listRect, corner, city, units, 7, theme)
+            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme)
+            drawOutlookHighlightTiles(canvas, highlightsRect, corner, gap * 0.85f, city, units, theme)
         } else {
             val topH = (totalH - gap) * 0.42f
             val volRect = RectF(left, top, right, top + topH)
             val listRect = RectF(left, volRect.bottom + gap, right, bottom)
-            drawRainfallVolumeCard(canvas, volRect, corner, city, units)
-            drawSevenDayTempCard(canvas, listRect, corner, city, units, 5)
+            drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme)
+            drawSevenDayTempCard(canvas, listRect, corner, city, units, 5, theme)
         }
     }
 
@@ -687,8 +779,9 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         maxRows: Int,
+        theme: CarUiTheme,
     ) {
-        drawOneUiSurfaceCard(canvas, rect, corner)
+        drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
         val p = dp(14f).coerceAtMost(rect.height() * 0.08f)
         val left = rect.left + p
@@ -703,12 +796,12 @@ class OneUiCarSurfaceRenderer(
         val weekSpan = (weekHigh - weekLow).coerceAtLeast(1).toFloat()
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (rect.height() * 0.055f).coerceIn(dp(12f), dp(17f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val rangeMetaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (rect.height() * 0.038f).coerceIn(dp(9.5f), dp(12.5f))
             textAlign = Paint.Align.RIGHT
         }
@@ -727,37 +820,37 @@ class OneUiCarSurfaceRenderer(
         val rowH = ((rowsBottom - rowsTop) / days.size).coerceAtLeast(dp(26f))
 
         val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (rowH * 0.36f).coerceIn(dp(11f), dp(15f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (rowH * 0.25f).coerceIn(dp(8.5f), dp(11.5f))
         }
         val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = (rowH * 0.32f).coerceIn(dp(10f), dp(13.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val lowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (rowH * 0.33f).coerceIn(dp(10.5f), dp(14f))
             textAlign = Paint.Align.RIGHT
         }
         val highPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (rowH * 0.34f).coerceIn(dp(10.5f), dp(14.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(18, 255, 255, 255)
+            color = theme.divider
             strokeWidth = dp(1f)
         }
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(26, 255, 255, 255)
+            color = theme.trackBg
         }
 
         val iconColX = left + w * 0.31f
@@ -777,19 +870,15 @@ class OneUiCarSurfaceRenderer(
                 canvas.drawLine(left, ry, right, ry, dividerPaint)
             }
 
-            // Day label + date/window
             canvas.drawText(day.day, left, cy - dp(1f), dayPaint)
             canvas.drawText(day.date, left, cy + subPaint.textSize * 1.15f, subPaint)
 
-            // Sculpted One UI weather glyph
             val glyphSize = (rowH * 0.62f).coerceAtMost(dp(26f))
-            drawOneUiWeatherGlyph(canvas, iconColX, cy, glyphSize, day.condition)
+            drawOneUiWeatherGlyph(canvas, iconColX, cy, glyphSize, day.condition, onLightSurface = !theme.isDark)
 
-            // Rain chance % + total volume
-            rainPaint.color = if (day.rainChance >= 60) Color.parseColor("#38BDF8") else Color.parseColor("#64748B")
+            rainPaint.color = if (day.rainChance >= 60) theme.rainAccent else theme.rainMuted
             canvas.drawText("${day.rainChance}%", rainColRight, cy + rainPaint.textSize * 0.35f, rainPaint)
 
-            // Low temp
             canvas.drawText(
                 WeatherFormatters.formatTempShort(day.lowC, units),
                 lowColRight,
@@ -797,7 +886,6 @@ class OneUiCarSurfaceRenderer(
                 lowPaint,
             )
 
-            // One UI Gradient Temperature Range Bar
             val trackRect = RectF(barLeft, cy - barH * 0.5f, barRight, cy + barH * 0.5f)
             canvas.drawRoundRect(trackRect, barH * 0.5f, barH * 0.5f, trackPaint)
 
@@ -812,8 +900,8 @@ class OneUiCarSurfaceRenderer(
                     cy,
                     intArrayOf(
                         Color.parseColor("#38BDF8"),
-                        Color.parseColor("#3B82F6"),
-                        Color.parseColor("#FBBF24"),
+                        Color.parseColor("#2563EB"),
+                        Color.parseColor("#F59E0B"),
                     ),
                     floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP,
@@ -826,7 +914,6 @@ class OneUiCarSurfaceRenderer(
                 fillPaint,
             )
 
-            // High temp
             canvas.drawText(
                 WeatherFormatters.formatTempShort(day.highC, units),
                 highColRight,
@@ -842,8 +929,9 @@ class OneUiCarSurfaceRenderer(
         corner: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        drawOneUiSurfaceCard(canvas, rect, corner)
+        drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
         val p = dp(14f).coerceAtMost(rect.height() * 0.11f)
         val h = rect.height()
@@ -856,18 +944,18 @@ class OneUiCarSurfaceRenderer(
         val maxRainMm = max(12.0, days.maxOf { it.rainTotalMm })
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (h * 0.105f).coerceIn(dp(12f), dp(17f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = (h * 0.085f).coerceIn(dp(10f), dp(13.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (h * 0.075f).coerceIn(dp(9f), dp(12f))
         }
 
@@ -880,7 +968,7 @@ class OneUiCarSurfaceRenderer(
         val chartH = (chartBottom - chartTop).coerceAtLeast(24f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(34, 148, 163, 184)
+            color = theme.guideLine
             strokeWidth = dp(1f)
             pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
         }
@@ -892,7 +980,7 @@ class OneUiCarSurfaceRenderer(
         val barR = dp(6f).coerceAtMost(barW * 0.42f)
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
+            color = theme.textDetail
             textSize = (h * 0.068f).coerceIn(dp(8.5f), dp(11.5f))
             textAlign = Paint.Align.CENTER
         }
@@ -903,10 +991,10 @@ class OneUiCarSurfaceRenderer(
             val bh = chartH * frac
             val bx = left + idx * (barW + barGap)
             barPaint.color = when {
-                day.rainTotalMm >= 18.0 -> Color.parseColor("#FBBF24")
-                day.rainTotalMm >= 8.0 -> Color.parseColor("#3B82F6")
+                day.rainTotalMm >= 18.0 -> Color.parseColor("#F59E0B")
+                day.rainTotalMm >= 8.0 -> Color.parseColor("#2563EB")
                 day.rainTotalMm >= 0.3 -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#2A3446")
+                else -> theme.dryBar
             }
             val barTop = chartBottom - bh
             canvas.drawRoundRect(RectF(bx, barTop, bx + barW, chartBottom), barR, barR, barPaint)
@@ -932,6 +1020,7 @@ class OneUiCarSurfaceRenderer(
         gap: Float,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
         val days = city.daily
         if (days.isEmpty()) return
@@ -944,7 +1033,6 @@ class OneUiCarSurfaceRenderer(
         val rightTile = RectF(leftTile.right + gap, rect.top, rect.right, rect.bottom)
         val subCorner = (corner * 0.9f).coerceAtMost(min(tileW, rect.height()) * 0.25f)
 
-        // Left Highlight: Wettest Day (Samsung One UI Deep Sky Accent Gradient)
         val wetBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 leftTile.left,
@@ -952,8 +1040,8 @@ class OneUiCarSurfaceRenderer(
                 leftTile.right,
                 leftTile.bottom,
                 intArrayOf(
-                    Color.parseColor("#1B3B6F"),
-                    Color.parseColor("#13274A"),
+                    Color.parseColor(if (theme.isDark) "#1B3B6F" else "#1E56A0"),
+                    Color.parseColor(if (theme.isDark) "#13274A" else "#163E75"),
                 ),
                 null,
                 Shader.TileMode.CLAMP,
@@ -961,68 +1049,54 @@ class OneUiCarSurfaceRenderer(
         }
         canvas.drawRoundRect(leftTile, subCorner, subCorner, wetBg)
 
-        // Right Highlight: Best Dry Driving Window
-        drawOneUiSurfaceCard(canvas, rightTile, subCorner)
+        drawOneUiSurfaceCard(canvas, rightTile, subCorner, theme)
 
         val pad = dp(12f).coerceAtMost(rect.height() * 0.14f)
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#93C5FD")
+        val wetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#BFDBFE")
             textSize = (rect.height() * 0.12f).coerceIn(dp(9.5f), dp(13f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val wetBigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = (rect.height() * 0.22f).coerceIn(dp(14f), dp(22f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
+        val wetDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E0F2FE")
             textSize = (rect.height() * 0.115f).coerceIn(dp(9f), dp(12.5f))
         }
+        val dryLabelPaint = Paint(wetLabelPaint).apply { color = theme.dryStatus }
+        val dryBigPaint = Paint(wetBigPaint).apply { color = theme.textPrimary }
+        val dryDetailPaint = Paint(wetDetailPaint).apply { color = theme.textDetail }
 
-        // Wettest Day Content
-        val maxDetailChars = ((tileW - pad * 2f) / (detailPaint.textSize * 0.56f)).toInt().coerceAtLeast(14)
+        val maxDetailChars = ((tileW - pad * 2f) / (wetDetailPaint.textSize * 0.56f)).toInt().coerceAtLeast(14)
         val wetDetailRaw = "${wettest.rainChance}% · ${wettest.rainWindow}"
         val wetDetail = if (wetDetailRaw.length > maxDetailChars) wetDetailRaw.take(maxDetailChars - 1) + "…" else wetDetailRaw
         val dryDetailRaw = "${driest.conditionLabel} · ${driest.rainWindow}"
         val dryDetail = if (dryDetailRaw.length > maxDetailChars) dryDetailRaw.take(maxDetailChars - 1) + "…" else dryDetailRaw
 
-        canvas.drawText("Wettest Day", leftTile.left + pad, leftTile.top + pad + labelPaint.textSize * 0.85f, labelPaint)
+        canvas.drawText("Wettest Day", leftTile.left + pad, leftTile.top + pad + wetLabelPaint.textSize * 0.85f, wetLabelPaint)
         canvas.drawText(
             "${wettest.day} · ${WeatherFormatters.formatRainTotal(wettest.rainTotalMm, units)}",
             leftTile.left + pad,
-            leftTile.centerY() + bigPaint.textSize * 0.28f,
-            bigPaint,
+            leftTile.centerY() + wetBigPaint.textSize * 0.28f,
+            wetBigPaint,
         )
-        canvas.drawText(
-            wetDetail,
-            leftTile.left + pad,
-            leftTile.bottom - pad * 0.72f,
-            detailPaint,
-        )
+        canvas.drawText(wetDetail, leftTile.left + pad, leftTile.bottom - pad * 0.72f, wetDetailPaint)
 
-        // Driest Day Content
-        val dryLabel = Paint(labelPaint).apply { color = Color.parseColor("#34D399") }
-        canvas.drawText("Best Dry Day", rightTile.left + pad, rightTile.top + pad + dryLabel.textSize * 0.85f, dryLabel)
+        canvas.drawText("Best Dry Day", rightTile.left + pad, rightTile.top + pad + dryLabelPaint.textSize * 0.85f, dryLabelPaint)
         canvas.drawText(
             "${driest.day} · ${driest.rainChance}%",
             rightTile.left + pad,
-            rightTile.centerY() + bigPaint.textSize * 0.28f,
-            bigPaint,
+            rightTile.centerY() + dryBigPaint.textSize * 0.28f,
+            dryBigPaint,
         )
-        canvas.drawText(
-            dryDetail,
-            rightTile.left + pad,
-            rightTile.bottom - pad * 0.72f,
-            detailPaint,
-        )
+        canvas.drawText(dryDetail, rightTile.left + pad, rightTile.bottom - pad * 0.72f, dryDetailPaint)
     }
 
     /**
-     * Dedicated Visual Rain-Only Tab for the Chosen Day:
-     * - Top 7-day selector indicator bar (step through days with ◀ / ▶ on the car ActionStrip)
-     * - Full-width 24-hour Rain Intensity & Probability bar chart (00:00 – 21:00)
-     * - Bottom 4 Rain Metric Tiles (Total Rainfall, Rain Chance, Rain Window, Wipers & Road)
+     * Dedicated Visual Rain-Only Tab for the Chosen Day
      */
     private fun drawDayRainDashboard(
         canvas: Canvas,
@@ -1030,8 +1104,9 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         dayIndex: Int,
+        theme: CarUiTheme,
     ) {
-        canvas.drawColor(Color.parseColor("#090C11"))
+        canvas.drawColor(theme.bg)
 
         val days = city.daily
         if (days.isEmpty()) return
@@ -1050,14 +1125,13 @@ class OneUiCarSurfaceRenderer(
         val totalH = (bottom - top).coerceAtLeast(160f)
         val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
 
-        // Top-left header inside the ActionStrip clearance band
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = dp(16f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = dp(12.5f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
@@ -1071,7 +1145,7 @@ class OneUiCarSurfaceRenderer(
             }
         }
 
-        // 1) Compact 7-Day Selector Strip across the top
+        // 1) Compact 7-Day Selector Strip
         val stripH = dp(38f).coerceAtMost(totalH * 0.14f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = dp(6f)
@@ -1094,20 +1168,20 @@ class OneUiCarSurfaceRenderer(
             val cr = RectF(cx, stripRect.top, cx + chipW, stripRect.bottom)
             val isSelected = idx == safeIdx
             val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSelected) Color.parseColor("#2563EB") else Color.parseColor("#151A23")
+                color = if (isSelected) Color.parseColor("#2563EB") else theme.cardBg
             }
             canvas.drawRoundRect(cr, chipR, chipR, bg)
             if (!isSelected) {
                 val brd = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(22, 255, 255, 255)
+                    color = theme.cardStroke
                     style = Paint.Style.STROKE
                     strokeWidth = dp(1f)
                 }
                 canvas.drawRoundRect(cr, chipR, chipR, brd)
             }
 
-            chipLabelPaint.color = if (isSelected) Color.WHITE else Color.parseColor("#CBD5E1")
-            chipRainPaint.color = if (isSelected) Color.parseColor("#DBEAFE") else if (d.rainChance >= 50) Color.parseColor("#38BDF8") else Color.parseColor("#64748B")
+            chipLabelPaint.color = if (isSelected) Color.WHITE else theme.textPrimary
+            chipRainPaint.color = if (isSelected) Color.parseColor("#DBEAFE") else if (d.rainChance >= 50) theme.rainAccent else theme.rainMuted
             val shortName = if (d.day == "Today") "Today" else d.day.take(3)
             canvas.drawText(shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint)
             canvas.drawText("${d.rainChance}%", cr.centerX(), cr.bottom - stripH * 0.16f, chipRainPaint)
@@ -1120,7 +1194,7 @@ class OneUiCarSurfaceRenderer(
         val chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
         val metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
 
-        drawOneUiSurfaceCard(canvas, chartRect, corner)
+        drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
         val p = dp(14f).coerceAtMost(chartRect.height() * 0.10f)
         val cLeft = chartRect.left + p
@@ -1130,18 +1204,18 @@ class OneUiCarSurfaceRenderer(
         val maxScale = max(6.0, peakRate)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (chartRect.height() * 0.105f).coerceIn(dp(12.5f), dp(19f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = (chartRect.height() * 0.075f).coerceIn(dp(10f), dp(13.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(12.5f))
         }
 
@@ -1168,7 +1242,7 @@ class OneUiCarSurfaceRenderer(
         val barsH = (barsBottom - barsTop).coerceAtLeast(22f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(34, 148, 163, 184)
+            color = theme.guideLine
             strokeWidth = dp(1f)
             pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
         }
@@ -1181,7 +1255,7 @@ class OneUiCarSurfaceRenderer(
         val barR = dp(8f).coerceAtMost(barW * 0.35f)
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val rateTopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E2E8F0")
+            color = theme.textPrimary
             textSize = (chartRect.height() * 0.062f).coerceIn(dp(9f), dp(12f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -1200,10 +1274,10 @@ class OneUiCarSurfaceRenderer(
             val barTop = barsBottom - bh
 
             barPaint.color = when {
-                slot.mmPerHour >= 4.5 -> Color.parseColor("#FBBF24")
-                slot.mmPerHour >= 1.8 -> Color.parseColor("#3B82F6")
+                slot.mmPerHour >= 4.5 -> Color.parseColor("#F59E0B")
+                slot.mmPerHour >= 1.8 -> Color.parseColor("#2563EB")
                 slot.mmPerHour >= 0.1 -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#232C3C")
+                else -> theme.dryBar
             }
             canvas.drawRoundRect(RectF(bx, barTop, bx + barW, barsBottom), barR, barR, barPaint)
 
@@ -1217,7 +1291,7 @@ class OneUiCarSurfaceRenderer(
             }
 
             canvas.drawText(slot.hourLabel, bx + barW * 0.5f, barsBottom + subPaint.textSize * 1.2f, timeAxisPaint)
-            chanceAxisPaint.color = if (slot.rainChance >= 50) Color.parseColor("#38BDF8") else Color.parseColor("#64748B")
+            chanceAxisPaint.color = if (slot.rainChance >= 50) theme.rainAccent else theme.rainMuted
             canvas.drawText("${slot.rainChance}%", bx + barW * 0.5f, barsBottom + subPaint.textSize * 2.35f, chanceAxisPaint)
         }
 
@@ -1250,10 +1324,10 @@ class OneUiCarSurfaceRenderer(
         }
 
         val tiles = listOf(
-            Triple("Total Rain", WeatherFormatters.formatRainTotal(day.rainTotalMm, units), day.conditionLabel) to Color.parseColor("#7DD3FC"),
-            Triple("Rain Chance", "${day.rainChance}%", probDesc) to Color.parseColor("#38BDF8"),
-            Triple("Rain Window", day.rainWindow, peakHourText) to Color.WHITE,
-            Triple("Wipers & Road", wiperMode, roadStatus) to if (peakRate >= 4.5) Color.parseColor("#FBBF24") else Color.parseColor("#34D399"),
+            Triple("Total Rain", WeatherFormatters.formatRainTotal(day.rainTotalMm, units), day.conditionLabel) to Color.WHITE,
+            Triple("Rain Chance", "${day.rainChance}%", probDesc) to theme.rainAccent,
+            Triple("Rain Window", day.rainWindow, peakHourText) to theme.textPrimary,
+            Triple("Wipers & Road", wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
         )
 
         tiles.forEachIndexed { idx, (info, valColor) ->
@@ -1270,19 +1344,22 @@ class OneUiCarSurfaceRenderer(
                         tr.top,
                         tr.right,
                         tr.bottom,
-                        intArrayOf(Color.parseColor("#1B3B6F"), Color.parseColor("#122444")),
+                        intArrayOf(
+                            Color.parseColor(if (theme.isDark) "#1B3B6F" else "#1E56A0"),
+                            Color.parseColor(if (theme.isDark) "#122444" else "#163E75"),
+                        ),
                         null,
                         Shader.TileMode.CLAMP,
                     )
                 }
                 canvas.drawRoundRect(tr, subCorner, subCorner, heroBg)
             } else {
-                drawOneUiSurfaceCard(canvas, tr, subCorner)
+                drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
             val tp = dp(11f).coerceAtMost(tileH * 0.14f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (idx == 0) Color.parseColor("#93C5FD") else Color.parseColor("#94A3B8")
+                color = if (idx == 0) Color.parseColor("#BFDBFE") else theme.textSecondary
                 textSize = (tileH * 0.145f).coerceIn(dp(9.5f), dp(12.5f))
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
@@ -1292,7 +1369,7 @@ class OneUiCarSurfaceRenderer(
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val detPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#CBD5E1")
+                color = if (idx == 0) Color.parseColor("#E0F2FE") else theme.textDetail
                 textSize = (tileH * 0.14f).coerceIn(dp(9f), dp(12f))
             }
 
@@ -1308,10 +1385,7 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Dedicated Visual Temperature-Only Tab for the Chosen Day:
-     * - Top 7-day selector bar showing each day's High / Low
-     * - Full-width 24-hour smooth Samsung One UI Temperature Spline & Area Chart (00:00 – 21:00)
-     * - Bottom 4 Temperature Metric Tiles (Day High, Overnight Low, Feels Like, Frost / Road Temp)
+     * Dedicated Visual Temperature-Only Tab for the Chosen Day
      */
     private fun drawDayTempDashboard(
         canvas: Canvas,
@@ -1319,8 +1393,9 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         units: UnitSystem,
         dayIndex: Int,
+        theme: CarUiTheme,
     ) {
-        canvas.drawColor(Color.parseColor("#090C11"))
+        canvas.drawColor(theme.bg)
 
         val days = city.daily
         if (days.isEmpty()) return
@@ -1339,14 +1414,13 @@ class OneUiCarSurfaceRenderer(
         val totalH = (bottom - top).coerceAtLeast(160f)
         val corner = dp(22f).coerceAtMost(min(totalW, totalH) * 0.08f)
 
-        // Header inside the ActionStrip clearance band
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = dp(16f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FBBF24")
+            color = theme.warmAccent
             textSize = dp(12.5f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
@@ -1360,7 +1434,7 @@ class OneUiCarSurfaceRenderer(
             }
         }
 
-        // 1) Compact 7-Day Selector Strip showing High / Low per day
+        // 1) Compact 7-Day Selector Strip with High / Low
         val stripH = dp(38f).coerceAtMost(totalH * 0.14f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = dp(6f)
@@ -1383,20 +1457,20 @@ class OneUiCarSurfaceRenderer(
             val cr = RectF(cx, stripRect.top, cx + chipW, stripRect.bottom)
             val isSelected = idx == safeIdx
             val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSelected) Color.parseColor("#D97706") else Color.parseColor("#151A23")
+                color = if (isSelected) Color.parseColor("#D97706") else theme.cardBg
             }
             canvas.drawRoundRect(cr, chipR, chipR, bg)
             if (!isSelected) {
                 val brd = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(22, 255, 255, 255)
+                    color = theme.cardStroke
                     style = Paint.Style.STROKE
                     strokeWidth = dp(1f)
                 }
                 canvas.drawRoundRect(cr, chipR, chipR, brd)
             }
 
-            chipLabelPaint.color = if (isSelected) Color.WHITE else Color.parseColor("#CBD5E1")
-            chipTempPaint.color = if (isSelected) Color.parseColor("#FEF3C7") else Color.parseColor("#FBBF24")
+            chipLabelPaint.color = if (isSelected) Color.WHITE else theme.textPrimary
+            chipTempPaint.color = if (isSelected) Color.parseColor("#FEF3C7") else theme.warmAccent
             val shortName = if (d.day == "Today") "Today" else d.day.take(3)
             canvas.drawText(shortName, cr.centerX(), cr.top + stripH * 0.45f, chipLabelPaint)
             canvas.drawText(
@@ -1414,7 +1488,7 @@ class OneUiCarSurfaceRenderer(
         val chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
         val metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
 
-        drawOneUiSurfaceCard(canvas, chartRect, corner)
+        drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
         val p = dp(14f).coerceAtMost(chartRect.height() * 0.10f)
         val cLeft = chartRect.left + p
@@ -1429,18 +1503,18 @@ class OneUiCarSurfaceRenderer(
         }
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (chartRect.height() * 0.105f).coerceIn(dp(12.5f), dp(19f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FBBF24")
+            color = theme.warmAccent
             textSize = (chartRect.height() * 0.075f).coerceIn(dp(10f), dp(13.5f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
+            color = theme.textSecondary
             textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(12.5f))
         }
 
@@ -1467,7 +1541,7 @@ class OneUiCarSurfaceRenderer(
         val plotH = (plotBottom - plotTop).coerceAtLeast(24f)
 
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(34, 148, 163, 184)
+            color = theme.guideLine
             strokeWidth = dp(1f)
             pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
         }
@@ -1489,10 +1563,13 @@ class OneUiCarSurfaceRenderer(
             ptsY[idx] = plotBottom - norm * plotH
         }
 
-        // Smooth cubic spline path + gradient area fill
         val isColdDay = day.highC <= 6
-        val lineColor = if (isColdDay) Color.parseColor("#38BDF8") else Color.parseColor("#F59E0B")
-        val fillTopColor = if (isColdDay) Color.argb(115, 56, 189, 248) else Color.argb(120, 245, 158, 11)
+        val lineColor = if (isColdDay) Color.parseColor("#0284C7") else Color.parseColor("#EA580C")
+        val fillTopColor = if (isColdDay) {
+            Color.argb(if (theme.isDark) 115 else 85, 56, 189, 248)
+        } else {
+            Color.argb(if (theme.isDark) 120 else 85, 245, 158, 11)
+        }
         val fillBotColor = if (isColdDay) Color.argb(8, 56, 189, 248) else Color.argb(8, 245, 158, 11)
 
         val linePath = Path()
@@ -1525,16 +1602,16 @@ class OneUiCarSurfaceRenderer(
         canvas.drawPath(linePath, curvePaint)
 
         val nodeOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lineColor }
-        val nodeInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#151A23") }
+        val nodeInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.cardBg }
         val tempValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = (chartRect.height() * 0.068f).coerceIn(dp(9.5f), dp(13f))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val timeAxisPaint = Paint(subPaint).apply { textAlign = Paint.Align.CENTER }
         val feelsAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FCD34D")
+            color = theme.feelsAccent
             textSize = (chartRect.height() * 0.06f).coerceIn(dp(8.5f), dp(11.5f))
             textAlign = Paint.Align.CENTER
         }
@@ -1569,20 +1646,20 @@ class OneUiCarSurfaceRenderer(
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val (frostTitle, frostDetail, frostColor) = when {
-            day.lowC <= 1 -> Triple("Freeze Risk", "Watch for black ice", Color.parseColor("#38BDF8"))
-            day.lowC <= 4 -> Triple("Cold Bridges", "Near-frost at dawn", Color.parseColor("#60A5FA"))
-            day.highC >= 26 -> Triple("High Heat", "Heavy cabin AC load", Color.parseColor("#F59E0B"))
-            else -> Triple("No Frost Risk", "Normal tire grip", Color.parseColor("#34D399"))
+            day.lowC <= 1 -> Triple("Freeze Risk", "Watch for black ice", theme.rainAccent)
+            day.lowC <= 4 -> Triple("Cold Bridges", "Near-frost at dawn", Color.parseColor("#2563EB"))
+            day.highC >= 26 -> Triple("High Heat", "Heavy cabin AC load", theme.warnStatus)
+            else -> Triple("No Frost Risk", "Normal tire grip", theme.dryStatus)
         }
 
         val tiles = listOf(
-            Triple("Day High", WeatherFormatters.formatTemp(day.highC, units), "Peak at 15:00") to Color.parseColor("#FDE68A"),
-            Triple("Overnight Low", WeatherFormatters.formatTemp(day.lowC, units), "Coldest at 06:00") to Color.parseColor("#7DD3FC"),
+            Triple("Day High", WeatherFormatters.formatTemp(day.highC, units), "Peak at 15:00") to Color.WHITE,
+            Triple("Overnight Low", WeatherFormatters.formatTemp(day.lowC, units), "Coldest at 06:00") to theme.rainAccent,
             Triple(
                 "Feels Like",
                 "${WeatherFormatters.formatTempShort(feelsMin, units)} – ${WeatherFormatters.formatTempShort(feelsMax, units)}",
                 if (day.rainChance >= 60) "Damp chill factor" else "Steady comfort",
-            ) to Color.WHITE,
+            ) to theme.textPrimary,
             Triple("Road & Frost", frostTitle, frostDetail) to frostColor,
         )
 
@@ -1600,19 +1677,22 @@ class OneUiCarSurfaceRenderer(
                         tr.top,
                         tr.right,
                         tr.bottom,
-                        intArrayOf(Color.parseColor("#542B12"), Color.parseColor("#26150C")),
+                        intArrayOf(
+                            Color.parseColor(if (theme.isDark) "#542B12" else "#D97706"),
+                            Color.parseColor(if (theme.isDark) "#26150C" else "#B45309"),
+                        ),
                         null,
                         Shader.TileMode.CLAMP,
                     )
                 }
                 canvas.drawRoundRect(tr, subCorner, subCorner, warmBg)
             } else {
-                drawOneUiSurfaceCard(canvas, tr, subCorner)
+                drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
             val tp = dp(11f).coerceAtMost(tileH * 0.14f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (idx == 0) Color.parseColor("#FCD34D") else Color.parseColor("#94A3B8")
+                color = if (idx == 0) Color.parseColor("#FEF3C7") else theme.textSecondary
                 textSize = (tileH * 0.145f).coerceIn(dp(9.5f), dp(12.5f))
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
@@ -1622,7 +1702,7 @@ class OneUiCarSurfaceRenderer(
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val detPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#CBD5E1")
+                color = if (idx == 0) Color.parseColor("#FEF3C7") else theme.textDetail
                 textSize = (tileH * 0.14f).coerceIn(dp(9f), dp(12f))
             }
 
@@ -1637,10 +1717,10 @@ class OneUiCarSurfaceRenderer(
         }
     }
 
-    private fun drawOneUiSurfaceCard(canvas: Canvas, rect: RectF, corner: Float) {
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#151A23") }
+    private fun drawOneUiSurfaceCard(canvas: Canvas, rect: RectF, corner: Float, theme: CarUiTheme) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.cardBg }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(24, 255, 255, 255)
+            color = theme.cardStroke
             style = Paint.Style.STROKE
             strokeWidth = dp(1f)
         }
@@ -1653,15 +1733,16 @@ class OneUiCarSurfaceRenderer(
         safe: RectF,
         city: WeatherCityData,
         units: UnitSystem,
+        theme: CarUiTheme,
     ) {
-        canvas.drawColor(Color.parseColor("#0C121D"))
+        canvas.drawColor(theme.radarBg)
 
         val cx = safe.centerX()
         val cy = safe.centerY()
         val radius = min(safe.width(), safe.height()) * 0.46f
 
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(20, 148, 163, 184)
+            color = theme.radarGrid
             strokeWidth = dp(1f)
         }
         val step = dp(42f)
@@ -1677,13 +1758,13 @@ class OneUiCarSurfaceRenderer(
         }
 
         val roadPrimary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(95, 148, 163, 184)
+            color = theme.radarRoadPrimary
             strokeWidth = dp(3f)
             strokeCap = Paint.Cap.ROUND
             style = Paint.Style.STROKE
         }
         val roadSecondary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(52, 148, 163, 184)
+            color = theme.radarRoadSecondary
             strokeWidth = dp(1.6f)
             style = Paint.Style.STROKE
         }
@@ -1692,7 +1773,7 @@ class OneUiCarSurfaceRenderer(
         canvas.drawCircle(cx, cy, radius * 0.62f, roadSecondary)
 
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(65, 148, 163, 184)
+            color = theme.radarRing
             style = Paint.Style.STROKE
             strokeWidth = dp(1.2f)
             pathEffect = DashPathEffect(floatArrayOf(dp(5f), dp(6f)), 0f)
@@ -1700,7 +1781,6 @@ class OneUiCarSurfaceRenderer(
         canvas.drawCircle(cx, cy, radius * 0.42f, ringPaint)
         canvas.drawCircle(cx, cy, radius * 0.84f, ringPaint)
 
-        // Animated Doppler Storm Cells (-30m to +90m sweep)
         val cycle = (animTick * 0.6f) % 1.0f
         val offsetMin = -30 + (cycle * 120f).toInt()
         val drift = (offsetMin / 60f) * radius * 0.65f
@@ -1739,13 +1819,13 @@ class OneUiCarSurfaceRenderer(
         }
 
         // Vehicle Chevron
-        val discBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B0E14") }
+        val discBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.vehicleDiscBg }
         val discRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#3B82F6")
+            color = Color.parseColor("#2563EB")
             style = Paint.Style.STROKE
             strokeWidth = dp(2.8f)
         }
-        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B82F6") }
+        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
         val r = dp(13f)
         canvas.drawCircle(cx, cy, r, discBg)
         canvas.drawCircle(cx, cy, r, discRing)
@@ -1767,9 +1847,9 @@ class OneUiCarSurfaceRenderer(
             safe.right - hudPad,
             safe.bottom - hudPad,
         )
-        val hudBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 21, 26, 35) }
+        val hudBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.hudBg }
         val hudBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(36, 255, 255, 255)
+            color = theme.hudStroke
             style = Paint.Style.STROKE
             strokeWidth = dp(1f)
         }
@@ -1782,12 +1862,12 @@ class OneUiCarSurfaceRenderer(
             else -> "$offsetMin min"
         }
         val hudTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = theme.textPrimary
             textSize = dp(14f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val hudSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = theme.rainAccent
             textSize = dp(13f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
@@ -1808,6 +1888,7 @@ class OneUiCarSurfaceRenderer(
         cy: Float,
         size: Float,
         condition: WeatherCondition,
+        onLightSurface: Boolean = false,
     ) {
         val r = size * 0.5f
 
@@ -1830,15 +1911,16 @@ class OneUiCarSurfaceRenderer(
             if (condition == WeatherCondition.CLEAR) return
         }
 
-        val cloudColorTop = if (condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN) {
-            Color.parseColor("#CBD5E1")
-        } else {
-            Color.WHITE
+        val isStormy = condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN
+        val cloudColorTop = when {
+            isStormy -> Color.parseColor(if (onLightSurface) "#64748B" else "#CBD5E1")
+            onLightSurface -> Color.parseColor("#94A3B8")
+            else -> Color.WHITE
         }
-        val cloudColorBot = if (condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN) {
-            Color.parseColor("#64748B")
-        } else {
-            Color.parseColor("#CBD5E1")
+        val cloudColorBot = when {
+            isStormy -> Color.parseColor(if (onLightSurface) "#334155" else "#64748B")
+            onLightSurface -> Color.parseColor("#64748B")
+            else -> Color.parseColor("#CBD5E1")
         }
         val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(cx, cy - r * 0.5f, cx, cy + r * 0.35f, cloudColorTop, cloudColorBot, Shader.TileMode.CLAMP)
@@ -1859,7 +1941,7 @@ class OneUiCarSurfaceRenderer(
             condition == WeatherCondition.THUNDERSTORM
         ) {
             val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#38BDF8")
+                color = Color.parseColor(if (onLightSurface) "#0284C7" else "#38BDF8")
                 strokeWidth = (size * 0.068f).coerceAtLeast(dp(2.2f))
                 strokeCap = Paint.Cap.ROUND
             }
@@ -1873,7 +1955,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         if (condition == WeatherCondition.THUNDERSTORM) {
-            val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FBBF24") }
+            val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F59E0B") }
             val bolt = Path().apply {
                 moveTo(cx + r * 0.06f, cy + r * 0.26f)
                 lineTo(cx - r * 0.16f, cy + r * 0.60f)

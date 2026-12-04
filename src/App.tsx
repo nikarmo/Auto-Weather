@@ -349,8 +349,10 @@ export default function App() {
                 cities={cities}
                 activeCity={activeCity}
                 units={units}
+                isDark={isDark}
                 onSelectCity={handleSelectCity}
                 onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
+                onToggleTheme={() => setIsDark((d) => !d)}
               />
             )}
           </div>

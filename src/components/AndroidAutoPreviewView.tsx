@@ -14,6 +14,8 @@ import {
   LayoutGrid,
   Columns2,
   Maximize2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type {
   DailyForecastItem,
@@ -34,13 +36,105 @@ interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
   activeCity: WeatherCityData;
   units: UnitSystem;
+  isDark: boolean;
   onSelectCity: (cityId: string) => void;
   onToggleUnits: () => void;
+  onToggleTheme: () => void;
 }
 
 type AAScreen = 'canvas' | 'locations';
 type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
 type AALayoutMode = 'fullscreen' | 'coolwalk-split';
+
+interface CarUiPalette {
+  isDark: boolean;
+  bg: string;
+  cardBg: string;
+  cardStroke: string;
+  slotBg: string;
+  textPrimary: string;
+  textSecondary: string;
+  textDetail: string;
+  divider: string;
+  guideLine: string;
+  rainAccent: string;
+  rainMuted: string;
+  warmAccent: string;
+  feelsAccent: string;
+  advisoryText: string;
+  dryBar: string;
+  trackBg: string;
+  radarBg: string;
+  radarGrid: string;
+  radarRoadPrimary: string;
+  radarRing: string;
+  hudBg: string;
+  hudStroke: string;
+  vehicleDiscBg: string;
+  dryStatus: string;
+  warnStatus: string;
+}
+
+function resolveCarPalette(isDark: boolean): CarUiPalette {
+  if (isDark) {
+    return {
+      isDark: true,
+      bg: '#090C11',
+      cardBg: '#151A23',
+      cardStroke: 'rgba(255,255,255,0.09)',
+      slotBg: '#1D2432',
+      textPrimary: '#FFFFFF',
+      textSecondary: '#94A3B8',
+      textDetail: '#CBD5E1',
+      divider: 'rgba(255,255,255,0.08)',
+      guideLine: 'rgba(148,163,184,0.16)',
+      rainAccent: '#38BDF8',
+      rainMuted: '#64748B',
+      warmAccent: '#FBBF24',
+      feelsAccent: '#FCD34D',
+      advisoryText: '#FCD34D',
+      dryBar: '#2A3446',
+      trackBg: 'rgba(255,255,255,0.10)',
+      radarBg: '#0C121D',
+      radarGrid: 'rgba(148,163,184,0.08)',
+      radarRoadPrimary: 'rgba(148,163,184,0.34)',
+      radarRing: 'rgba(148,163,184,0.22)',
+      hudBg: 'rgba(21, 26, 35, 0.92)',
+      hudStroke: 'rgba(255,255,255,0.12)',
+      vehicleDiscBg: '#0B0E14',
+      dryStatus: '#34D399',
+      warnStatus: '#F59E0B',
+    };
+  }
+  return {
+    isDark: false,
+    bg: '#EEF2F7',
+    cardBg: '#FFFFFF',
+    cardStroke: 'rgba(15,23,42,0.09)',
+    slotBg: '#F1F5F9',
+    textPrimary: '#0F172A',
+    textSecondary: '#475569',
+    textDetail: '#334155',
+    divider: 'rgba(15,23,42,0.09)',
+    guideLine: 'rgba(71,85,105,0.18)',
+    rainAccent: '#0284C7',
+    rainMuted: '#64748B',
+    warmAccent: '#B45309',
+    feelsAccent: '#C2410C',
+    advisoryText: '#B45309',
+    dryBar: '#DCE4F0',
+    trackBg: 'rgba(15,23,42,0.10)',
+    radarBg: '#E6EEF7',
+    radarGrid: 'rgba(51,65,85,0.09)',
+    radarRoadPrimary: 'rgba(100,116,139,0.55)',
+    radarRing: 'rgba(71,85,105,0.30)',
+    hudBg: 'rgba(255, 255, 255, 0.94)',
+    hudStroke: 'rgba(15,23,42,0.12)',
+    vehicleDiscBg: '#FFFFFF',
+    dryStatus: '#059669',
+    warnStatus: '#B45309',
+  };
+}
 
 function drawRoundRect(
   ctx: CanvasRenderingContext2D,
@@ -65,7 +159,8 @@ function drawWeatherGlyph(
   cx: number,
   cy: number,
   size: number,
-  condition: WeatherCondition
+  condition: WeatherCondition,
+  onLightSurface = false
 ) {
   const r = size * 0.5;
 
@@ -83,10 +178,25 @@ function drawWeatherGlyph(
     if (condition === 'clear') return;
   }
 
-  const isDarkCloud = condition === 'thunderstorm' || condition === 'heavy-rain';
+  const isStormy = condition === 'thunderstorm' || condition === 'heavy-rain';
+  const cloudTop = isStormy
+    ? onLightSurface
+      ? '#64748B'
+      : '#CBD5E1'
+    : onLightSurface
+    ? '#94A3B8'
+    : '#FFFFFF';
+  const cloudBot = isStormy
+    ? onLightSurface
+      ? '#334155'
+      : '#64748B'
+    : onLightSurface
+    ? '#64748B'
+    : '#CBD5E1';
+
   const cloudGrad = ctx.createLinearGradient(cx, cy - r * 0.5, cx, cy + r * 0.35);
-  cloudGrad.addColorStop(0, isDarkCloud ? '#CBD5E1' : '#FFFFFF');
-  cloudGrad.addColorStop(1, isDarkCloud ? '#64748B' : '#CBD5E1');
+  cloudGrad.addColorStop(0, cloudTop);
+  cloudGrad.addColorStop(1, cloudBot);
   ctx.fillStyle = cloudGrad;
 
   ctx.beginPath();
@@ -103,7 +213,7 @@ function drawWeatherGlyph(
     condition === 'heavy-rain' ||
     condition === 'thunderstorm'
   ) {
-    ctx.strokeStyle = '#38BDF8';
+    ctx.strokeStyle = onLightSurface ? '#0284C7' : '#38BDF8';
     ctx.lineWidth = Math.max(2, size * 0.068);
     ctx.lineCap = 'round';
     [-0.34, 0, 0.34].forEach((ox, idx) => {
@@ -118,7 +228,7 @@ function drawWeatherGlyph(
   }
 
   if (condition === 'thunderstorm') {
-    ctx.fillStyle = '#FBBF24';
+    ctx.fillStyle = '#F59E0B';
     ctx.beginPath();
     ctx.moveTo(cx + r * 0.06, cy + r * 0.26);
     ctx.lineTo(cx - r * 0.16, cy + r * 0.6);
@@ -135,8 +245,10 @@ export function AndroidAutoPreviewView({
   cities,
   activeCity,
   units,
+  isDark,
   onSelectCity,
   onToggleUnits,
+  onToggleTheme,
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
@@ -150,12 +262,13 @@ export function AndroidAutoPreviewView({
   const safeDayIdx =
     activeCity.daily.length > 0 ? selectedDayIdx % activeCity.daily.length : 0;
 
-  // Live animation loop mirroring OneUiCarSurfaceRenderer.kt
+  // Live animation loop mirroring OneUiCarSurfaceRenderer.kt (adapting to carContext.isDarkMode)
   useEffect(() => {
     if (aaScreen !== 'canvas') return;
 
     let rafId = 0;
     let lastTs = performance.now();
+    const palette = resolveCarPalette(isDark);
 
     const render = (now: number) => {
       const dt = (now - lastTs) / 1000;
@@ -179,15 +292,15 @@ export function AndroidAutoPreviewView({
             ctx.save();
             ctx.scale(dpr, dpr);
             if (canvasMode === 'oneui') {
-              drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current);
+              drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current, palette);
             } else if (canvasMode === 'day-rain') {
-              drawDayRainCanvas(ctx, w, h, activeCity, units, safeDayIdx);
+              drawDayRainCanvas(ctx, w, h, activeCity, units, safeDayIdx, palette);
             } else if (canvasMode === 'day-temp') {
-              drawDayTempCanvas(ctx, w, h, activeCity, units, safeDayIdx);
+              drawDayTempCanvas(ctx, w, h, activeCity, units, safeDayIdx, palette);
             } else if (canvasMode === 'outlook') {
-              drawRainOutlookCanvas(ctx, w, h, activeCity, units);
+              drawRainOutlookCanvas(ctx, w, h, activeCity, units, palette);
             } else {
-              drawRadarCanvas(ctx, w, h, activeCity, units, tickRef.current);
+              drawRadarCanvas(ctx, w, h, activeCity, units, tickRef.current, palette);
             }
             ctx.restore();
           }
@@ -198,7 +311,7 @@ export function AndroidAutoPreviewView({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [aaScreen, canvasMode, activeCity, units, layoutMode, safeDayIdx]);
+  }, [aaScreen, canvasMode, activeCity, units, layoutMode, safeDayIdx, isDark]);
 
   const handlePrevDay = () => {
     const count = Math.max(1, activeCity.daily.length);
@@ -234,18 +347,35 @@ export function AndroidAutoPreviewView({
   };
 
   const selectedDay = activeCity.daily[safeDayIdx];
+  const themeLabel = isDark ? 'Night' : 'Day';
   const templateStatus =
     aaScreen === 'canvas'
       ? canvasMode === 'oneui'
-        ? 'NavigationTemplate · Full-Screen One UI Bento Canvas'
+        ? `NavigationTemplate · One UI Bento (${themeLabel})`
         : canvasMode === 'day-rain'
-        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Rain Canvas`
+        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Rain (${themeLabel})`
         : canvasMode === 'day-temp'
-        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Temperature Canvas`
+        ? `NavigationTemplate · ${selectedDay?.day ?? 'Day'} Temp (${themeLabel})`
         : canvasMode === 'outlook'
-        ? 'NavigationTemplate · Visual 7-Day Rain Outlook Canvas'
-        : 'NavigationTemplate · Live Doppler Radar Canvas'
-      : 'ListTemplate · Routes & Cities';
+        ? `NavigationTemplate · 7-Day Outlook (${themeLabel})`
+        : `NavigationTemplate · Live Doppler Radar (${themeLabel})`
+      : `ListTemplate · Routes & Cities (${themeLabel})`;
+
+  const stripShell = isDark
+    ? 'bg-[#1A202C]/92 border-white/15 text-white'
+    : 'bg-white/94 border-slate-900/12 text-slate-900';
+  const stripPrimaryBtn = isDark
+    ? 'bg-white/10 hover:bg-white/20 text-white'
+    : 'bg-slate-900/8 hover:bg-slate-900/15 text-slate-900';
+  const stripIconBtn = isDark
+    ? 'hover:bg-white/15 text-white'
+    : 'hover:bg-slate-900/10 text-slate-800';
+  const stripRainIconBtn = isDark
+    ? 'hover:bg-white/15 text-sky-300'
+    : 'hover:bg-slate-900/10 text-sky-600';
+  const stripTempIconBtn = isDark
+    ? 'hover:bg-white/15 text-amber-300'
+    : 'hover:bg-slate-900/10 text-amber-600';
 
   return (
     <div className="flex flex-col gap-5">
@@ -293,6 +423,16 @@ export function AndroidAutoPreviewView({
             })}
           </div>
 
+          {/* Car System Day / Night Mode Simulator Switch */}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="min-h-[44px] px-3.5 py-2 rounded-[14px] bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-blue-600" />}
+            <span>{isDark ? 'Night Mode' : 'Day Mode'}</span>
+          </button>
+
           {/* Head-Unit Screen Layout Switcher */}
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             <button
@@ -326,7 +466,7 @@ export function AndroidAutoPreviewView({
       {/* Realistic Android Auto Widescreen Head-Unit Simulator Frame */}
       <div className="w-full rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl">
         <div className="w-full h-[520px] sm:h-[560px] rounded-[24px] bg-[#080B10] overflow-hidden flex">
-          {/* Authentic Android Auto Left Taskbar Dock */}
+          {/* Authentic Android Auto Left Taskbar Dock (always dark per Android Auto Coolwalk spec) */}
           <div className="w-[62px] shrink-0 bg-[#07090E] border-r border-white/[0.06] py-4 flex flex-col items-center justify-between select-none">
             <div className="flex flex-col items-center gap-1">
               <span className="font-display text-xs font-semibold text-white/90 tabular-nums">
@@ -371,7 +511,11 @@ export function AndroidAutoPreviewView({
             {/* Main One UI Weather Android Auto Surface Window */}
             <div
               ref={containerRef}
-              className="relative flex-1 min-w-0 h-full rounded-[22px] overflow-hidden bg-[#090C11] border border-white/[0.07]"
+              className={`relative flex-1 min-w-0 h-full rounded-[22px] overflow-hidden border ${
+                isDark
+                  ? 'bg-[#090C11] border-white/[0.07]'
+                  : 'bg-[#EEF2F7] border-slate-300/60'
+              }`}
             >
               {aaScreen === 'canvas' ? (
                 <>
@@ -384,13 +528,15 @@ export function AndroidAutoPreviewView({
                   />
 
                   {/* Simulated Android Auto Floating 4-Button NavigationTemplate ActionStrip */}
-                  <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-[18px] bg-[#1A202C]/92 backdrop-blur-md border border-white/15 shadow-lg">
+                  <div
+                    className={`absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-[18px] backdrop-blur-md border shadow-lg ${stripShell}`}
+                  >
                     {canvasMode === 'day-rain' || canvasMode === 'day-temp' ? (
                       <>
                         <button
                           type="button"
                           onClick={() => setCanvasMode('oneui')}
-                          className="min-h-[38px] px-3.5 rounded-[13px] bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           One UI
                         </button>
@@ -399,7 +545,7 @@ export function AndroidAutoPreviewView({
                           onClick={handlePrevDay}
                           title="Previous Day"
                           aria-label="Previous Day"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
@@ -408,7 +554,7 @@ export function AndroidAutoPreviewView({
                           onClick={handleNextDay}
                           title="Next Day"
                           aria-label="Next Day"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
@@ -418,7 +564,7 @@ export function AndroidAutoPreviewView({
                             onClick={() => setCanvasMode('day-temp')}
                             title="Switch to Chosen Day Temperature"
                             aria-label="Switch to Chosen Day Temperature"
-                            className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                            className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
                           >
                             <Thermometer className="w-4 h-4" />
                           </button>
@@ -428,7 +574,7 @@ export function AndroidAutoPreviewView({
                             onClick={() => setCanvasMode('day-rain')}
                             title="Switch to Chosen Day Rain"
                             aria-label="Switch to Chosen Day Rain"
-                            className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-sky-300 flex items-center justify-center transition-colors cursor-pointer"
+                            className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                           >
                             <Droplets className="w-4 h-4" />
                           </button>
@@ -439,7 +585,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('radar')}
-                          className="min-h-[38px] px-3.5 rounded-[13px] bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           Radar
                         </button>
@@ -448,7 +594,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('day-rain')}
                           title="Chosen Day Rain Tab"
                           aria-label="Open Chosen Day Rain Tab"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-sky-300 flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                         >
                           <Droplets className="w-4 h-4" />
                         </button>
@@ -457,7 +603,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('day-temp')}
                           title="Chosen Day Temperature Tab"
                           aria-label="Open Chosen Day Temperature Tab"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
                         >
                           <Thermometer className="w-4 h-4" />
                         </button>
@@ -466,7 +612,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('outlook')}
                           title="7-Day Visual Rain Outlook"
                           aria-label="Open 7-Day Visual Rain Outlook"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <Calendar className="w-4 h-4" />
                         </button>
@@ -476,7 +622,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('oneui')}
-                          className="min-h-[38px] px-3.5 rounded-[13px] bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           One UI
                         </button>
@@ -485,7 +631,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('day-rain')}
                           title="Chosen Day Rain Tab"
                           aria-label="Open Chosen Day Rain Tab"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-sky-300 flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
                         >
                           <Droplets className="w-4 h-4" />
                         </button>
@@ -494,7 +640,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setCanvasMode('day-temp')}
                           title="Chosen Day Temperature Tab"
                           aria-label="Open Chosen Day Temperature Tab"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
                         >
                           <Thermometer className="w-4 h-4" />
                         </button>
@@ -503,7 +649,7 @@ export function AndroidAutoPreviewView({
                           onClick={() => setAaScreen('locations')}
                           title="Switch City & Units"
                           aria-label="Open Saved Cities"
-                          className="w-9 h-9 rounded-[12px] hover:bg-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <MapPin className="w-4 h-4" />
                         </button>
@@ -512,14 +658,24 @@ export function AndroidAutoPreviewView({
                   </div>
                 </>
               ) : (
-                /* Simulated Android Auto ListTemplate: Routes & Cities (with °C/°F ActionStrip) */
-                <div className="h-full flex flex-col bg-[#12161F] text-white">
-                  <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                /* Simulated Android Auto ListTemplate: Routes & Cities (adapts to Day/Night) */
+                <div
+                  className={`h-full flex flex-col ${
+                    isDark ? 'bg-[#12161F] text-white' : 'bg-[#F3F6FA] text-slate-900'
+                  }`}
+                >
+                  <div
+                    className={`px-5 py-3.5 border-b flex items-center justify-between gap-3 ${
+                      isDark ? 'border-white/[0.08]' : 'border-slate-200'
+                    }`}
+                  >
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => setAaScreen('canvas')}
-                        className="w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                        className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
+                          isDark ? 'hover:bg-white/10' : 'hover:bg-slate-200'
+                        }`}
                         aria-label="Back to One UI Weather"
                       >
                         <ArrowLeft className="w-5 h-5" />
@@ -531,12 +687,20 @@ export function AndroidAutoPreviewView({
                     <button
                       type="button"
                       onClick={onToggleUnits}
-                      className="min-h-[38px] px-3.5 rounded-[12px] bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+                      className={`min-h-[38px] px-3.5 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        isDark
+                          ? 'bg-white/10 hover:bg-white/20 text-white'
+                          : 'bg-slate-900/10 hover:bg-slate-900/15 text-slate-900'
+                      }`}
                     >
                       {units === 'metric' ? '°C / mm' : '°F / in'}
                     </button>
                   </div>
-                  <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06] px-4">
+                  <div
+                    className={`flex-1 overflow-y-auto divide-y px-4 ${
+                      isDark ? 'divide-white/[0.06]' : 'divide-slate-200'
+                    }`}
+                  >
                     {cities.slice(0, 6).map((c) => {
                       const active = c.id === activeCity.id;
                       return (
@@ -547,12 +711,18 @@ export function AndroidAutoPreviewView({
                             onSelectCity(c.id);
                             setAaScreen('canvas');
                           }}
-                          className="w-full py-3.5 px-2 text-left hover:bg-white/[0.05] rounded-xl transition-colors cursor-pointer"
+                          className={`w-full py-3.5 px-2 text-left rounded-xl transition-colors cursor-pointer ${
+                            isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-white'
+                          }`}
                         >
-                          <div className="text-sm font-semibold text-white">
+                          <div className="text-sm font-semibold">
                             {c.name} {active ? '(Active)' : ''} · {formatTemp(c.current.tempC, units)}
                           </div>
-                          <div className="text-xs text-slate-400 mt-0.5">
+                          <div
+                            className={`text-xs mt-0.5 ${
+                              isDark ? 'text-slate-400' : 'text-slate-600'
+                            }`}
+                          >
                             {c.current.rainSummaryHeadline} · Road {c.current.roadCondition}
                           </div>
                         </button>
@@ -563,36 +733,73 @@ export function AndroidAutoPreviewView({
               )}
             </div>
 
-            {/* Simulated Coolwalk Companion Map Tile on the Right (matches user's car screenshot) */}
+            {/* Simulated Coolwalk Companion Map Tile on the Right (adapts to Day/Night) */}
             {layoutMode === 'coolwalk-split' && (
-              <div className="hidden md:flex w-[27%] shrink-0 h-full rounded-[22px] bg-[#161B24] border border-white/[0.07] relative overflow-hidden flex-col justify-between p-4 select-none">
+              <div
+                className={`hidden md:flex w-[27%] shrink-0 h-full rounded-[22px] border relative overflow-hidden flex-col justify-between p-4 select-none ${
+                  isDark
+                    ? 'bg-[#161B24] border-white/[0.07]'
+                    : 'bg-[#E9EFF6] border-slate-300/70'
+                }`}
+              >
                 <svg
-                  className="absolute inset-0 w-full h-full opacity-35"
+                  className={`absolute inset-0 w-full h-full ${isDark ? 'opacity-35' : 'opacity-65'}`}
                   viewBox="0 0 240 480"
                   fill="none"
                   aria-hidden="true"
                 >
-                  <path d="M40 0 L88 180 L135 480" stroke="#94A3B8" strokeWidth="10" />
-                  <path d="M0 160 L240 130" stroke="#64748B" strokeWidth="6" />
-                  <path d="M0 320 L240 355" stroke="#64748B" strokeWidth="5" />
-                  <path d="M88 180 L240 130" stroke="#EF4444" strokeWidth="8" strokeLinecap="round" />
+                  <path
+                    d="M40 0 L88 180 L135 480"
+                    stroke={isDark ? '#94A3B8' : '#FFFFFF'}
+                    strokeWidth="12"
+                  />
+                  <path
+                    d="M0 160 L240 130"
+                    stroke={isDark ? '#64748B' : '#CBD5E1'}
+                    strokeWidth="7"
+                  />
+                  <path
+                    d="M0 320 L240 355"
+                    stroke={isDark ? '#64748B' : '#CBD5E1'}
+                    strokeWidth="6"
+                  />
+                  <path
+                    d="M88 180 L240 130"
+                    stroke="#EF4444"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                  />
                 </svg>
                 <div className="relative z-10 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200">
+                  <span
+                    className={`text-xs font-semibold ${
+                      isDark ? 'text-slate-200' : 'text-slate-800'
+                    }`}
+                  >
                     Coolwalk Map Card
                   </span>
-                  <span className="font-mono text-xs text-slate-400">
+                  <span
+                    className={`font-mono text-xs ${
+                      isDark ? 'text-slate-400' : 'text-slate-600'
+                    }`}
+                  >
                     {activeCity.routeCorridor.split('·')[0].trim()}
                   </span>
                 </div>
                 <div className="relative z-10 flex items-end justify-between">
-                  <div className="text-xs text-slate-300">
-                    <div className="font-display text-lg font-semibold text-white tabular-nums">
+                  <div>
+                    <div
+                      className={`font-display text-lg font-semibold tabular-nums ${
+                        isDark ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
                       0 km/h
                     </div>
-                    <div className="text-[11px] text-slate-400">Parked preview</div>
+                    <div className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                      Parked preview
+                    </div>
                   </div>
-                  <div className="w-10 h-10 rounded-full bg-white text-slate-900 font-display text-sm font-bold flex items-center justify-center ring-2 ring-red-500">
+                  <div className="w-10 h-10 rounded-full bg-white text-slate-900 font-display text-sm font-bold flex items-center justify-center ring-2 ring-red-500 shadow-sm">
                     50
                   </div>
                 </div>
@@ -604,10 +811,27 @@ export function AndroidAutoPreviewView({
 
       {/* Quick Hint Line */}
       <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
-        Tip: Use the raindrop or thermometer icons (or Day Rain / Day Temp above) to inspect 24-hour rain or temperature curves for any chosen day, stepping through the week with ◀ / ▶ or clicking any day chip directly.
+        Tip: Toggle Day Mode / Night Mode above to preview how the native APK automatically adapts to your car&apos;s system light/dark mode (headlights, tunnels, or Android Auto theme settings).
       </p>
     </div>
   );
+}
+
+function drawSurfaceCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  palette: CarUiPalette
+) {
+  drawRoundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = palette.cardBg;
+  ctx.fill();
+  ctx.strokeStyle = palette.cardStroke;
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawOneUiBentoDashboard 1:1 on HTML5 Canvas */
@@ -617,12 +841,12 @@ function drawOneUiBento(
   h: number,
   city: WeatherCityData,
   units: UnitSystem,
-  tick: number
+  tick: number,
+  palette: CarUiPalette
 ) {
-  ctx.fillStyle = '#090C11';
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Reserve top-right clearance for the floating ActionStrip overlay
   const topInset = 58;
   const pad = 12;
   const gap = 10;
@@ -641,26 +865,17 @@ function drawOneUiBento(
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
 
-    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick);
-    drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units);
-    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units);
-    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units);
+    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette);
+    drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette);
+    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette);
+    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
-    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick);
-    drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units);
-    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units);
+    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette);
+    drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette);
+    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette);
   }
-}
-
-function drawSurfaceCard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  drawRoundRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = '#151A23';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 }
 
 function drawHero(
@@ -672,10 +887,11 @@ function drawHero(
   r: number,
   city: WeatherCityData,
   units: UnitSystem,
-  tick: number
+  tick: number,
+  palette: CarUiPalette
 ) {
   const { current } = city;
-  const stops: Record<WeatherCondition, [string, string, string]> = {
+  const stopsDark: Record<WeatherCondition, [string, string, string]> = {
     thunderstorm: ['#17233D', '#1E3156', '#0F172A'],
     'heavy-rain': ['#162B4D', '#1E3A66', '#101E35'],
     rain: ['#1C4070', '#22518A', '#152E52'],
@@ -685,7 +901,17 @@ function drawHero(
     cloudy: ['#2E435C', '#3A5270', '#203045'],
     fog: ['#2E435C', '#3A5270', '#203045'],
   };
-  const [c0, c1, c2] = stops[current.condition];
+  const stopsLight: Record<WeatherCondition, [string, string, string]> = {
+    thunderstorm: ['#243B6B', '#314E87', '#1E2F54'],
+    'heavy-rain': ['#1E4B8A', '#2563B5', '#193A6B'],
+    rain: ['#2563C2', '#347CE0', '#1E4E99'],
+    drizzle: ['#316AA6', '#4284C9', '#28578A'],
+    clear: ['#2675E0', '#3B95F7', '#1D5BB3'],
+    'partly-cloudy': ['#2675E0', '#3B95F7', '#1D5BB3'],
+    cloudy: ['#476282', '#587699', '#374F6B'],
+    fog: ['#476282', '#587699', '#374F6B'],
+  };
+  const [c0, c1, c2] = (palette.isDark ? stopsDark : stopsLight)[current.condition];
   const grad = ctx.createLinearGradient(x, y, x + w, y + h);
   grad.addColorStop(0, c0);
   grad.addColorStop(0.55, c1);
@@ -704,7 +930,7 @@ function drawHero(
     ctx.save();
     drawRoundRect(ctx, x, y, w, h, r);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.32)';
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.lineCap = 'round';
     const count = current.condition === 'heavy-rain' || current.condition === 'thunderstorm' ? 10 : 6;
@@ -731,12 +957,12 @@ function drawHero(
   ctx.textAlign = 'left';
   ctx.fillText(city.name, x + p, y + p + titleSize * 0.85);
 
-  ctx.fillStyle = '#7DD3FC';
+  ctx.fillStyle = '#BAE6FD';
   ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(formatRainRate(current.rainRateMmH, units), x + w - p, y + p + titleSize * 0.85);
 
-  ctx.fillStyle = 'rgba(219, 234, 254, 0.85)';
+  ctx.fillStyle = 'rgba(239, 246, 255, 0.9)';
   ctx.font = `400 ${subSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillText(city.routeCorridor, x + p, y + p + titleSize + subSize * 1.35);
@@ -745,7 +971,7 @@ function drawHero(
   ctx.font = `500 ${tempSize}px "Outfit", sans-serif`;
   ctx.fillText(formatTemp(current.tempC, units), x + p, y + h - p - subSize * 1.45);
 
-  ctx.fillStyle = 'rgba(219, 234, 254, 0.9)';
+  ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
   ctx.font = `500 ${subSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText(
     `${current.conditionLabel} · Feels ${formatTemp(current.feelsLikeC, units)} · H ${formatTemp(current.highC, units)} / L ${formatTemp(current.lowC, units)}`,
@@ -754,7 +980,7 @@ function drawHero(
   );
 
   const iconSize = Math.min(h * 0.44, w * 0.28);
-  drawWeatherGlyph(ctx, x + w - p - iconSize * 0.52, y + h * 0.52, iconSize, current.condition);
+  drawWeatherGlyph(ctx, x + w - p - iconSize * 0.52, y + h * 0.52, iconSize, current.condition, false);
 }
 
 function drawNowcast(
@@ -765,9 +991,10 @@ function drawNowcast(
   h: number,
   r: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
-  drawSurfaceCard(ctx, x, y, w, h, r);
+  drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const p = Math.min(15, h * 0.1);
   const left = x + p;
@@ -775,18 +1002,18 @@ function drawNowcast(
   const titleSize = Math.max(13, Math.min(19, h * 0.105));
   const metaSize = Math.max(10, Math.min(12.5, h * 0.068));
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillText(city.current.rainSummaryHeadline, left, y + p + titleSize * 0.85);
 
   const peak = Math.max(...city.nowcast60m.map((pt) => pt.mmPerHour));
-  ctx.fillStyle = '#38BDF8';
+  ctx.fillStyle = palette.rainAccent;
   ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'right';
   ctx.fillText(`Peak ${formatRainRate(peak, units)}`, right, y + p + titleSize * 0.85);
 
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillText('60-min rain intensity · 5-min intervals', left, y + p + titleSize + metaSize * 1.25);
@@ -795,7 +1022,7 @@ function drawNowcast(
   const chartBottom = y + h - p - metaSize * 1.4;
   const chartH = Math.max(24, chartBottom - chartTop);
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+  ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(left, chartTop + chartH * 0.2);
@@ -816,19 +1043,19 @@ function drawNowcast(
     const bx = left + idx * (bw + gap);
     ctx.fillStyle =
       pt.mmPerHour >= 6.5
-        ? '#FBBF24'
+        ? '#F59E0B'
         : pt.mmPerHour >= 2.2
-        ? '#3B82F6'
+        ? '#2563EB'
         : pt.mmPerHour >= 0.15
         ? '#38BDF8'
-        : '#2A3446';
+        : palette.dryBar;
     drawRoundRect(ctx, bx, chartBottom - bh, bw, bh, Math.min(5, bw * 0.45));
     ctx.fill();
   });
 
   const axisY = y + h - p * 0.65;
   const labels = ['Now', '+15m', '+30m', '+45m', '+60m'];
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   labels.forEach((lbl, idx) => {
     ctx.textAlign = idx === 0 ? 'left' : idx === labels.length - 1 ? 'right' : 'center';
@@ -846,7 +1073,8 @@ function drawDrivingGrid(
   r: number,
   gap: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
   const { current } = city;
   const tileW = (w - gap) / 2;
@@ -855,20 +1083,20 @@ function drawDrivingGrid(
 
   const roadColor =
     current.roadCondition === 'Standing Water'
-      ? '#F59E0B'
+      ? palette.warnStatus
       : current.roadCondition === 'Wet'
-      ? '#38BDF8'
+      ? palette.rainAccent
       : current.roadCondition === 'Damp'
-      ? '#60A5FA'
-      : '#34D399';
+      ? '#2563EB'
+      : palette.dryStatus;
   const visStatus =
     current.visibilityKm < 5 ? 'Reduced' : current.visibilityKm < 9 ? 'Moderate' : 'Clear';
 
   const tiles = [
     { label: 'Road Surface', value: current.roadCondition, detail: `Wipers: ${current.wiperRecommendation}`, valueColor: roadColor },
-    { label: 'Visibility', value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: '#FFFFFF' },
-    { label: 'Wind', value: formatSpeed(current.windKmh, units), detail: `${current.windDirection} · Gusts ${formatSpeed(current.windGustKmh, units)}`, valueColor: '#FFFFFF' },
-    { label: 'Humidity', value: `${current.humidity}%`, detail: `Dew pt ${formatTemp(current.dewPointC, units)}`, valueColor: '#FFFFFF' },
+    { label: 'Visibility', value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: palette.textPrimary },
+    { label: 'Wind', value: formatSpeed(current.windKmh, units), detail: `${current.windDirection} · Gusts ${formatSpeed(current.windGustKmh, units)}`, valueColor: palette.textPrimary },
+    { label: 'Humidity', value: `${current.humidity}%`, detail: `Dew pt ${formatTemp(current.dewPointC, units)}`, valueColor: palette.textPrimary },
   ];
 
   tiles.forEach((tile, idx) => {
@@ -876,7 +1104,7 @@ function drawDrivingGrid(
     const row = Math.floor(idx / 2);
     const tx = x + col * (tileW + gap);
     const ty = y + row * (tileH + gap);
-    drawSurfaceCard(ctx, tx, ty, tileW, tileH, sr);
+    drawSurfaceCard(ctx, tx, ty, tileW, tileH, sr, palette);
 
     const p = Math.min(12, tileH * 0.14);
     const lblSize = Math.max(10, Math.min(12, tileH * 0.13));
@@ -884,7 +1112,7 @@ function drawDrivingGrid(
     const detSize = Math.max(9.5, Math.min(12, tileH * 0.13));
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(tile.label, tx + p, ty + p + lblSize * 0.85);
 
@@ -892,7 +1120,7 @@ function drawDrivingGrid(
     ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
     ctx.fillText(tile.value, tx + p, ty + tileH * 0.57 + valSize * 0.15);
 
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = palette.textDetail;
     ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(tile.detail, tx + p, ty + tileH - p * 0.72);
   });
@@ -906,9 +1134,10 @@ function drawHourly(
   h: number,
   r: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
-  drawSurfaceCard(ctx, x, y, w, h, r);
+  drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const p = Math.min(15, h * 0.1);
   const left = x + p;
@@ -916,12 +1145,12 @@ function drawHourly(
   const titleSize = Math.max(13, Math.min(18, h * 0.105));
   const metaSize = Math.max(10, Math.min(12, h * 0.068));
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillText('Next 5 Hours', left, y + p + titleSize * 0.85);
 
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'right';
   ctx.fillText('Temp · Rain %', right, y + p + titleSize * 0.85);
@@ -936,29 +1165,29 @@ function drawHourly(
   slots.forEach((slot, idx) => {
     const sx = left + idx * (slotW + slotGap);
     drawRoundRect(ctx, sx, slotTop, slotW, slotH, 14);
-    ctx.fillStyle = '#1D2432';
+    ctx.fillStyle = palette.slotBg;
     ctx.fill();
 
     const cx = sx + slotW / 2;
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `500 ${Math.min(11.5, slotH * 0.12)}px "JetBrains Mono", monospace`;
     ctx.fillText(slot.time, cx, slotTop + 16);
 
     const gSize = Math.min(slotH * 0.3, slotW * 0.54);
-    drawWeatherGlyph(ctx, cx, slotTop + slotH * 0.44, gSize, slot.condition);
+    drawWeatherGlyph(ctx, cx, slotTop + slotH * 0.44, gSize, slot.condition, !palette.isDark);
 
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 ${Math.min(16, slotH * 0.18)}px "Outfit", sans-serif`;
     ctx.fillText(formatTemp(slot.tempC, units), cx, slotBottom - 20);
 
-    ctx.fillStyle = '#38BDF8';
+    ctx.fillStyle = palette.rainAccent;
     ctx.font = `600 ${Math.min(11.5, slotH * 0.12)}px "JetBrains Mono", monospace`;
     ctx.fillText(`${slot.rainChance}%`, cx, slotBottom - 6);
   });
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FCD34D';
+  ctx.fillStyle = palette.advisoryText;
   ctx.font = `600 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   const adv = city.current.drivingAdvisory;
   const clipped = adv.length > 62 ? `${adv.slice(0, 61)}…` : adv;
@@ -971,16 +1200,17 @@ function drawRadarCanvas(
   h: number,
   city: WeatherCityData,
   units: UnitSystem,
-  tick: number
+  tick: number,
+  palette: CarUiPalette
 ) {
-  ctx.fillStyle = '#0C121D';
+  ctx.fillStyle = palette.radarBg;
   ctx.fillRect(0, 0, w, h);
 
   const cx = w / 2;
   const cy = h / 2;
   const radius = Math.min(w, h) * 0.44;
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.08)';
+  ctx.strokeStyle = palette.radarGrid;
   ctx.lineWidth = 1;
   for (let gx = 0; gx < w; gx += 42) {
     ctx.beginPath();
@@ -995,7 +1225,7 @@ function drawRadarCanvas(
     ctx.stroke();
   }
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.34)';
+  ctx.strokeStyle = palette.radarRoadPrimary;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(cx - radius * 0.15, 0);
@@ -1004,7 +1234,7 @@ function drawRadarCanvas(
   ctx.lineTo(w, cy - radius * 0.18);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+  ctx.strokeStyle = palette.radarRing;
   ctx.lineWidth = 1.2;
   ctx.setLineDash([5, 6]);
   ctx.beginPath();
@@ -1053,10 +1283,10 @@ function drawRadarCanvas(
   // Vehicle Chevron
   ctx.beginPath();
   ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-  ctx.fillStyle = '#0B0E14';
+  ctx.fillStyle = palette.vehicleDiscBg;
   ctx.fill();
   ctx.lineWidth = 2.6;
-  ctx.strokeStyle = '#3B82F6';
+  ctx.strokeStyle = '#2563EB';
   ctx.stroke();
 
   ctx.beginPath();
@@ -1065,15 +1295,15 @@ function drawRadarCanvas(
   ctx.lineTo(cx, cy + 2.5);
   ctx.lineTo(cx - 5, cy + 5);
   ctx.closePath();
-  ctx.fillStyle = '#3B82F6';
+  ctx.fillStyle = '#2563EB';
   ctx.fill();
 
   // Floating One UI Radar HUD
   const hudH = 48;
   drawRoundRect(ctx, 14, h - 14 - hudH, w - 28, hudH, 16);
-  ctx.fillStyle = 'rgba(21, 26, 35, 0.9)';
+  ctx.fillStyle = palette.hudBg;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = palette.hudStroke;
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -1085,7 +1315,7 @@ function drawRadarCanvas(
       : `${offsetMin} min`;
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = '600 13px "Outfit", sans-serif';
   ctx.fillText(
     `Rain Radar · ${city.name} (${city.current.rainSummaryHeadline})`,
@@ -1094,7 +1324,7 @@ function drawRadarCanvas(
   );
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#38BDF8';
+  ctx.fillStyle = palette.rainAccent;
   ctx.font = '600 12.5px "JetBrains Mono", monospace';
   ctx.fillText(
     `${offsetText} · ${formatRainRate(city.current.rainRateMmH, units)}`,
@@ -1109,9 +1339,10 @@ function drawRainOutlookCanvas(
   w: number,
   h: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
-  ctx.fillStyle = '#090C11';
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
   const topInset = 58;
@@ -1126,15 +1357,14 @@ function drawRainOutlookCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
 
-  // One UI top-left header bar sitting neatly left of the floating ActionStrip
   const title = `${city.name} · 7-Day Rain Outlook`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = '600 16px "Outfit", sans-serif';
   ctx.fillText(title, left + 4, 36);
   const titleW = ctx.measureText(title).width;
   if (left + titleW + 250 < right) {
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = '400 12px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(city.routeCorridor, left + titleW + 14, 36);
   }
@@ -1144,7 +1374,7 @@ function drawRainOutlookCanvas(
     const leftColW = (totalW - gap) * 0.57;
     const rightTopH = (totalH - gap) * 0.56;
 
-    drawSevenDayTempCard(ctx, left, top, leftColW, totalH, corner, city, units, 7);
+    drawSevenDayTempCard(ctx, left, top, leftColW, totalH, corner, city, units, 7, palette);
     drawRainfallVolumeCard(
       ctx,
       left + leftColW + gap,
@@ -1153,7 +1383,8 @@ function drawRainOutlookCanvas(
       rightTopH,
       corner,
       city,
-      units
+      units,
+      palette
     );
     drawOutlookHighlightTiles(
       ctx,
@@ -1164,12 +1395,13 @@ function drawRainOutlookCanvas(
       corner,
       gap * 0.85,
       city,
-      units
+      units,
+      palette
     );
   } else {
     const topH = (totalH - gap) * 0.42;
-    drawRainfallVolumeCard(ctx, left, top, totalW, topH, corner, city, units);
-    drawSevenDayTempCard(ctx, left, top + topH + gap, totalW, totalH - topH - gap, corner, city, units, 5);
+    drawRainfallVolumeCard(ctx, left, top, totalW, topH, corner, city, units, palette);
+    drawSevenDayTempCard(ctx, left, top + topH + gap, totalW, totalH - topH - gap, corner, city, units, 5, palette);
   }
 }
 
@@ -1182,9 +1414,10 @@ function drawSevenDayTempCard(
   r: number,
   city: WeatherCityData,
   units: UnitSystem,
-  maxRows: number
+  maxRows: number,
+  palette: CarUiPalette
 ) {
-  drawSurfaceCard(ctx, x, y, w, h, r);
+  drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const days = city.daily.slice(0, maxRows);
   if (days.length === 0) return;
@@ -1203,12 +1436,12 @@ function drawSevenDayTempCard(
 
   const headerY = y + p + titleSize * 0.85;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.fillText('Daily Temperature & Rain', left, headerY);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   ctx.fillText(
     `Range ${formatTempValue(weekLow, units)}° – ${formatTempValue(weekHigh, units)}°`,
@@ -1234,7 +1467,7 @@ function drawSevenDayTempCard(
     const cy = ry + rowH * 0.5;
 
     if (idx > 0) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+      ctx.strokeStyle = palette.divider;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(left, ry);
@@ -1246,32 +1479,30 @@ function drawSevenDayTempCard(
     const subSize = Math.max(9, Math.min(11, rowH * 0.23));
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 ${daySize}px "Outfit", sans-serif`;
     ctx.fillText(day.day, left, cy - 1);
 
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `400 ${subSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(day.date, left, cy + subSize * 1.15);
 
     const gSize = Math.min(25, rowH * 0.58);
-    drawWeatherGlyph(ctx, iconColX, cy, gSize, day.condition);
+    drawWeatherGlyph(ctx, iconColX, cy, gSize, day.condition, !palette.isDark);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = day.rainChance >= 60 ? '#38BDF8' : '#64748B';
+    ctx.fillStyle = day.rainChance >= 60 ? palette.rainAccent : palette.rainMuted;
     ctx.font = `600 ${Math.max(10, Math.min(13, rowH * 0.3))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${day.rainChance}%`, rainColRight, cy + 4);
 
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `500 ${Math.max(10.5, Math.min(13.5, rowH * 0.31))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(day.lowC, units)}°`, lowColRight, cy + 4);
 
-    // Temperature range track
     drawRoundRect(ctx, barLeft, cy - barH / 2, barTrackW, barH, barH / 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillStyle = palette.trackBg;
     ctx.fill();
 
-    // Proportional One UI gradient fill
     const segStart = barLeft + ((day.lowC - weekLow) / weekSpan) * barTrackW;
     const segEnd = Math.min(
       barRight,
@@ -1279,14 +1510,14 @@ function drawSevenDayTempCard(
     );
     const barGrad = ctx.createLinearGradient(barLeft, cy, barRight, cy);
     barGrad.addColorStop(0, '#38BDF8');
-    barGrad.addColorStop(0.52, '#3B82F6');
-    barGrad.addColorStop(1, '#FBBF24');
+    barGrad.addColorStop(0.52, '#2563EB');
+    barGrad.addColorStop(1, '#F59E0B');
     drawRoundRect(ctx, segStart, cy - barH / 2, segEnd - segStart, barH, barH / 2);
     ctx.fillStyle = barGrad;
     ctx.fill();
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 ${Math.max(10.5, Math.min(14, rowH * 0.32))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(day.highC, units)}°`, highColRight, cy + 4);
   });
@@ -1300,9 +1531,10 @@ function drawRainfallVolumeCard(
   h: number,
   r: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
-  drawSurfaceCard(ctx, x, y, w, h, r);
+  drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
   const days = city.daily.slice(0, 7);
   if (days.length === 0) return;
@@ -1318,12 +1550,12 @@ function drawRainfallVolumeCard(
 
   const headerY = y + p + titleSize * 0.85;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.fillText('Daily Rainfall Volume', left, headerY);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#38BDF8';
+  ctx.fillStyle = palette.rainAccent;
   ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
   ctx.fillText(`${formatRainAmount(totalMm, units)} week`, right, headerY);
 
@@ -1331,7 +1563,7 @@ function drawRainfallVolumeCard(
   const chartBottom = Math.max(chartTop + 28, y + h - p - metaSize * 1.45);
   const chartH = chartBottom - chartTop;
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+  ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(left, chartTop + chartH * 0.25);
@@ -1353,12 +1585,12 @@ function drawRainfallVolumeCard(
 
     ctx.fillStyle =
       day.rainTotalMm >= 18
-        ? '#FBBF24'
+        ? '#F59E0B'
         : day.rainTotalMm >= 8
-        ? '#3B82F6'
+        ? '#2563EB'
         : day.rainTotalMm >= 0.3
         ? '#38BDF8'
-        : '#2A3446';
+        : palette.dryBar;
     drawRoundRect(ctx, bx, barTop, bw, bh, br);
     ctx.fill();
 
@@ -1368,14 +1600,14 @@ function drawRainfallVolumeCard(
           ? `${(day.rainTotalMm / 25.4).toFixed(1)}"`
           : `${Math.round(day.rainTotalMm)}`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#CBD5E1';
+      ctx.fillStyle = palette.textDetail;
       ctx.font = `500 ${Math.max(9, Math.min(11, h * 0.055))}px "JetBrains Mono", monospace`;
       ctx.fillText(shortVol, bx + bw / 2, barTop - 5);
     }
 
     const shortDay = day.day === 'Today' ? 'Tod' : day.day.slice(0, 3);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
     ctx.fillText(shortDay, bx + bw / 2, y + h - p * 0.65);
   });
@@ -1390,7 +1622,8 @@ function drawOutlookHighlightTiles(
   r: number,
   gap: number,
   city: WeatherCityData,
-  units: UnitSystem
+  units: UnitSystem,
+  palette: CarUiPalette
 ) {
   const days = city.daily;
   if (days.length === 0) return;
@@ -1407,17 +1640,15 @@ function drawOutlookHighlightTiles(
   const tileW = (w - gap) / 2;
   const subR = Math.min(r * 0.9, Math.min(tileW, h) * 0.24);
 
-  // Left: Wettest Day (Samsung One UI Deep Blue Gradient)
   const wetGrad = ctx.createLinearGradient(x, y, x + tileW, y + h);
-  wetGrad.addColorStop(0, '#1B3B6F');
-  wetGrad.addColorStop(1, '#13274A');
+  wetGrad.addColorStop(0, palette.isDark ? '#1B3B6F' : '#1E56A0');
+  wetGrad.addColorStop(1, palette.isDark ? '#13274A' : '#163E75');
   drawRoundRect(ctx, x, y, tileW, h, subR);
   ctx.fillStyle = wetGrad;
   ctx.fill();
 
-  // Right: Best Dry Day
   const rx = x + tileW + gap;
-  drawSurfaceCard(ctx, rx, y, tileW, h, subR);
+  drawSurfaceCard(ctx, rx, y, tileW, h, subR, palette);
 
   const p = Math.min(12, h * 0.14);
   const lblSize = Math.max(10, Math.min(12, h * 0.11));
@@ -1426,9 +1657,8 @@ function drawOutlookHighlightTiles(
   const maxChars = Math.max(14, Math.floor((tileW - p * 2) / (detSize * 0.56)));
   const clip = (s: string) => (s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s);
 
-  // Wettest Day Text
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#93C5FD';
+  ctx.fillStyle = '#BFDBFE';
   ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('Wettest Day', x + p, y + p + lblSize * 0.85);
 
@@ -1440,20 +1670,19 @@ function drawOutlookHighlightTiles(
     y + h * 0.55 + bigSize * 0.16
   );
 
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = '#E0F2FE';
   ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText(clip(`${wettest.rainChance}% · ${wettest.rainWindow}`), x + p, y + h - p * 0.72);
 
-  // Best Dry Day Text
-  ctx.fillStyle = '#34D399';
+  ctx.fillStyle = palette.dryStatus;
   ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('Best Dry Day', rx + p, y + p + lblSize * 0.85);
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${bigSize}px "Outfit", sans-serif`;
   ctx.fillText(`${driest.day} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16);
 
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = palette.textDetail;
   ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText(clip(`${driest.conditionLabel} · ${driest.rainWindow}`), rx + p, y + h - p * 0.72);
 }
@@ -1464,7 +1693,6 @@ interface DayRainSlot {
   rainChance: number;
 }
 
-/** Mirrors MockWeatherRepository.buildDayRainTimeline 1:1 */
 function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
   const hours = [0, 3, 6, 9, 12, 15, 18, 21];
   const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
@@ -1532,16 +1760,16 @@ function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
   });
 }
 
-/** Mirrors OneUiCarSurfaceRenderer.drawDayRainDashboard 1:1 on HTML5 Canvas */
 function drawDayRainCanvas(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   city: WeatherCityData,
   units: UnitSystem,
-  dayIndex: number
+  dayIndex: number,
+  palette: CarUiPalette
 ) {
-  ctx.fillStyle = '#090C11';
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
   const days = city.daily;
@@ -1562,15 +1790,14 @@ function drawDayRainCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
 
-  // Header left of floating ActionStrip
   const title = `${city.name} · ${day.day} (${day.date}) Rain`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = '600 16px "Outfit", sans-serif';
   ctx.fillText(title, left + 4, 36);
   const titleW = ctx.measureText(title).width;
   if (left + titleW + 210 < right) {
-    ctx.fillStyle = '#38BDF8';
+    ctx.fillStyle = palette.rainAccent;
     ctx.font = '600 12.5px "JetBrains Mono", monospace';
     ctx.fillText(`Day ${safeIdx + 1} of ${days.length}`, left + titleW + 12, 36);
   }
@@ -1585,21 +1812,21 @@ function drawDayRainCanvas(
     const cx = left + idx * (chipW + chipGap);
     const isSelected = idx === safeIdx;
     drawRoundRect(ctx, cx, top, chipW, stripH, chipR);
-    ctx.fillStyle = isSelected ? '#2563EB' : '#151A23';
+    ctx.fillStyle = isSelected ? '#2563EB' : palette.cardBg;
     ctx.fill();
     if (!isSelected) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = palette.cardStroke;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = isSelected ? '#FFFFFF' : '#CBD5E1';
+    ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
     ctx.font = `600 ${Math.max(10, Math.min(12.5, stripH * 0.33))}px "Outfit", sans-serif`;
     const shortName = d.day === 'Today' ? 'Today' : d.day.slice(0, 3);
     ctx.fillText(shortName, cx + chipW / 2, top + stripH * 0.46);
 
-    ctx.fillStyle = isSelected ? '#DBEAFE' : d.rainChance >= 50 ? '#38BDF8' : '#64748B';
+    ctx.fillStyle = isSelected ? '#DBEAFE' : d.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
     ctx.font = `600 ${Math.max(9, Math.min(10.5, stripH * 0.25))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.16);
   });
@@ -1612,7 +1839,7 @@ function drawDayRainCanvas(
   const metricsY = chartY + chartHCard + gap;
   const metricsH = bottom - metricsY;
 
-  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner);
+  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
 
   const p = Math.min(14, chartHCard * 0.1);
   const cLeft = left + p;
@@ -1634,12 +1861,12 @@ function drawDayRainCanvas(
       : `${day.conditionLabel} · ${day.rainWindow}`;
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.fillText(rainHeadline, cLeft, headerY);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#38BDF8';
+  ctx.fillStyle = palette.rainAccent;
   ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
   ctx.fillText(
     `Peak ${formatRainRate(peakRate, units)} · ${formatRainAmount(day.rainTotalMm, units)}`,
@@ -1649,7 +1876,7 @@ function drawDayRainCanvas(
 
   const subY = headerY + metaSize * 1.35;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('24-hour rain intensity & probability · 3-hour blocks', cLeft, subY);
 
@@ -1658,7 +1885,7 @@ function drawDayRainCanvas(
   const barsBottom = Math.max(barsTop + 26, chartY + chartHCard - p - axisBlockH);
   const barsH = barsBottom - barsTop;
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+  ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(cLeft, barsTop + barsH * 0.22);
@@ -1681,12 +1908,12 @@ function drawDayRainCanvas(
 
     ctx.fillStyle =
       slot.mmPerHour >= 4.5
-        ? '#FBBF24'
+        ? '#F59E0B'
         : slot.mmPerHour >= 1.8
-        ? '#3B82F6'
+        ? '#2563EB'
         : slot.mmPerHour >= 0.1
         ? '#38BDF8'
-        : '#232C3C';
+        : palette.dryBar;
     drawRoundRect(ctx, bx, barTop, bw, bh, br);
     ctx.fill();
 
@@ -1694,17 +1921,17 @@ function drawDayRainCanvas(
       const shortRate =
         units === 'imperial' ? (slot.mmPerHour / 25.4).toFixed(2) : slot.mmPerHour.toFixed(1);
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#E2E8F0';
+      ctx.fillStyle = palette.textPrimary;
       ctx.font = `600 ${Math.max(9.5, Math.min(11.5, chartHCard * 0.055))}px "JetBrains Mono", monospace`;
       ctx.fillText(shortRate, bx + bw / 2, barTop - 5);
     }
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
     ctx.fillText(slot.hourLabel, bx + bw / 2, barsBottom + metaSize * 1.2);
 
-    ctx.fillStyle = slot.rainChance >= 50 ? '#38BDF8' : '#64748B';
+    ctx.fillStyle = slot.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
     ctx.font = `600 ${Math.max(9.5, Math.min(11.5, chartHCard * 0.055))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.35);
   });
@@ -1748,28 +1975,28 @@ function drawDayRainCanvas(
       label: 'Total Rain',
       value: formatRainAmount(day.rainTotalMm, units),
       detail: day.conditionLabel,
-      valColor: '#7DD3FC',
+      valColor: '#FFFFFF',
       hero: true,
     },
     {
       label: 'Rain Chance',
       value: `${day.rainChance}%`,
       detail: probDesc,
-      valColor: '#38BDF8',
+      valColor: palette.rainAccent,
       hero: false,
     },
     {
       label: 'Rain Window',
       value: day.rainWindow,
       detail: peakHourText,
-      valColor: '#FFFFFF',
+      valColor: palette.textPrimary,
       hero: false,
     },
     {
       label: 'Wipers & Road',
       value: wiperMode,
       detail: roadStatus,
-      valColor: peakRate >= 4.5 ? '#FBBF24' : '#34D399',
+      valColor: peakRate >= 4.5 ? palette.warnStatus : palette.dryStatus,
       hero: false,
     },
   ];
@@ -1782,13 +2009,13 @@ function drawDayRainCanvas(
 
     if (tile.hero) {
       const heroGrad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + tileH);
-      heroGrad.addColorStop(0, '#1B3B6F');
-      heroGrad.addColorStop(1, '#122444');
+      heroGrad.addColorStop(0, palette.isDark ? '#1B3B6F' : '#1E56A0');
+      heroGrad.addColorStop(1, palette.isDark ? '#122444' : '#163E75');
       drawRoundRect(ctx, tx, ty, tileW, tileH, subR);
       ctx.fillStyle = heroGrad;
       ctx.fill();
     } else {
-      drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR);
+      drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
     const tp = Math.min(12, tileH * 0.14);
@@ -1802,7 +2029,7 @@ function drawDayRainCanvas(
     const clipDet = (s: string) => (s.length > maxDetChars ? `${s.slice(0, maxDetChars - 1)}…` : s);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = tile.hero ? '#93C5FD' : '#94A3B8';
+    ctx.fillStyle = tile.hero ? '#BFDBFE' : palette.textSecondary;
     ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(tile.label, tx + tp, ty + tp + lblSize * 0.85);
 
@@ -1810,7 +2037,7 @@ function drawDayRainCanvas(
     ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
     ctx.fillText(clipVal(tile.value), tx + tp, ty + tileH * 0.57 + valSize * 0.15);
 
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = tile.hero ? '#E0F2FE' : palette.textDetail;
     ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(clipDet(tile.detail), tx + tp, ty + tileH - tp * 0.72);
   });
@@ -1822,7 +2049,6 @@ interface DayTempSlot {
   feelsLikeC: number;
 }
 
-/** Mirrors MockWeatherRepository.buildDayTempTimeline 1:1 */
 function buildDayTempTimeline(day: DailyForecastItem): DayTempSlot[] {
   const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
   const weights = [0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.4];
@@ -1846,16 +2072,16 @@ function buildDayTempTimeline(day: DailyForecastItem): DayTempSlot[] {
   });
 }
 
-/** Mirrors OneUiCarSurfaceRenderer.drawDayTempDashboard 1:1 on HTML5 Canvas */
 function drawDayTempCanvas(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   city: WeatherCityData,
   units: UnitSystem,
-  dayIndex: number
+  dayIndex: number,
+  palette: CarUiPalette
 ) {
-  ctx.fillStyle = '#090C11';
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
   const days = city.daily;
@@ -1876,15 +2102,14 @@ function drawDayTempCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = Math.min(22, Math.min(totalW, totalH) * 0.08);
 
-  // Header left of floating ActionStrip
   const title = `${city.name} · ${day.day} (${day.date}) Temp`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = '600 16px "Outfit", sans-serif';
   ctx.fillText(title, left + 4, 36);
   const titleW = ctx.measureText(title).width;
   if (left + titleW + 210 < right) {
-    ctx.fillStyle = '#FBBF24';
+    ctx.fillStyle = palette.warmAccent;
     ctx.font = '600 12.5px "JetBrains Mono", monospace';
     ctx.fillText(`Day ${safeIdx + 1} of ${days.length}`, left + titleW + 12, 36);
   }
@@ -1899,21 +2124,21 @@ function drawDayTempCanvas(
     const cx = left + idx * (chipW + chipGap);
     const isSelected = idx === safeIdx;
     drawRoundRect(ctx, cx, top, chipW, stripH, chipR);
-    ctx.fillStyle = isSelected ? '#D97706' : '#151A23';
+    ctx.fillStyle = isSelected ? '#D97706' : palette.cardBg;
     ctx.fill();
     if (!isSelected) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = palette.cardStroke;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = isSelected ? '#FFFFFF' : '#CBD5E1';
+    ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
     ctx.font = `600 ${Math.max(10, Math.min(12.5, stripH * 0.33))}px "Outfit", sans-serif`;
     const shortName = d.day === 'Today' ? 'Today' : d.day.slice(0, 3);
     ctx.fillText(shortName, cx + chipW / 2, top + stripH * 0.46);
 
-    ctx.fillStyle = isSelected ? '#FEF3C7' : '#FBBF24';
+    ctx.fillStyle = isSelected ? '#FEF3C7' : palette.warmAccent;
     ctx.font = `600 ${Math.max(9, Math.min(10.5, stripH * 0.25))}px "JetBrains Mono", monospace`;
     ctx.fillText(
       `${formatTempValue(d.highC, units)}°/${formatTempValue(d.lowC, units)}°`,
@@ -1930,7 +2155,7 @@ function drawDayTempCanvas(
   const metricsY = chartY + chartHCard + gap;
   const metricsH = bottom - metricsY;
 
-  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner);
+  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
 
   const p = Math.min(14, chartHCard * 0.1);
   const cLeft = left + p;
@@ -1946,7 +2171,7 @@ function drawDayTempCanvas(
   const headerY = chartY + p + titleSize * 0.85;
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${titleSize}px "Outfit", sans-serif`;
   ctx.fillText(
     `Hourly Temperature · High ${formatTempValue(day.highC, units)}° / Low ${formatTempValue(day.lowC, units)}°`,
@@ -1955,7 +2180,7 @@ function drawDayTempCanvas(
   );
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#FBBF24';
+  ctx.fillStyle = palette.warmAccent;
   ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
   ctx.fillText(
     `Feels ${formatTempValue(feelsMin, units)}° – ${formatTempValue(feelsMax, units)}° · Swing ${swingDisplay}°`,
@@ -1965,7 +2190,7 @@ function drawDayTempCanvas(
 
   const subY = headerY + metaSize * 1.35;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#94A3B8';
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = `400 ${metaSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('24-hour temperature curve & feels-like · 3-hour blocks', cLeft, subY);
 
@@ -1974,7 +2199,7 @@ function drawDayTempCanvas(
   const plotBottom = Math.max(plotTop + 28, chartY + chartHCard - p - axisBlockH);
   const plotH = plotBottom - plotTop;
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+  ctx.strokeStyle = palette.guideLine;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(cLeft, plotTop + plotH * 0.15);
@@ -1999,17 +2224,16 @@ function drawDayTempCanvas(
   });
 
   const isColdDay = day.highC <= 6;
-  const lineColor = isColdDay ? '#38BDF8' : '#F59E0B';
+  const lineColor = isColdDay ? '#0284C7' : '#EA580C';
   const fillGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
   if (isColdDay) {
-    fillGrad.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
-    fillGrad.addColorStop(1, 'rgba(56, 189, 248, 0.03)');
+    fillGrad.addColorStop(0, palette.isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.30)');
+    fillGrad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
   } else {
-    fillGrad.addColorStop(0, 'rgba(245, 158, 11, 0.46)');
-    fillGrad.addColorStop(1, 'rgba(245, 158, 11, 0.03)');
+    fillGrad.addColorStop(0, palette.isDark ? 'rgba(245, 158, 11, 0.46)' : 'rgba(234, 88, 12, 0.30)');
+    fillGrad.addColorStop(1, 'rgba(245, 158, 11, 0.02)');
   }
 
-  // Smooth cubic spline area fill
   ctx.beginPath();
   ctx.moveTo(pts[0].x, plotBottom);
   ctx.lineTo(pts[0].x, pts[0].y);
@@ -2022,7 +2246,6 @@ function drawDayTempCanvas(
   ctx.fillStyle = fillGrad;
   ctx.fill();
 
-  // Smooth cubic spline stroke
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 0; i < pts.length - 1; i++) {
@@ -2035,7 +2258,6 @@ function drawDayTempCanvas(
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // Data nodes, temperatures, time labels, feels-like
   pts.forEach(({ x: px, y: py, slot }) => {
     ctx.beginPath();
     ctx.arc(px, py, 4.8, 0, Math.PI * 2);
@@ -2044,19 +2266,19 @@ function drawDayTempCanvas(
 
     ctx.beginPath();
     ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#151A23';
+    ctx.fillStyle = palette.cardBg;
     ctx.fill();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = palette.textPrimary;
     ctx.font = `600 ${Math.max(10, Math.min(12.5, chartHCard * 0.06))}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(slot.tempC, units)}°`, px, py - 9);
 
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = palette.textSecondary;
     ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
     ctx.fillText(slot.hourLabel, px, plotBottom + metaSize * 1.25);
 
-    ctx.fillStyle = '#FCD34D';
+    ctx.fillStyle = palette.feelsAccent;
     ctx.font = `500 ${Math.max(9, Math.min(11, chartHCard * 0.052))}px "JetBrains Mono", monospace`;
     ctx.fillText(`FL ${formatTempValue(slot.feelsLikeC, units)}°`, px, plotBottom + metaSize * 2.35);
   });
@@ -2072,33 +2294,33 @@ function drawDayTempCanvas(
 
   const frost =
     day.lowC <= 1
-      ? { title: 'Freeze Risk', detail: 'Watch for black ice', color: '#38BDF8' }
+      ? { title: 'Freeze Risk', detail: 'Watch for black ice', color: palette.rainAccent }
       : day.lowC <= 4
-      ? { title: 'Cold Bridges', detail: 'Near-frost at dawn', color: '#60A5FA' }
+      ? { title: 'Cold Bridges', detail: 'Near-frost at dawn', color: '#2563EB' }
       : day.highC >= 26
-      ? { title: 'High Heat', detail: 'Heavy cabin AC load', color: '#F59E0B' }
-      : { title: 'No Frost Risk', detail: 'Normal tire grip', color: '#34D399' };
+      ? { title: 'High Heat', detail: 'Heavy cabin AC load', color: palette.warnStatus }
+      : { title: 'No Frost Risk', detail: 'Normal tire grip', color: palette.dryStatus };
 
   const tiles = [
     {
       label: 'Day High',
       value: formatTemp(day.highC, units),
       detail: 'Peak at 15:00',
-      valColor: '#FDE68A',
+      valColor: '#FFFFFF',
       hero: true,
     },
     {
       label: 'Overnight Low',
       value: formatTemp(day.lowC, units),
       detail: 'Coldest at 06:00',
-      valColor: '#7DD3FC',
+      valColor: palette.rainAccent,
       hero: false,
     },
     {
       label: 'Feels Like',
       value: `${formatTempValue(feelsMin, units)}° – ${formatTempValue(feelsMax, units)}°`,
       detail: day.rainChance >= 60 ? 'Damp chill factor' : 'Steady comfort',
-      valColor: '#FFFFFF',
+      valColor: palette.textPrimary,
       hero: false,
     },
     {
@@ -2118,13 +2340,13 @@ function drawDayTempCanvas(
 
     if (tile.hero) {
       const warmGrad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + tileH);
-      warmGrad.addColorStop(0, '#542B12');
-      warmGrad.addColorStop(1, '#26150C');
+      warmGrad.addColorStop(0, palette.isDark ? '#542B12' : '#D97706');
+      warmGrad.addColorStop(1, palette.isDark ? '#26150C' : '#B45309');
       drawRoundRect(ctx, tx, ty, tileW, tileH, subR);
       ctx.fillStyle = warmGrad;
       ctx.fill();
     } else {
-      drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR);
+      drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
     const tp = Math.min(12, tileH * 0.14);
@@ -2138,7 +2360,7 @@ function drawDayTempCanvas(
     const clipDet = (s: string) => (s.length > maxDetChars ? `${s.slice(0, maxDetChars - 1)}…` : s);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = tile.hero ? '#FCD34D' : '#94A3B8';
+    ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textSecondary;
     ctx.font = `600 ${lblSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(tile.label, tx + tp, ty + tp + lblSize * 0.85);
 
@@ -2146,7 +2368,7 @@ function drawDayTempCanvas(
     ctx.font = `600 ${valSize}px "Outfit", sans-serif`;
     ctx.fillText(clipVal(tile.value), tx + tp, ty + tileH * 0.57 + valSize * 0.15);
 
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textDetail;
     ctx.font = `400 ${detSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(clipDet(tile.detail), tx + tp, ty + tileH - tp * 0.72);
   });

@@ -39,6 +39,11 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private fun tintedIcon(resId: Int): CarIcon =
+        CarIcon.Builder(IconCompat.createWithResource(carContext, resId))
+            .setTint(CarColor.DEFAULT)
+            .build()
+
     /**
      * Full-Screen NavigationTemplate (Free-Drive Mode):
      * No bulky default Android Auto side pane — 100% of the car display renders our
@@ -61,11 +66,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_left)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
                         .setOnClickListener {
                             MockWeatherRepository.previousDay()
                             invalidate()
@@ -74,11 +75,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_right)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
                         .setOnClickListener {
                             MockWeatherRepository.nextDay()
                             invalidate()
@@ -87,11 +84,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_units))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
                             invalidate()
@@ -112,11 +105,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_left)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
                         .setOnClickListener {
                             MockWeatherRepository.previousDay()
                             invalidate()
@@ -125,11 +114,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_right)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
                         .setOnClickListener {
                             MockWeatherRepository.nextDay()
                             invalidate()
@@ -138,11 +123,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
                             invalidate()
@@ -163,11 +144,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
                             invalidate()
@@ -176,11 +153,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_units))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
                             invalidate()
@@ -189,11 +162,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_calendar)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_calendar))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_OUTLOOK)
                             invalidate()
@@ -214,11 +183,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
                             invalidate()
@@ -227,11 +192,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_units))
                         .setOnClickListener {
                             MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
                             invalidate()
@@ -240,11 +201,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(
-                            CarIcon.Builder(
-                                IconCompat.createWithResource(carContext, R.drawable.ic_city)
-                            ).build()
-                        )
+                        .setIcon(tintedIcon(R.drawable.ic_city))
                         .setOnClickListener {
                             screenManager.push(LocationsScreen(carContext))
                         }
