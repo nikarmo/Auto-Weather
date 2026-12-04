@@ -1,0 +1,110 @@
+package com.oneui.autoweather.data
+
+import kotlin.math.roundToInt
+
+enum class WeatherCondition {
+    CLEAR,
+    PARTLY_CLOUDY,
+    CLOUDY,
+    DRIZZLE,
+    RAIN,
+    HEAVY_RAIN,
+    THUNDERSTORM,
+    FOG,
+}
+
+enum class UnitSystem {
+    METRIC,
+    IMPERIAL,
+}
+
+data class RainMinutePoint(
+    val minuteOffset: Int,
+    val label: String,
+    val mmPerHour: Double,
+    val probability: Int,
+    val intensityLabel: String,
+    val wiperSpeed: String,
+)
+
+data class DailyForecastItem(
+    val day: String,
+    val date: String,
+    val condition: WeatherCondition,
+    val conditionLabel: String,
+    val lowC: Int,
+    val highC: Int,
+    val rainChance: Int,
+    val rainTotalMm: Double,
+    val rainWindow: String,
+)
+
+data class WeatherCityData(
+    val id: String,
+    val name: String,
+    val region: String,
+    val routeCorridor: String,
+    val tempC: Int,
+    val feelsLikeC: Int,
+    val highC: Int,
+    val lowC: Int,
+    val condition: WeatherCondition,
+    val conditionLabel: String,
+    val rainRateMmH: Double,
+    val rainSummaryHeadline: String,
+    val rainSummarySubtext: String,
+    val roadCondition: String,
+    val wiperRecommendation: String,
+    val drivingAdvisory: String,
+    val visibilityKm: Double,
+    val windKmh: Int,
+    val windDirection: String,
+    val humidity: Int,
+    val nowcast60m: List<RainMinutePoint>,
+    val daily: List<DailyForecastItem>,
+)
+
+object WeatherFormatters {
+    fun formatTemp(tempC: Int, units: UnitSystem): String {
+        val value = if (units == UnitSystem.IMPERIAL) ((tempC * 9.0 / 5.0) + 32.0).roundToInt() else tempC
+        val suffix = if (units == UnitSystem.IMPERIAL) "°F" else "°C"
+        return "$value$suffix"
+    }
+
+    fun formatTempShort(tempC: Int, units: UnitSystem): String {
+        val value = if (units == UnitSystem.IMPERIAL) ((tempC * 9.0 / 5.0) + 32.0).roundToInt() else tempC
+        return "$value°"
+    }
+
+    fun formatRainRate(mmPerHour: Double, units: UnitSystem): String {
+        return if (units == UnitSystem.IMPERIAL) {
+            String.format("%.2f in/h", mmPerHour / 25.4)
+        } else {
+            String.format("%.1f mm/h", mmPerHour)
+        }
+    }
+
+    fun formatRainTotal(mm: Double, units: UnitSystem): String {
+        return if (units == UnitSystem.IMPERIAL) {
+            String.format("%.2f in", mm / 25.4)
+        } else {
+            String.format("%.1f mm", mm)
+        }
+    }
+
+    fun formatSpeed(kmh: Int, units: UnitSystem): String {
+        return if (units == UnitSystem.IMPERIAL) {
+            "${(kmh * 0.621371).roundToInt()} mph"
+        } else {
+            "$kmh km/h"
+        }
+    }
+
+    fun formatDistance(km: Double, units: UnitSystem): String {
+        return if (units == UnitSystem.IMPERIAL) {
+            String.format("%.1f mi", km * 0.621371)
+        } else {
+            String.format("%.1f km", km)
+        }
+    }
+}

@@ -1,0 +1,112 @@
+export type WeatherCondition =
+  | 'clear'
+  | 'partly-cloudy'
+  | 'cloudy'
+  | 'drizzle'
+  | 'rain'
+  | 'heavy-rain'
+  | 'thunderstorm'
+  | 'fog';
+
+export type RainIntensity = 'none' | 'light' | 'moderate' | 'heavy';
+
+export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water';
+
+export type WiperSpeed = 'Off' | 'Intermittent' | 'Normal' | 'High';
+
+export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations';
+
+export type UnitSystem = 'metric' | 'imperial';
+
+export interface RainMinutePoint {
+  minuteOffset: number;
+  label: string;
+  mmPerHour: number;
+  probability: number;
+  intensity: RainIntensity;
+}
+
+export interface HourlyForecastItem {
+  time: string;
+  tempC: number;
+  condition: WeatherCondition;
+  rainChance: number;
+  rainMm: number;
+  windKmh: number;
+}
+
+export interface DailyForecastItem {
+  day: string;
+  date: string;
+  condition: WeatherCondition;
+  conditionLabel: string;
+  lowC: number;
+  highC: number;
+  rainChance: number;
+  rainTotalMm: number;
+  rainWindow: string;
+  windKmh: number;
+}
+
+export interface RadarCell {
+  id: string;
+  /** Normalized map coordinates at t = 0 min (-1.0 to 1.0, where 0,0 is driver position) */
+  x: number;
+  y: number;
+  /** Normalized drift per 60 minutes */
+  vx: number;
+  vy: number;
+  radiusX: number;
+  radiusY: number;
+  rotation: number;
+  /** Peak intensity from 0.2 (light drizzle) to 1.0 (heavy downpour) */
+  intensity: number;
+}
+
+export interface RadarRoadSegment {
+  label?: string;
+  isPrimary?: boolean;
+  points: Array<[number, number]>;
+}
+
+export interface WeatherCityData {
+  id: string;
+  name: string;
+  region: string;
+  country: string;
+  routeCorridor: string;
+  coordinates: {
+    lat: number;
+    lng: number;
+  };
+  localTimeLabel: string;
+  current: {
+    tempC: number;
+    feelsLikeC: number;
+    highC: number;
+    lowC: number;
+    condition: WeatherCondition;
+    conditionLabel: string;
+    humidity: number;
+    dewPointC: number;
+    windKmh: number;
+    windGustKmh: number;
+    windDirection: string;
+    windDeg: number;
+    visibilityKm: number;
+    pressureHpa: number;
+    uvIndex: number;
+    rainRateMmH: number;
+    rainSummaryHeadline: string;
+    rainSummarySubtext: string;
+    roadCondition: RoadCondition;
+    wiperRecommendation: WiperSpeed;
+    drivingAdvisory: string;
+  };
+  nowcast60m: RainMinutePoint[];
+  hourly: HourlyForecastItem[];
+  daily: DailyForecastItem[];
+  radarCells: RadarCell[];
+  mapRoads: RadarRoadSegment[];
+  waterPolygon?: Array<[number, number]>;
+}

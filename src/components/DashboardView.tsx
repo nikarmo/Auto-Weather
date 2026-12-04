@@ -1,0 +1,302 @@
+import {
+  Droplets,
+  Eye,
+  Wind,
+  Gauge,
+  Navigation,
+  ChevronRight,
+  AlertTriangle,
+} from 'lucide-react';
+import type { AutoView, UnitSystem, WeatherCityData, WeatherCondition } from '../types/weather';
+import {
+  formatDistance,
+  formatRainAmount,
+  formatRainRate,
+  formatSpeed,
+  formatTemp,
+} from '../data/weatherData';
+import { WeatherIcon } from './WeatherIcon';
+import { RainNowcastCard } from './RainNowcastCard';
+import { RainRadarCanvas } from './RainRadarCanvas';
+
+interface DashboardViewProps {
+  city: WeatherCityData;
+  units: UnitSystem;
+  isDark: boolean;
+  onNavigate: (view: AutoView) => void;
+}
+
+const RAIN_STREAKS = [
+  { left: '12%', dur: '1.25s', delay: '0s' },
+  { left: '24%', dur: '1.5s', delay: '0.35s' },
+  { left: '38%', dur: '1.15s', delay: '0.7s' },
+  { left: '52%', dur: '1.4s', delay: '0.2s' },
+  { left: '66%', dur: '1.3s', delay: '0.55s' },
+  { left: '78%', dur: '1.45s', delay: '0.15s' },
+  { left: '89%', dur: '1.2s', delay: '0.6s' },
+];
+
+function getHeroSkyClasses(condition: WeatherCondition): string {
+  switch (condition) {
+    case 'thunderstorm':
+      return 'from-[#162038] via-[#1C2A48] to-[#0F172A] text-white';
+    case 'heavy-rain':
+      return 'from-[#172844] via-[#1D3557] to-[#111E33] text-white';
+    case 'rain':
+      return 'from-[#1B3A63] via-[#214B7D] to-[#162D4E] text-white';
+    case 'drizzle':
+      return 'from-[#28486B] via-[#315880] to-[#1D3550] text-white';
+    case 'clear':
+      return 'from-[#1E63B8] via-[#2A7AD4] to-[#1A4E94] text-white';
+    case 'partly-cloudy':
+      return 'from-[#245B9E] via-[#2E6DB5] to-[#1E467A] text-white';
+    default:
+      return 'from-[#334863] via-[#3E5573] to-[#24344A] text-white';
+  }
+}
+
+function isRainyCondition(condition: WeatherCondition): boolean {
+  return (
+    condition === 'drizzle' ||
+    condition === 'rain' ||
+    condition === 'heavy-rain' ||
+    condition === 'thunderstorm'
+  );
+}
+
+export function DashboardView({ city, units, isDark, onNavigate }: DashboardViewProps) {
+  const { current } = city;
+  const showRainStreaks = isRainyCondition(current.condition);
+  const nextRainHours = city.hourly.slice(0, 6);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Row 1: One UI Atmospheric Weather Hero + 60-Min Rain Forecast Split */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* Dominant Focal Anchor: One UI Current Weather & Route Panel */}
+        <section
+          aria-label="Current Weather Summary"
+          className={`xl:col-span-5 relative overflow-hidden rounded-[28px] p-6 sm:p-7 bg-gradient-to-br ${getHeroSkyClasses(
+            current.condition
+          )} flex flex-col justify-between gap-6`}
+        >
+          {/* Subtle animated rainfall streaks when raining */}
+          {showRainStreaks && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              {RAIN_STREAKS.map((streak, i) => (
+                <span
+                  key={i}
+                  className="rain-streak absolute top-0 w-[1.5px] h-10 rounded-full bg-gradient-to-b from-transparent via-sky-200/70 to-sky-100/20"
+                  style={
+                    {
+                      left: streak.left,
+                      '--dur': streak.dur,
+                      '--delay': streak.delay,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Top Location & Route Selector Trigger */}
+          <div className="relative z-10 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('locations')}
+                className="group inline-flex items-center gap-1.5 text-left min-h-[44px] -ml-2 px-2 rounded-[14px] hover:bg-white/10 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+              >
+                <Navigation className="w-4 h-4 text-sky-200 shrink-0" />
+                <span className="font-display text-2xl font-semibold tracking-tight truncate">
+                  {city.name}
+                </span>
+                <ChevronRight className="w-5 h-5 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              </button>
+              <p className="text-sm text-sky-100/80 truncate">
+                {city.routeCorridor}
+              </p>
+            </div>
+
+            <div className="text-right shrink-0">
+              <div className="text-sm font-medium text-white/90">{city.region}</div>
+              <div className="text-xs text-sky-100/75 tabular-nums">{city.localTimeLabel}</div>
+            </div>
+          </div>
+
+          {/* Center One UI Big Temperature & Condition */}
+          <div className="relative z-10 flex items-center justify-between gap-4 my-1">
+            <div>
+              <div className="font-display text-[76px] sm:text-[86px] font-medium leading-none tracking-tight tabular-nums">
+                {formatTemp(current.tempC, units)}
+              </div>
+              <div className="mt-2 text-lg font-medium text-white">
+                {current.conditionLabel}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sky-100/85 tabular-nums">
+                <span>Feels {formatTemp(current.feelsLikeC, units)}</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  H {formatTemp(current.highC, units)} / L {formatTemp(current.lowC, units)}
+                </span>
+              </div>
+            </div>
+
+            <div className="shrink-0">
+              <WeatherIcon condition={current.condition} size={92} />
+            </div>
+          </div>
+
+          {/* Bottom Driving Road Advisory Line */}
+          <div className="relative z-10 pt-4 border-t border-white/15 flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <div className="text-sm text-sky-50/90 leading-snug">
+              <span className="font-semibold text-white">
+                Road {current.roadCondition}:
+              </span>{' '}
+              {current.drivingAdvisory}
+            </div>
+          </div>
+        </section>
+
+        {/* Primary Rain Nowcast Panel */}
+        <div className="xl:col-span-7 flex flex-col">
+          <RainNowcastCard
+            city={city}
+            units={units}
+            onOpenRadar={() => onNavigate('radar')}
+          />
+        </div>
+      </div>
+
+      {/* Row 2: Live Rain Radar Preview + Driving Conditions & Next Hours */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* Compact Animated Radar Preview */}
+        <div className="xl:col-span-6">
+          <RainRadarCanvas
+            city={city}
+            units={units}
+            isDark={isDark}
+            compact
+            onExpand={() => onNavigate('radar')}
+          />
+        </div>
+
+        {/* Right Stack: Driving Metrics + Next 6 Hours Rain Strip */}
+        <div className="xl:col-span-6 flex flex-col gap-5">
+          {/* 4-Column One UI Driving Telemetry Strip */}
+          <section
+            aria-label="Driving Weather Conditions"
+            className="bg-white dark:bg-[#151A23] rounded-[28px] p-5 sm:p-6 border border-slate-200/80 dark:border-white/[0.06]"
+          >
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                Driving Conditions
+              </h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                Rain rate {formatRainRate(current.rainRateMmH, units)} · Wipers {current.wiperRecommendation}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                  <span>Visibility</span>
+                </div>
+                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {formatDistance(current.visibilityKm, units)}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {current.visibilityKm < 5 ? 'Reduced' : current.visibilityKm < 9 ? 'Moderate' : 'Clear'}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <Wind className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                  <span>Wind</span>
+                </div>
+                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {formatSpeed(current.windKmh, units)}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {current.windDirection} · Gusts {formatSpeed(current.windGustKmh, units)}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <Droplets className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                  <span>Humidity</span>
+                </div>
+                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {current.humidity}%
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  Dew pt {formatTemp(current.dewPointC, units)}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                  <span>Pressure</span>
+                </div>
+                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {current.pressureHpa}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  hPa · {current.pressureHpa < 1005 ? 'Falling' : 'Steady'}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Compact Next 6 Hours Rain Glance Card */}
+          <section
+            aria-label="Upcoming Hourly Rain"
+            className="bg-white dark:bg-[#151A23] rounded-[28px] p-5 sm:p-6 border border-slate-200/80 dark:border-white/[0.06] flex-1 flex flex-col justify-between"
+          >
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                Next 6 Hours
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('forecast')}
+                className="min-h-[40px] px-3 py-1.5 rounded-[12px] text-sm font-medium text-blue-600 dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-blue-500/15 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>7-Day Forecast</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {nextRainHours.map((slot) => (
+                <div
+                  key={slot.time}
+                  className="py-3 px-2 rounded-[18px] bg-slate-50 dark:bg-white/[0.03] flex flex-col items-center justify-between gap-2 text-center"
+                >
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {slot.time}
+                  </span>
+                  <WeatherIcon condition={slot.condition} size={34} />
+                  <span className="font-display text-lg font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {formatTemp(slot.tempC, units)}
+                  </span>
+                  <div className="text-xs font-medium text-blue-600 dark:text-sky-400 tabular-nums">
+                    {slot.rainChance}%
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+                    {slot.rainMm > 0 ? formatRainAmount(slot.rainMm, units) : '0.0'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

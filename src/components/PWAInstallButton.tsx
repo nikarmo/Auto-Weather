@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { Download, X, Share, Smartphone, Monitor } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+
+export function PWAInstallButton() {
+  const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+
+  // Suppress button when already running as an installed standalone PWA
+  if (isInstalled) {
+    return null;
+  }
+
+  const handleClick = async () => {
+    if (isInstallable) {
+      await install();
+      return;
+    }
+    setShowGuide(true);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        className="min-h-[40px] px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
+      >
+        <Download className="w-4 h-4 shrink-0" />
+        <span>Install App</span>
+      </button>
+
+      {showGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pwa-install-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        >
+          <div className="w-full max-w-md rounded-[28px] bg-white dark:bg-[#151A23] border border-slate-200 dark:border-white/10 p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3
+                  id="pwa-install-title"
+                  className="font-display text-xl font-semibold text-slate-900 dark:text-white"
+                >
+                  Install One UI Auto Weather
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Run fullscreen offline on Android, tablet, or desktop
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                aria-label="Close install instructions"
+                className="min-h-[40px] min-w-[40px] rounded-[12px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-4 text-sm text-slate-700 dark:text-slate-200">
+              {isIOS ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
+                    <Share className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    <span>On iPhone / iPad (Safari)</span>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-1.5 text-slate-600 dark:text-slate-300">
+                    <li>Open the app directly in Safari.</li>
+                    <li>
+                      Tap the <strong className="text-slate-900 dark:text-white">Share</strong> button in the browser toolbar.
+                    </li>
+                    <li>
+                      Scroll down and tap <strong className="text-slate-900 dark:text-white">Add to Home Screen</strong>.
+                    </li>
+                  </ol>
+                </div>
+              ) : (
+                <>
+                  {isInIframe && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Browser install prompts are disabled inside embedded previews. Open this app in its own tab first to trigger one-tap installation.
+                    </p>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
+                      <Smartphone className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                      <span>Android (Chrome / Samsung Internet)</span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Open the app URL in Chrome or Samsung Internet, tap the menu button, and choose <strong className="text-slate-900 dark:text-white">Install app</strong> or <strong className="text-slate-900 dark:text-white">Add to Home screen</strong>.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
+                    <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
+                      <Monitor className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                      <span>Desktop (Chrome / Edge)</span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Open in a standalone browser tab and click the <strong className="text-slate-900 dark:text-white">Install</strong> icon on the right side of the address bar.
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowGuide(false)}
+              className="mt-6 w-full min-h-[48px] rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

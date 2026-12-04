@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E63B8" />
+      <stop offset="55%" stop-color="#153B75" />
+      <stop offset="100%" stop-color="#0B1324" />
+    </linearGradient>
+    <linearGradient id="sun" x1="270" y1="110" x2="380" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE169" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="cloud" x1="140" y1="170" x2="360" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="118" fill="url(#bg)" />
+  <circle cx="326" cy="176" r="64" fill="url(#sun)" />
+  <path d="M148 318H352C388.451 318 418 288.451 418 252C418 218.14 392.487 190.233 359.619 186.427C348.96 144.365 310.858 113.35 265.47 113.35C212.222 113.35 169.05 156.522 169.05 209.77C169.05 212.705 169.181 215.611 169.437 218.481C141.662 225.792 120.85 251.06 120.85 281.08C120.85 301.471 132.999 318 148 318Z" fill="url(#cloud)" />
+  <line x1="186" y1="348" x2="164" y2="412" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
+  <line x1="262" y1="348" x2="240" y2="424" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
+  <line x1="338" y1="348" x2="316" y2="412" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
+</svg>

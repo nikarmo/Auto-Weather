@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OneUiAutoWeather" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/oneui_bg_dark</item>
+        <item name="android:navigationBarColor">@color/oneui_bg_dark</item>
+        <item name="android:windowBackground">@color/oneui_bg_dark</item>
+    </style>
+
+    <style name="CarAppTheme">
+        <item name="carColorPrimary">@color/oneui_blue_primary</item>
+        <item name="carColorPrimaryDark">@color/oneui_blue_dark</item>
+        <item name="carColorSecondary">@color/oneui_sky_accent</item>
+        <item name="carColorSecondaryDark">@color/oneui_blue_primary</item>
+    </style>
+</resources>

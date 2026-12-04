@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Subtle One UI ambient rainfall animation for rainy hero panels */
+@keyframes oneui-rain-fall {
+  0% {
+    transform: translate3d(0, -18px, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  85% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(-12px, 110px, 0);
+    opacity: 0;
+  }
+}
+
+.rain-streak {
+  animation: oneui-rain-fall var(--dur, 1.4s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rain-streak {
+    animation: none;
+    opacity: 0.18;
+  }
+}
+
+/* Sleek automotive scrollbar */
+.auto-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.auto-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.auto-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dark .auto-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.18);
+}

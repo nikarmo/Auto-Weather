@@ -1,0 +1,42 @@
+package com.oneui.autoweather.car
+
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import com.oneui.autoweather.data.MockWeatherRepository
+import com.oneui.autoweather.data.WeatherFormatters
+
+class LocationsScreen(carContext: CarContext) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val activeCity = MockWeatherRepository.selectedCity.value
+        val units = MockWeatherRepository.units.value
+
+        val listBuilder = ItemList.Builder()
+        MockWeatherRepository.getCities().forEach { city ->
+            val activeTag = if (city.id == activeCity.id) " (Active)" else ""
+            val temp = WeatherFormatters.formatTemp(city.tempC, units)
+
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("${city.name}$activeTag · $temp")
+                    .addText("${city.rainSummaryHeadline} · Road ${city.roadCondition}")
+                    .setOnClickListener {
+                        MockWeatherRepository.selectCity(city.id)
+                        screenManager.pop()
+                    }
+                    .build()
+            )
+        }
+
+        return ListTemplate.Builder()
+            .setTitle("Routes & Cities")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(listBuilder.build())
+            .build()
+    }
+}

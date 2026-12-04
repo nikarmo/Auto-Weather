@@ -1,0 +1,52 @@
+package com.oneui.autoweather.car
+
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import com.oneui.autoweather.data.MockWeatherRepository
+import com.oneui.autoweather.data.WeatherFormatters
+
+class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val city = MockWeatherRepository.selectedCity.value
+        val units = MockWeatherRepository.units.value
+
+        val maxItems = try {
+            carContext
+                .getCarService(ConstraintManager::class.java)
+                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+        } catch (_: Exception) {
+            6
+        }
+
+        // Select evenly spaced key intervals when driving list limit is tight (e.g. 6 items)
+        val sourcePoints = if (maxItems <= 6) {
+            city.nowcast60m.filterIndexed { index, _ -> index % 2 == 0 }.take(maxItems)
+        } else {
+            city.nowcast60m.take(maxItems)
+        }
+
+        val listBuilder = ItemList.Builder()
+        sourcePoints.forEach { pt ->
+            val rateStr = WeatherFormatters.formatRainRate(pt.mmPerHour, units)
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("${pt.label} · ${pt.intensityLabel} ($rateStr)")
+                    .addText("Chance ${pt.probability}% · Wipers: ${pt.wiperSpeed}")
+                    .build()
+            )
+        }
+
+        return ListTemplate.Builder()
+            .setTitle("${city.name} · 60-Min Rain")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(listBuilder.build())
+            .build()
+    }
+}
