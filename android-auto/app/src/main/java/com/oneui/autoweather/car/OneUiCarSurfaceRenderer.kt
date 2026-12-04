@@ -303,7 +303,7 @@ class OneUiCarSurfaceRenderer(
     /**
      * Handles direct screen taps on the 7-day selector strip in Day Rain / Day Temp views.
      */
-    @RequiresCarApi(2)
+    @RequiresCarApi(5)
     override fun onClick(x: Float, y: Float) {
         val mode = MockWeatherRepository.canvasMode.value
         if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return

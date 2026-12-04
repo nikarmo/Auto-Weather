@@ -210,7 +210,7 @@ object AppStrings {
         }
         return if (isPolish) {
             (if (peak >= 6.5) "Silny deszcz przez godzinę" else "Ciągły deszcz przez godzinę") to
-                String.format(Locale.US, "Ciągłe opady do %.1f mm/h w $cityName.", peak)
+                String.format(Locale.US, "Ciągłe opady do %.1f mm/h w %s.", peak, cityName)
         } else {
             (if (peak >= 6.5) "Heavy rain for the next hour" else "Steady rain for the next hour") to
                 String.format(Locale.US, "Continuous rainfall peaking around %.1f mm/h across %s.", peak, cityName)
