@@ -3,11 +3,13 @@ package com.oneui.autoweather.car
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import com.oneui.autoweather.data.MockWeatherRepository
+import com.oneui.autoweather.data.UnitSystem
 import com.oneui.autoweather.data.WeatherFormatters
 
 class LocationsScreen(carContext: CarContext) : Screen(carContext) {
@@ -33,9 +35,23 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
+        val unitLabel = if (units == UnitSystem.METRIC) "°C / mm" else "°F / in"
+        val actionStrip = ActionStrip.Builder()
+            .addAction(
+                Action.Builder()
+                    .setTitle(unitLabel)
+                    .setOnClickListener {
+                        MockWeatherRepository.toggleUnits()
+                        invalidate()
+                    }
+                    .build()
+            )
+            .build()
+
         return ListTemplate.Builder()
             .setTitle("Routes & Cities")
             .setHeaderAction(Action.BACK)
+            .setActionStrip(actionStrip)
             .setSingleList(listBuilder.build())
             .build()
     }

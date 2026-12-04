@@ -20,8 +20,23 @@ enum class UnitSystem {
 
 enum class CarCanvasMode {
     ONE_UI_DASHBOARD,
+    DAY_RAIN,
+    DAY_TEMP,
+    RAIN_OUTLOOK,
     RAIN_RADAR,
 }
+
+data class DayRainSlot(
+    val hourLabel: String,
+    val mmPerHour: Double,
+    val rainChance: Int,
+)
+
+data class DayTempSlot(
+    val hourLabel: String,
+    val tempC: Int,
+    val feelsLikeC: Int,
+)
 
 data class RainMinutePoint(
     val minuteOffset: Int,

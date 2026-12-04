@@ -46,57 +46,212 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
      */
     private fun buildFullScreenOneUiTemplate(): Template {
         val mode = MockWeatherRepository.canvasMode.value
-        val modeLabel = if (mode == CarCanvasMode.ONE_UI_DASHBOARD) "Radar" else "One UI"
 
         // NavigationTemplate ActionStrip allows up to 4 actions with at most 1 titled button (no custom background colors)
-        val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setTitle(modeLabel)
-                    .setOnClickListener {
-                        MockWeatherRepository.toggleCanvasMode()
-                        invalidate()
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(
-                        CarIcon.Builder(
-                            IconCompat.createWithResource(carContext, R.drawable.ic_calendar)
-                        ).build()
-                    )
-                    .setOnClickListener {
-                        screenManager.push(ForecastScreen(carContext))
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(
-                        CarIcon.Builder(
-                            IconCompat.createWithResource(carContext, R.drawable.ic_city)
-                        ).build()
-                    )
-                    .setOnClickListener {
-                        screenManager.push(LocationsScreen(carContext))
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(
-                        CarIcon.Builder(
-                            IconCompat.createWithResource(carContext, R.drawable.ic_units)
-                        ).build()
-                    )
-                    .setOnClickListener {
-                        MockWeatherRepository.toggleUnits()
-                        invalidate()
-                    }
-                    .build()
-            )
-            .build()
+        val actionStrip = when (mode) {
+            CarCanvasMode.DAY_RAIN -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle("One UI")
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_left)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.previousDay()
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_right)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.nextDay()
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.DAY_TEMP -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle("One UI")
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_left)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.previousDay()
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_chevron_right)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.nextDay()
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.ONE_UI_DASHBOARD -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle("Radar")
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_RADAR)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_calendar)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_OUTLOOK)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.RAIN_RADAR -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle("One UI")
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_rain_drop)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_units)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_TEMP)
+                            invalidate()
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(
+                            CarIcon.Builder(
+                                IconCompat.createWithResource(carContext, R.drawable.ic_city)
+                            ).build()
+                        )
+                        .setOnClickListener {
+                            screenManager.push(LocationsScreen(carContext))
+                        }
+                        .build()
+                )
+                .build()
+        }
 
         return NavigationTemplate.Builder()
             .setActionStrip(actionStrip)

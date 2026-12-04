@@ -242,6 +242,9 @@ object MockWeatherRepository {
     private val _canvasMode = MutableStateFlow(CarCanvasMode.ONE_UI_DASHBOARD)
     val canvasMode: StateFlow<CarCanvasMode> = _canvasMode.asStateFlow()
 
+    private val _selectedDayIndex = MutableStateFlow(0)
+    val selectedDayIndex: StateFlow<Int> = _selectedDayIndex.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun addChangeListener(listener: () -> Unit) {
@@ -261,6 +264,9 @@ object MockWeatherRepository {
     fun selectCity(cityId: String) {
         _cities.find { it.id == cityId }?.let {
             _selectedCity.value = it
+            if (_selectedDayIndex.value >= it.daily.size) {
+                _selectedDayIndex.value = 0
+            }
             notifyListeners()
         }
     }
@@ -270,7 +276,14 @@ object MockWeatherRepository {
         notifyListeners()
     }
 
-    fun toggleCanvasMode() {
+    fun setCanvasMode(mode: CarCanvasMode) {
+        if (_canvasMode.value != mode) {
+            _canvasMode.value = mode
+            notifyListeners()
+        }
+    }
+
+    fun toggleRadarOrDashboard() {
         _canvasMode.value =
             if (_canvasMode.value == CarCanvasMode.ONE_UI_DASHBOARD) {
                 CarCanvasMode.RAIN_RADAR
@@ -278,6 +291,124 @@ object MockWeatherRepository {
                 CarCanvasMode.ONE_UI_DASHBOARD
             }
         notifyListeners()
+    }
+
+    fun toggleDayRain() {
+        _canvasMode.value =
+            if (_canvasMode.value == CarCanvasMode.DAY_RAIN) {
+                CarCanvasMode.ONE_UI_DASHBOARD
+            } else {
+                CarCanvasMode.DAY_RAIN
+            }
+        notifyListeners()
+    }
+
+    fun toggleRainOutlook() {
+        _canvasMode.value =
+            if (_canvasMode.value == CarCanvasMode.RAIN_OUTLOOK) {
+                CarCanvasMode.ONE_UI_DASHBOARD
+            } else {
+                CarCanvasMode.RAIN_OUTLOOK
+            }
+        notifyListeners()
+    }
+
+    fun previousDay() {
+        val count = _selectedCity.value.daily.size.coerceAtLeast(1)
+        _selectedDayIndex.value = (_selectedDayIndex.value - 1 + count) % count
+        notifyListeners()
+    }
+
+    fun nextDay() {
+        val count = _selectedCity.value.daily.size.coerceAtLeast(1)
+        _selectedDayIndex.value = (_selectedDayIndex.value + 1) % count
+        notifyListeners()
+    }
+
+    /**
+     * Generates a realistic 8-slot (3-hour interval) rain timeline for any chosen day
+     * aligned with its expected rainWindow, total accumulation, and probability.
+     */
+    fun buildDayRainTimeline(day: DailyForecastItem): List<DayRainSlot> {
+        val hours = listOf(0, 3, 6, 9, 12, 15, 18, 21)
+        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00")
+
+        if (day.rainTotalMm < 0.05 && day.rainChance <= 20) {
+            return labels.map { lbl ->
+                DayRainSlot(lbl, 0.0, (day.rainChance * 0.6).toInt().coerceAtLeast(0))
+            }
+        }
+
+        val w = day.rainWindow.lowercase()
+        val (peakHour, spread) = when {
+            w.contains("04:00") || w.contains("before sunrise") -> 6.0 to 3.2
+            w.contains("06:00") || w.contains("morning") || w.contains("am") -> 8.5 to 3.8
+            w.contains("08:00") || w.contains("07:00") -> 12.0 to 5.2
+            w.contains("10:00") || w.contains("11:30") -> 14.0 to 4.5
+            w.contains("12:00") || w.contains("13:00") -> 15.5 to 4.2
+            w.contains("14:00") || w.contains("16:00") || w.contains("18:00") || w.contains("evening") || w.contains("late") -> 19.0 to 3.8
+            w.contains("all evening") || w.contains("ending") -> 18.0 to 5.0
+            else -> 13.5 to 4.8
+        }
+
+        val rawWeights = hours.map { hr ->
+            val diff = (hr - peakHour) / spread
+            kotlin.math.exp(-0.5 * diff * diff)
+        }
+        val weightSum = rawWeights.sum().coerceAtLeast(0.01)
+
+        return hours.indices.map { i ->
+            val share = rawWeights[i] / weightSum
+            // Each slot represents a 3-hour bucket, so hourly rate ~ (total * share) / 2.1 for peak readability
+            val rate = if (day.rainTotalMm <= 0.05) {
+                0.0
+            } else {
+                ((day.rainTotalMm * share) / 1.9).coerceAtLeast(0.0)
+            }
+            val norm = (rawWeights[i] / (rawWeights.maxOrNull() ?: 1.0)).coerceIn(0.0, 1.0)
+            val chance = (day.rainChance * (0.18 + 0.82 * norm)).toInt().coerceIn(5, 100)
+            DayRainSlot(
+                hourLabel = labels[i],
+                mmPerHour = if (rate < 0.08) 0.0 else rate,
+                rainChance = if (day.rainTotalMm <= 0.05) (day.rainChance * norm).toInt().coerceIn(0, 100) else chance,
+            )
+        }
+    }
+
+    fun toggleDayTemp() {
+        _canvasMode.value =
+            if (_canvasMode.value == CarCanvasMode.DAY_TEMP) {
+                CarCanvasMode.ONE_UI_DASHBOARD
+            } else {
+                CarCanvasMode.DAY_TEMP
+            }
+        notifyListeners()
+    }
+
+    /**
+     * Generates a realistic 8-slot (3-hour interval) diurnal temperature & feels-like curve
+     * for any chosen day hitting its overnight low at 06:00 and afternoon peak at 15:00.
+     */
+    fun buildDayTempTimeline(day: DailyForecastItem): List<DayTempSlot> {
+        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00")
+        val weights = listOf(0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.40)
+        val span = (day.highC - day.lowC).toDouble()
+        val chillOffset = when {
+            day.rainChance >= 70 -> -2
+            day.condition == WeatherCondition.CLOUDY || day.condition == WeatherCondition.FOG || day.rainChance >= 35 -> -1
+            else -> 0
+        }
+
+        return labels.indices.map { i ->
+            val temp = kotlin.math.round(day.lowC + span * weights[i]).toInt()
+            val nightExtra = if (i <= 2 || i == 7) -1 else 0
+            val feels = temp + chillOffset + if (temp <= 12) nightExtra else 0
+            DayTempSlot(
+                hourLabel = labels[i],
+                tempC = temp,
+                feelsLikeC = feels,
+            )
+        }
     }
 
     private fun buildNowcast(rates: List<Double>, probs: List<Int>): List<RainMinutePoint> {
