@@ -383,6 +383,9 @@ export function RainRadarCanvas({
     tileTick,
   ]);
 
+  const drawRadarRef = useRef(drawRadar);
+  drawRadarRef.current = drawRadar;
+
   useEffect(() => {
     drawRadar();
   }, [drawRadar]);
@@ -390,10 +393,19 @@ export function RainRadarCanvas({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const ro = new ResizeObserver(() => drawRadar());
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        drawRadarRef.current();
+      });
+    });
     ro.observe(container);
-    return () => ro.disconnect();
-  }, [drawRadar]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (compact) {
@@ -497,11 +509,11 @@ export function RainRadarCanvas({
       </div>
 
       {/* Interactive Radar Viewport */}
-      <div ref={containerRef} className="relative flex-1 min-h-[210px] w-full select-none">
+      <div ref={containerRef} className="relative flex-1 min-h-[210px] w-full overflow-hidden select-none">
         <canvas
           ref={canvasRef}
           onClick={handleCanvasClick}
-          className={`w-full h-full block ${compact ? 'cursor-pointer' : 'cursor-crosshair'}`}
+          className={`absolute inset-0 w-full h-full block ${compact ? 'cursor-pointer' : 'cursor-crosshair'}`}
         />
 
         {/* Floating Zoom Controls (Full mode only) */}

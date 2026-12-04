@@ -654,8 +654,9 @@ object MockWeatherRepository {
             val restored = mutableListOf<WeatherCityData>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optString("id", "").ifBlank { continue }
-                val name = obj.optString("name", "").ifBlank { continue }
+                val id = obj.optString("id", "").trim()
+                val name = obj.optString("name", "").trim()
+                if (id.isEmpty() || name.isEmpty()) continue
                 val region = obj.optString("region", "Saved Place")
                 val corridor = obj.optString("routeCorridor", "Saved Place")
                 val lat = obj.optDouble("lat", Double.NaN)
