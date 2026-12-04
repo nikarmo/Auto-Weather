@@ -829,7 +829,7 @@ class OneUiCarSurfaceRenderer(
             Triple(
                 AppStrings.tr("Road Surface", "Nawierzchnia"),
                 AppStrings.roadCondition(city.roadCondition),
-                "${AppStrings.tr("Wipers", "Wycier.")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
+                "${AppStrings.tr("Wipers", "Wycieraczki")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
             ) to roadAccent,
             Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to theme.textPrimary,
             Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to theme.textPrimary,
@@ -1669,7 +1669,7 @@ class OneUiCarSurfaceRenderer(
             Triple(AppStrings.tr("Total Rain", "Suma opadów"), WeatherFormatters.formatRainTotal(day.rainTotalMm, units), dayCond) to Color.WHITE,
             Triple(AppStrings.tr("Rain Chance", "Szansa opadów"), "${day.rainChance}%", probDesc) to theme.rainAccent,
             Triple(AppStrings.tr("Rain Window", "Godziny opadów"), dayWindow, peakHourText) to theme.textPrimary,
-            Triple(AppStrings.tr("Wipers & Road", "Wycier. i droga"), wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
+            Triple(AppStrings.tr("Wipers & Road", "Wycieraczki i droga"), wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
         )
 
         tiles.forEachIndexed { idx, (info, valColor) ->

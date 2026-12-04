@@ -1351,7 +1351,7 @@ function drawDrivingGrid(
       : `${wDir} · ${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`;
 
   const tiles = [
-    { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycier.:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
+    { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycieraczki:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
     { label: tr('Visibility', 'Widoczność'), value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: palette.textPrimary },
     { label: tr('Wind', 'Wiatr'), value: formatSpeed(current.windKmh, units), detail: windDetail, valueColor: palette.textPrimary },
     { label: tr('Humidity', 'Wilgotność'), value: `${current.humidity}%`, detail: `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`, valueColor: palette.textPrimary },
@@ -2312,7 +2312,7 @@ function drawDayRainCanvas(
       hero: false,
     },
     {
-      label: tr('Wipers & Road', 'Wycier. i droga'),
+      label: tr('Wipers & Road', 'Wycieraczki i droga'),
       value: wiperMode,
       detail: roadStatus,
       valColor: peakRate >= 4.5 ? palette.warnStatus : palette.dryStatus,
