@@ -18,6 +18,11 @@ enum class UnitSystem {
     IMPERIAL,
 }
 
+enum class CarCanvasMode {
+    ONE_UI_DASHBOARD,
+    RAIN_RADAR,
+}
+
 data class RainMinutePoint(
     val minuteOffset: Int,
     val label: String,

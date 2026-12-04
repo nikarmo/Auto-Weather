@@ -193,14 +193,45 @@ object MockWeatherRepository {
     private val _units = MutableStateFlow(UnitSystem.METRIC)
     val units: StateFlow<UnitSystem> = _units.asStateFlow()
 
+    private val _canvasMode = MutableStateFlow(CarCanvasMode.ONE_UI_DASHBOARD)
+    val canvasMode: StateFlow<CarCanvasMode> = _canvasMode.asStateFlow()
+
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    fun addChangeListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeChangeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        listeners.forEach { it.invoke() }
+    }
+
     fun getCities(): List<WeatherCityData> = _cities
 
     fun selectCity(cityId: String) {
-        _cities.find { it.id == cityId }?.let { _selectedCity.value = it }
+        _cities.find { it.id == cityId }?.let {
+            _selectedCity.value = it
+            notifyListeners()
+        }
     }
 
     fun toggleUnits() {
         _units.value = if (_units.value == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC
+        notifyListeners()
+    }
+
+    fun toggleCanvasMode() {
+        _canvasMode.value =
+            if (_canvasMode.value == CarCanvasMode.ONE_UI_DASHBOARD) {
+                CarCanvasMode.RAIN_RADAR
+            } else {
+                CarCanvasMode.ONE_UI_DASHBOARD
+            }
+        notifyListeners()
     }
 
     private fun buildNowcast(rates: List<Double>, probs: List<Int>): List<RainMinutePoint> {

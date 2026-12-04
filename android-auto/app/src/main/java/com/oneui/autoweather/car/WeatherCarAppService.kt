@@ -13,7 +13,12 @@ class WeatherCarAppService : CarAppService() {
 
     override fun onCreateSession(): Session {
         return object : Session() {
+            private var surfaceRenderer: OneUiCarSurfaceRenderer? = null
+
             override fun onCreateScreen(intent: Intent): Screen {
+                if (surfaceRenderer == null) {
+                    surfaceRenderer = OneUiCarSurfaceRenderer(carContext, lifecycle)
+                }
                 return WeatherDashboardScreen(carContext)
             }
         }
