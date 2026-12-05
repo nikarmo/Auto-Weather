@@ -139,7 +139,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                             "Błąd ekranu pogody: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
                         )
                     )
-                        .setTitle(AppStrings.tr("Auto Weather", "Pogoda Auto"))
+                        .setTitle("Auto Weather")
                         .setHeaderAction(Action.APP_ICON)
                         .build()
                 }

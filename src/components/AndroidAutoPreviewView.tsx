@@ -22,6 +22,7 @@ import type {
   DailyForecastItem,
   DayRainSlot,
   DayTempSlot,
+  ImgwRadarManifest,
   RainViewerManifest,
   UnitSystem,
   WeatherCityData,
@@ -58,6 +59,7 @@ interface AndroidAutoPreviewViewProps {
   provider: WeatherProvider;
   isLocating: boolean;
   rainViewerManifest: RainViewerManifest | null;
+  imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
   onSelectCity: (cityId: string) => void;
   onUseCurrentLocation: () => void;
@@ -127,7 +129,7 @@ function resolveCarPalette(isDark: boolean): CarUiPalette {
       hudBg: 'rgba(21, 26, 35, 0.92)',
       hudStroke: 'rgba(255,255,255,0.12)',
       vehicleDiscBg: '#0B0E14',
-      dryStatus: '#34D399',
+      dryStatus: '#F8FAFC',
       warnStatus: '#F59E0B',
     };
   }
@@ -156,7 +158,7 @@ function resolveCarPalette(isDark: boolean): CarUiPalette {
     hudBg: 'rgba(255, 255, 255, 0.94)',
     hudStroke: 'rgba(15,23,42,0.12)',
     vehicleDiscBg: '#FFFFFF',
-    dryStatus: '#059669',
+    dryStatus: '#0F172A',
     warnStatus: '#B45309',
   };
 }
@@ -274,6 +276,7 @@ export function AndroidAutoPreviewView({
   provider,
   isLocating,
   rainViewerManifest,
+  imgwManifest = null,
   openWeatherConfigured,
   onSelectCity,
   onUseCurrentLocation,
@@ -342,7 +345,8 @@ export function AndroidAutoPreviewView({
                 palette,
                 provider,
                 rainViewerManifest,
-                openWeatherConfigured
+                openWeatherConfigured,
+                imgwManifest
               );
             }
             ctx.restore();
@@ -365,6 +369,7 @@ export function AndroidAutoPreviewView({
     isDark,
     provider,
     rainViewerManifest,
+    imgwManifest,
     openWeatherConfigured,
   ]);
 
@@ -595,12 +600,12 @@ export function AndroidAutoPreviewView({
               <button
                 type="button"
                 onClick={() => setAaScreen('canvas')}
-                title={tr('Auto Weather', 'Pogoda Auto')}
+                title="Auto Weather"
                 className="w-11 h-11 rounded-[14px] bg-gradient-to-br from-[#1E63B8] to-[#0E2448] ring-2 ring-sky-400 flex items-center justify-center shadow-md cursor-pointer"
               >
                 <img
                   src="./icon.svg"
-                  alt={tr('Auto Weather', 'Pogoda Auto')}
+                  alt="Auto Weather"
                   className="w-8 h-8 rounded-lg"
                 />
               </button>
@@ -786,7 +791,7 @@ export function AndroidAutoPreviewView({
                         className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-200'
                         }`}
-                        aria-label={tr('Back to Auto Weather', 'Wróć do Pogoda Auto')}
+                        aria-label={tr('Back to Auto Weather', 'Wróć do Auto Weather')}
                       >
                         <ArrowLeft className="w-5 h-5" />
                       </button>
@@ -799,7 +804,11 @@ export function AndroidAutoPreviewView({
                         type="button"
                         onClick={() =>
                           onSelectProvider(
-                            provider === 'open-meteo' ? 'openweathermap' : 'open-meteo'
+                            provider === 'open-meteo'
+                              ? 'imgw'
+                              : provider === 'imgw'
+                              ? 'openweathermap'
+                              : 'open-meteo'
                           )
                         }
                         className={`min-h-[38px] px-3 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
@@ -808,7 +817,11 @@ export function AndroidAutoPreviewView({
                             : 'bg-blue-50 hover:bg-blue-100 text-blue-700'
                         }`}
                       >
-                        {provider === 'open-meteo' ? 'Open-Meteo' : 'OpenWeather'}
+                        {provider === 'open-meteo'
+                          ? 'Open-Meteo'
+                          : provider === 'imgw'
+                          ? 'IMGW-PIB'
+                          : 'OpenWeather'}
                       </button>
                       <button
                         type="button"
@@ -1498,15 +1511,27 @@ function drawHourly(
 
   const slotGap = clamp(m.u(6.5), 5, 9);
   const slotW = Math.max(36, (innerW - slotGap * (slots.length - 1)) / Math.max(1, slots.length));
-  const slotTop = headerY + clamp(m.u(10), 8, 14);
-  const slotBottom = Math.max(slotTop + 44, y + h - p - (showAdvisory ? metaSize * 1.65 : 0));
+  const slotTop = headerY + titleSize * 0.28 + clamp(m.u(6), 5, 10);
+  const advisoryH = showAdvisory ? clamp(h * 0.17, m.sp(20, 18), m.sp(34, 26)) : 0;
+  const slotBottom = Math.max(slotTop + 44, y + h - p - advisoryH);
   const slotH = Math.max(44, slotBottom - slotTop);
   const slotR = clamp(m.u(13), 10, 16);
 
   const narrowSlots = slotW < 62;
-  const timeSize = clamp(slotH * 0.145, m.sp(11, 10.5), m.sp(13, 11.5));
-  const tempSlotSize = clamp(slotH * 0.21, m.sp(14.5, 13.5), m.sp(18, 16));
-  const rainSlotSize = clamp(slotH * 0.145, m.sp(11, 10.5), m.sp(13, 11.5));
+  const timeSize = clamp(slotH * 0.165, m.sp(12, 11.5), m.sp(14.5, 13));
+  const tempSlotSize = clamp(slotH * 0.235, m.sp(16, 15), m.sp(20, 17.5));
+  const rainSlotSize = clamp(slotH * 0.165, m.sp(12, 11.5), m.sp(14.5, 13));
+
+  const innerPadY = clamp(slotH * 0.08, 6, 12);
+  const timeY = slotTop + innerPadY + timeSize * 0.84;
+  const chanceY = slotBottom - innerPadY - rainSlotSize * 0.08;
+  const tempGap = Math.max(4, slotH * 0.055);
+  const tempY = Math.max(timeY + tempSlotSize * 1.15, chanceY - rainSlotSize * 0.92 - tempGap);
+  const iconBandTop = timeY + timeSize * 0.16;
+  const iconBandBottom = tempY - tempSlotSize * 0.78;
+  const iconBandH = Math.max(16, iconBandBottom - iconBandTop);
+  const gSize = clamp(Math.min(slotH * 0.3, slotW * 0.54, iconBandH * 0.84), 16, 36);
+  const baseGlyphCy = (iconBandTop + iconBandBottom) * 0.5;
 
   slots.forEach((slot, idx) => {
     const sx = left + idx * (slotW + slotGap);
@@ -1517,22 +1542,24 @@ function drawHourly(
     const cx = sx + slotW / 2;
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, slotTop + timeSize + 5, 500, timeSize, '"JetBrains Mono", monospace', slotW - 6, 9.5);
+    drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, timeY, 500, timeSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
 
-    const gSize = clamp(Math.min(slotH * 0.3, slotW * 0.52), 18, 36);
-    drawWeatherGlyph(ctx, cx, slotTop + slotH * 0.45, gSize, slot.condition, !palette.isDark);
+    const glyphOffset = slot.condition === 'cloudy' || slot.condition === 'fog' ? gSize * 0.06 : 0;
+    drawWeatherGlyph(ctx, cx, baseGlyphCy + glyphOffset, gSize, slot.condition, !palette.isDark);
 
     ctx.fillStyle = palette.textPrimary;
-    drawFittedText(ctx, formatTemp(slot.tempC, units), cx, slotBottom - rainSlotSize - 9, 600, tempSlotSize, '"Outfit", sans-serif', slotW - 6, 12);
+    drawFittedText(ctx, formatTemp(slot.tempC, units), cx, tempY, 600, tempSlotSize, '"Outfit", sans-serif', slotW - 6, 13);
 
     ctx.fillStyle = palette.rainAccent;
-    drawFittedText(ctx, `${slot.rainChance}%`, cx, slotBottom - 5, 600, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 9.5);
+    drawFittedText(ctx, `${slot.rainChance}%`, cx, chanceY, 600, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
   });
 
   if (showAdvisory) {
+    const advSize = clamp(h * 0.095, m.sp(12.5, 12), m.sp(15.5, 13.5));
+    const advCenterY = (slotBottom + (y + h - p * 0.25)) * 0.5;
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.advisoryText;
-    drawFittedText(ctx, city.current.drivingAdvisory, left, y + h - p * 0.6, 600, metaSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, city.current.drivingAdvisory, left, advCenterY + advSize * 0.34, 600, advSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(11.5, 11));
   }
 }
 
@@ -1546,7 +1573,8 @@ function drawRadarCanvas(
   palette: CarUiPalette,
   provider: WeatherProvider,
   rainViewerManifest: RainViewerManifest | null,
-  openWeatherConfigured: boolean
+  openWeatherConfigured: boolean,
+  imgwManifest?: ImgwRadarManifest | null
 ) {
   ctx.fillStyle = palette.radarBg;
   ctx.fillRect(0, 0, w, h);
@@ -1569,7 +1597,9 @@ function drawRadarCanvas(
     provider,
     rainViewerManifest,
     offsetMin,
-    openWeatherConfigured
+    openWeatherConfigured,
+    undefined,
+    imgwManifest
   );
 
   if (!tileResult.drewBasemap) {
@@ -1684,7 +1714,12 @@ function drawRadarCanvas(
       ? `+${offsetMin} min`
       : `${offsetMin} min`);
 
-  const sourceTag = provider === 'open-meteo' ? 'RainViewer' : 'OpenWeather';
+  const sourceTag =
+    provider === 'open-meteo'
+      ? 'RainViewer'
+      : provider === 'imgw'
+      ? 'IMGW RainGRS'
+      : 'OpenWeather';
   const hudInnerPad = clamp(m.u(14), 10, 18);
   const hudInnerW = Math.max(100, hudW - hudInnerPad * 2);
   const titleSize = m.sp(14, 12.5);

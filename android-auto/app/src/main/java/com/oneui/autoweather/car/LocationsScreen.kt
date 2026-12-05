@@ -166,7 +166,7 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                                                 carContext,
                                                 AppStrings.tr(
                                                     "Allow location permission in Auto Weather on your phone",
-                                                    "Zezwól na lokalizację w Pogoda Auto na telefonie",
+                                                    "Zezwól na lokalizację w Auto Weather na telefonie",
                                                 ),
                                                 CarToast.LENGTH_LONG
                                             ).show()
@@ -179,7 +179,7 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                                         carContext,
                                         AppStrings.tr(
                                             "Open Auto Weather on your phone to allow GPS",
-                                            "Otwórz Pogoda Auto na telefonie, aby włączyć GPS",
+                                            "Otwórz Auto Weather na telefonie, aby włączyć GPS",
                                         ),
                                         CarToast.LENGTH_LONG
                                     ).show()

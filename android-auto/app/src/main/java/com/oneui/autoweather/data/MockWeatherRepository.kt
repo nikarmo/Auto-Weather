@@ -33,6 +33,7 @@ object MockWeatherRepository {
     private const val KEY_THEME_DARK = "mobile_theme_dark"
     private const val KEY_FORCE_GPS_ON_START = "force_gps_on_start"
     private const val KEY_GPS_REFRESH_INTERVAL_MIN = "gps_refresh_interval_min"
+    private const val KEY_OPENWEATHER_API_KEY = "openweather_api_key"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
@@ -364,6 +365,9 @@ object MockWeatherRepository {
     private val _gpsRefreshIntervalMin = MutableStateFlow(10)
     val gpsRefreshIntervalMin: StateFlow<Int> = _gpsRefreshIntervalMin.asStateFlow()
 
+    private val _customOpenWeatherApiKey = MutableStateFlow("")
+    val customOpenWeatherApiKey: StateFlow<String> = _customOpenWeatherApiKey.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun init(context: Context) {
@@ -385,6 +389,7 @@ object MockWeatherRepository {
             _forceGpsOnStart.value = sp.getBoolean(KEY_FORCE_GPS_ON_START, true)
             val savedInterval = sp.getInt(KEY_GPS_REFRESH_INTERVAL_MIN, 10)
             _gpsRefreshIntervalMin.value = if (savedInterval in GPS_REFRESH_INTERVAL_OPTIONS) savedInterval else 10
+            _customOpenWeatherApiKey.value = sp.getString(KEY_OPENWEATHER_API_KEY, "")?.trim().orEmpty()
 
             restoreSavedPlaces(sp)
 
@@ -473,7 +478,26 @@ object MockWeatherRepository {
         }
     }
 
-    fun isOpenWeatherKeyConfigured(): Boolean = BuildConfig.OPENWEATHER_API_KEY.isNotBlank()
+    fun getEffectiveOpenWeatherApiKey(): String {
+        val custom = _customOpenWeatherApiKey.value.trim()
+        return if (custom.isNotEmpty()) custom else BuildConfig.OPENWEATHER_API_KEY.trim()
+    }
+
+    fun hasBuildConfigOpenWeatherKey(): Boolean = BuildConfig.OPENWEATHER_API_KEY.isNotBlank()
+
+    fun isOpenWeatherKeyConfigured(): Boolean = getEffectiveOpenWeatherApiKey().isNotBlank()
+
+    fun setOpenWeatherApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        _customOpenWeatherApiKey.value = cleaned
+        prefs?.edit()?.putString(KEY_OPENWEATHER_API_KEY, cleaned)?.apply()
+        _statusMessage.value = null
+        notifyListeners()
+        if (_provider.value == WeatherProvider.OPEN_WEATHER_MAP) {
+            refreshActiveCity()
+            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+        }
+    }
 
     fun hasLocationPermission(context: Context? = appContext): Boolean {
         val ctx = context ?: return false
@@ -520,7 +544,7 @@ object MockWeatherRepository {
                 LiveWeatherApiClient.searchPlaces(
                     query = query,
                     provider = activeProvider,
-                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                    owmApiKey = getEffectiveOpenWeatherApiKey(),
                 )
             }.getOrDefault(emptyList())
             onResults(results)
@@ -638,7 +662,7 @@ object MockWeatherRepository {
         if (!LocationHelper.hasLocationPermission(ctx)) {
             val msg = AppStrings.tr(
                 "Grant location permission in Auto Weather on your phone.",
-                "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
+                "Nadaj uprawnienia lokalizacji w aplikacji Auto Weather na telefonie.",
             )
             if (!silent) {
                 _statusMessage.value = msg
@@ -663,7 +687,7 @@ object MockWeatherRepository {
                     is LocationFetchResult.PermissionMissing -> {
                         finalMessage = AppStrings.tr(
                             "Grant location permission in Auto Weather on your phone.",
-                            "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
+                            "Nadaj uprawnienia lokalizacji w aplikacji Auto Weather na telefonie.",
                         )
                         if (!silent) _statusMessage.value = finalMessage
                     }
@@ -689,7 +713,7 @@ object MockWeatherRepository {
                                 lat = lat,
                                 lng = lng,
                                 provider = activeProvider,
-                                owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                                owmApiKey = getEffectiveOpenWeatherApiKey(),
                             )
                         }.getOrElse {
                             PlaceSearchResult(
@@ -756,7 +780,7 @@ object MockWeatherRepository {
                 val updated = LiveWeatherApiClient.fetchCityWeather(
                     baseCity = target,
                     provider = activeProvider,
-                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                    owmApiKey = getEffectiveOpenWeatherApiKey(),
                 )
                 _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
                 if (_selectedCity.value.id == updated.id) {
@@ -869,12 +893,9 @@ object MockWeatherRepository {
     }
 
     fun toggleProvider() {
-        val next = if (_provider.value == WeatherProvider.OPEN_METEO) {
-            WeatherProvider.OPEN_WEATHER_MAP
-        } else {
-            WeatherProvider.OPEN_METEO
-        }
-        setProvider(next)
+        val entries = WeatherProvider.entries
+        val nextIdx = (entries.indexOf(_provider.value) + 1) % entries.size
+        setProvider(entries[nextIdx])
     }
 
     fun refreshActiveCity() {
@@ -887,7 +908,7 @@ object MockWeatherRepository {
                 val updated = LiveWeatherApiClient.fetchCityWeather(
                     baseCity = targetCity,
                     provider = activeProvider,
-                    owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                    owmApiKey = getEffectiveOpenWeatherApiKey(),
                 )
                 val updatedList = _cities.value.map { if (it.id == updated.id) updated else it }
                 _cities.value = updatedList
@@ -943,7 +964,7 @@ object MockWeatherRepository {
                         city = city,
                         provider = activeProvider,
                         isDark = isDark,
-                        owmApiKey = BuildConfig.OPENWEATHER_API_KEY,
+                        owmApiKey = getEffectiveOpenWeatherApiKey(),
                     )
                 } catch (_: Throwable) {
                     null

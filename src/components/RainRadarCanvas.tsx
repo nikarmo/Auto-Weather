@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2 } from 'lucide-react';
-import type { RainViewerManifest, UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
+import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2, Layers } from 'lucide-react';
+import type { ImgwRadarManifest, RainViewerManifest, UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import { formatDistance, formatRainRate, classifyRainIntensity } from '../data/weatherData';
 import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
 import { tr, translateIntensity } from '../i18n/translations';
@@ -11,6 +11,7 @@ interface RainRadarCanvasProps {
   isDark: boolean;
   provider: WeatherProvider;
   rainViewerManifest: RainViewerManifest | null;
+  imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
   compact?: boolean;
   onExpand?: () => void;
@@ -59,6 +60,7 @@ export function RainRadarCanvas({
   isDark,
   provider,
   rainViewerManifest,
+  imgwManifest = null,
   openWeatherConfigured,
   compact = false,
   onExpand,
@@ -71,6 +73,7 @@ export function RainRadarCanvas({
   const [zoom, setZoom] = useState<number>(1);
   const [showWind, setShowWind] = useState<boolean>(true);
   const [showRoads, setShowRoads] = useState<boolean>(true);
+  const [showImgwGrsVideo, setShowImgwGrsVideo] = useState<boolean>(false);
   const [probe, setProbe] = useState<ProbePoint | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
 
@@ -79,6 +82,12 @@ export function RainRadarCanvas({
     setOffsetMinutes(0);
     setProbe(null);
   }, [city.id]);
+
+  useEffect(() => {
+    if (provider !== 'imgw') {
+      setShowImgwGrsVideo(false);
+    }
+  }, [provider]);
 
   // Smooth animation loop respecting prefers-reduced-motion
   useEffect(() => {
@@ -151,7 +160,8 @@ export function RainRadarCanvas({
       rainViewerManifest,
       offsetMinutes,
       openWeatherConfigured,
-      () => setTileTick((t) => (t + 1) % 10000)
+      () => setTileTick((t) => (t + 1) % 10000),
+      imgwManifest
     );
 
     // Subtle coordinate grid & vector fallback when offline or basemap still loading
@@ -379,6 +389,7 @@ export function RainRadarCanvas({
     units,
     provider,
     rainViewerManifest,
+    imgwManifest,
     openWeatherConfigured,
     tileTick,
   ]);
@@ -436,6 +447,24 @@ export function RainRadarCanvas({
   const vehicleRate = sampleRainAtPoint(city, 0, 0, roundedOffset);
   const probeRate = probe ? sampleRainAtPoint(city, probe.nx, probe.ny, roundedOffset) : null;
 
+  const grsFrames = imgwManifest?.grsFrames ?? [];
+  const hasImgwGrs = provider === 'imgw' && grsFrames.length > 0;
+  const activeGrsFrame = (() => {
+    if (!hasImgwGrs) return null;
+    const progress = Math.max(0, Math.min(1, (offsetMinutes - TIME_MIN) / (TIME_MAX - TIME_MIN)));
+    const idx = Math.min(grsFrames.length - 1, Math.floor(progress * grsFrames.length));
+    return grsFrames[idx] ?? grsFrames[grsFrames.length - 1];
+  })();
+
+  const grsScaleClass =
+    zoom >= 1.7
+      ? 'scale-150'
+      : zoom >= 1.35
+      ? 'scale-125'
+      : zoom >= 1.15
+      ? 'scale-110'
+      : 'scale-100';
+
   return (
     <div
       className={`bg-white dark:bg-[#151A23] rounded-[28px] border border-slate-200/80 dark:border-white/[0.06] overflow-hidden flex flex-col ${
@@ -450,11 +479,15 @@ export function RainRadarCanvas({
           </h3>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             <span className="font-mono font-medium text-blue-600 dark:text-sky-400">
-              {offsetText}
+              {showImgwGrsVideo && activeGrsFrame ? activeGrsFrame.label : offsetText}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {provider === 'open-meteo'
+              {provider === 'imgw'
+                ? showImgwGrsVideo
+                  ? tr('IMGW-PIB · RainGRS 10m', 'IMGW-PIB · RainGRS 10m')
+                  : tr('IMGW-PIB · INCA / RainGRS', 'IMGW-PIB · INCA / RainGRS')
+                : provider === 'open-meteo'
                 ? tr('RainViewer Live Radar', 'Radar na żywo RainViewer')
                 : openWeatherConfigured
                 ? tr('OpenWeatherMap Radar', 'Radar OpenWeatherMap')
@@ -477,6 +510,21 @@ export function RainRadarCanvas({
             </button>
           ) : (
             <>
+              {hasImgwGrs && (
+                <button
+                  type="button"
+                  onClick={() => setShowImgwGrsVideo((v) => !v)}
+                  aria-pressed={showImgwGrsVideo}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-[14px] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    showImgwGrsVideo
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>RainGRS 10m</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowRoads((v) => !v)}
@@ -513,8 +561,23 @@ export function RainRadarCanvas({
         <canvas
           ref={canvasRef}
           onClick={handleCanvasClick}
-          className={`absolute inset-0 w-full h-full block ${compact ? 'cursor-pointer' : 'cursor-crosshair'}`}
+          className={`absolute inset-0 w-full h-full block ${compact ? 'cursor-pointer' : 'cursor-crosshair'} ${
+            showImgwGrsVideo && activeGrsFrame ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         />
+
+        {showImgwGrsVideo && activeGrsFrame && (
+          <div className="absolute inset-0 bg-[#0B111C] flex items-center justify-center overflow-hidden">
+            <img
+              src={`/api/radar/imgw-grs/${encodeURIComponent(activeGrsFrame.key)}`}
+              alt={`IMGW-PIB RainGRS 10m ${activeGrsFrame.label}`}
+              className={`max-h-full max-w-full object-contain transition-transform duration-200 ${grsScaleClass}`}
+            />
+            <div className="absolute left-4 top-4 px-3 py-1.5 rounded-[12px] bg-[#0F1520]/85 backdrop-blur-md border border-white/10 text-xs font-medium text-slate-100 tabular-nums">
+              IMGW-PIB · RainGRS 10m · {activeGrsFrame.label}
+            </div>
+          </div>
+        )}
 
         {/* Floating Zoom Controls (Full mode only) */}
         {!compact && (

@@ -28,6 +28,11 @@ enum class WeatherProvider(
         displayName = "Open-Meteo + RainViewer",
         radarLabel = "RainViewer",
     ),
+    IMGW(
+        shortLabel = "IMGW-PIB",
+        displayName = "IMGW-PIB (RainGRS)",
+        radarLabel = "IMGW RainGRS",
+    ),
     OPEN_WEATHER_MAP(
         shortLabel = "OpenWeather",
         displayName = "OpenWeatherMap",

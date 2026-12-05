@@ -3,6 +3,7 @@ import type {
   DayRainSlot,
   DayTempSlot,
   HourlyForecastItem,
+  ImgwRadarManifest,
   ProviderAvailability,
   RainMinutePoint,
   RainViewerManifest,
@@ -10,6 +11,7 @@ import type {
   WeatherCityData,
   WeatherCondition,
   WeatherProvider,
+  WiperSpeed,
 } from '../types/weather';
 import { classifyRainIntensity, getWiperForRain } from '../data/weatherData';
 import {
@@ -796,6 +798,105 @@ async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<st
   return (await res.json()) as Record<string, unknown>;
 }
 
+interface ImgwStationPayload {
+  name: string;
+  tempC: number | null;
+  rain10MinMm: number | null;
+  windMs: number | null;
+  gustMs: number | null;
+  windDirDeg: number | null;
+  humidity: number | null;
+}
+
+function applyImgwStationOverlay(
+  base: WeatherCityData,
+  station?: ImgwStationPayload | null
+): WeatherCityData {
+  if (!station) {
+    return {
+      ...base,
+      dataSource: 'imgw',
+      apiVersion: 'IMGW-PIB (RainGRS)',
+    };
+  }
+  const liveTemp = station.tempC !== null ? Math.round(station.tempC) : base.current.tempC;
+  const liveRainMmH =
+    station.rain10MinMm !== null
+      ? Number(Math.max(0, station.rain10MinMm * 6).toFixed(1))
+      : base.current.rainRateMmH;
+  const liveWindKmh =
+    station.windMs !== null ? Math.round(station.windMs * 3.6) : base.current.windKmh;
+  const liveGustKmh =
+    station.gustMs !== null
+      ? Math.max(liveWindKmh, Math.round(station.gustMs * 3.6))
+      : base.current.windGustKmh;
+  const liveWindDir =
+    station.windDirDeg !== null ? degToCompass(station.windDirDeg) : base.current.windDirection;
+  const liveHumidity =
+    station.humidity !== null ? Math.max(1, Math.min(100, Math.round(station.humidity))) : base.current.humidity;
+
+  const updatedCondition: WeatherCondition =
+    liveRainMmH >= 6.0
+      ? 'heavy-rain'
+      : liveRainMmH >= 1.2
+      ? 'rain'
+      : liveRainMmH >= 0.2
+      ? 'drizzle'
+      : base.current.condition;
+
+  const updatedRoad: RoadCondition =
+    liveRainMmH >= 5.5
+      ? 'Standing Water'
+      : liveRainMmH >= 1.5
+      ? 'Wet'
+      : liveRainMmH >= 0.2
+      ? 'Damp'
+      : base.current.roadCondition;
+
+  const updatedWipers: WiperSpeed =
+    liveRainMmH >= 5.5
+      ? 'High'
+      : liveRainMmH >= 1.5
+      ? 'Normal'
+      : liveRainMmH >= 0.2
+      ? 'Intermittent'
+      : base.current.wiperRecommendation;
+
+  const updatedNowcast =
+    station.rain10MinMm !== null && base.nowcast60m.length > 0
+      ? base.nowcast60m.map((pt, idx) =>
+          idx === 0
+            ? {
+                ...pt,
+                mmPerHour: liveRainMmH,
+                probability: liveRainMmH >= 0.2 ? Math.max(pt.probability, 85) : pt.probability,
+              }
+            : pt
+        )
+      : base.nowcast60m;
+
+  return {
+    ...base,
+    dataSource: 'imgw',
+    apiVersion: `IMGW-PIB · ${station.name}`,
+    current: {
+      ...base.current,
+      tempC: liveTemp,
+      highC: Math.max(base.current.highC, liveTemp),
+      lowC: Math.min(base.current.lowC, liveTemp),
+      condition: updatedCondition,
+      rainRateMmH: liveRainMmH,
+      roadCondition: updatedRoad,
+      wiperRecommendation: updatedWipers,
+      windKmh: liveWindKmh,
+      windGustKmh: liveGustKmh,
+      windDirection: liveWindDir,
+      humidity: liveHumidity,
+    },
+    nowcast60m: updatedNowcast,
+  };
+}
+
 export async function fetchLiveWeatherForCity(
   city: WeatherCityData,
   provider: WeatherProvider
@@ -816,6 +917,7 @@ export async function fetchLiveWeatherForCity(
         message?: string;
         apiVersion?: string;
         payload?: Record<string, unknown>;
+        imgwStation?: ImgwStationPayload | null;
       };
 
       if (!res.ok) {
@@ -830,6 +932,15 @@ export async function fetchLiveWeatherForCity(
           city: normalizeOpenMeteo(json.payload, city),
           provider: 'open-meteo',
           apiVersion: 'Open-Meteo + RainViewer',
+        };
+      }
+
+      if (provider === 'imgw' && json.payload) {
+        const normalized = normalizeOpenMeteo(json.payload, city);
+        return {
+          city: applyImgwStationOverlay(normalized, json.imgwStation),
+          provider: 'imgw',
+          apiVersion: 'IMGW-PIB (RainGRS)',
         };
       }
 
@@ -866,11 +977,78 @@ export async function fetchLiveWeatherForCity(
   }
 
   const directPayload = await fetchDirectOpenMeteo(lat, lng);
+  const baseCity = normalizeOpenMeteo(directPayload, city);
+  if (provider === 'imgw') {
+    return {
+      city: applyImgwStationOverlay(baseCity, null),
+      provider: 'imgw',
+      apiVersion: 'IMGW-PIB (RainGRS)',
+    };
+  }
   return {
-    city: normalizeOpenMeteo(directPayload, city),
+    city: baseCity,
     provider: 'open-meteo',
     apiVersion: 'Open-Meteo + RainViewer',
   };
+}
+
+let cachedImgwManifest: ImgwRadarManifest | null = null;
+
+export async function fetchImgwRadarManifest(): Promise<ImgwRadarManifest | null> {
+  if (cachedImgwManifest && Date.now() - cachedImgwManifest.fetchedAt < 180_000) {
+    return cachedImgwManifest;
+  }
+  try {
+    const res = await fetch('/api/radar/imgw', { headers: { Accept: 'application/json' } });
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+      const data = (await res.json()) as ImgwRadarManifest;
+      if (Array.isArray(data.incaFrames) || Array.isArray(data.grsFrames)) {
+        cachedImgwManifest = {
+          incaFrames: Array.isArray(data.incaFrames) ? data.incaFrames : [],
+          grsFrames: Array.isArray(data.grsFrames) ? data.grsFrames : [],
+          fetchedAt: Date.now(),
+        };
+        return cachedImgwManifest;
+      }
+    }
+  } catch {
+    // fallback directly to IMGW tilesources TMS XML (CORS *)
+  }
+
+  try {
+    const res = await fetch('https://tilesources-a.imgw.pl/vector/tms.xml');
+    if (res.ok) {
+      const xml = await res.text();
+      const re = /title="(inca-prec-0-sfc-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z)"/g;
+      const now = Date.now();
+      const all: Array<{ time: number; layer: string; isNowcast: boolean }> = [];
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(xml)) !== null) {
+        const tsMs = Date.UTC(
+          Number(m[2]),
+          Number(m[3]) - 1,
+          Number(m[4]),
+          Number(m[5]),
+          Number(m[6]),
+          Number(m[7])
+        );
+        all.push({ time: Math.floor(tsMs / 1000), layer: m[1], isNowcast: tsMs > now });
+      }
+      all.sort((a, b) => a.time - b.time);
+      const minW = Math.floor((now - 45 * 60_000) / 1000);
+      const maxW = Math.floor((now + 110 * 60_000) / 1000);
+      const windowed = all.filter((f) => f.time >= minW && f.time <= maxW);
+      cachedImgwManifest = {
+        incaFrames: windowed.length > 0 ? windowed : all.slice(-12),
+        grsFrames: [],
+        fetchedAt: now,
+      };
+      return cachedImgwManifest;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 // Cached RainViewer manifest (valid 3 minutes)

@@ -92,7 +92,7 @@ private data class CarUiTheme(
                 hudBg = Color.argb(232, 21, 26, 35),
                 hudStroke = Color.argb(36, 255, 255, 255),
                 vehicleDiscBg = Color.parseColor("#0B0E14"),
-                dryStatus = Color.parseColor("#34D399"),
+                dryStatus = Color.parseColor("#F8FAFC"),
                 warnStatus = Color.parseColor("#F59E0B"),
             )
         } else {
@@ -122,7 +122,7 @@ private data class CarUiTheme(
                 hudBg = Color.argb(242, 255, 255, 255),
                 hudStroke = Color.argb(34, 15, 23, 42),
                 vehicleDiscBg = Color.WHITE,
-                dryStatus = Color.parseColor("#059669"),
+                dryStatus = Color.parseColor("#0F172A"),
                 warnStatus = Color.parseColor("#B45309"),
             )
         }
@@ -1042,13 +1042,14 @@ class OneUiCarSurfaceRenderer(
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (h * 0.112f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14f))
+            textSize = (h * 0.118f).coerceIn(m.sp(14f, 13f), m.sp(18.5f, 15f))
             textAlign = Paint.Align.RIGHT
         }
 
         val headerY = rect.top + p + titlePaint.textSize * 0.85f
         val subStr = AppStrings.tr("Temp · Rain %", "Temp. · Deszcz %")
-        val subW = subPaint.measureText(subStr) + m.u(8f)
+        val subMaxW = (innerW * 0.44f).coerceAtLeast(40f)
+        val subW = min(subPaint.measureText(subStr), subMaxW) + m.u(10f)
         drawFittedText(
             canvas,
             AppStrings.tr("Next $maxSlots Hours", "Kolejne $maxSlots godz."),
@@ -1056,16 +1057,16 @@ class OneUiCarSurfaceRenderer(
             headerY,
             titlePaint,
             (innerW - subW).coerceAtLeast(40f),
-            m.sp(14.5f, 13.5f),
+            m.sp(15f, 14f),
         )
-        canvas.drawText(subStr, right, headerY, subPaint)
+        drawFittedText(canvas, subStr, right, headerY, subPaint, subMaxW, m.sp(12.5f, 11.5f))
 
         val count = slots.size.coerceAtLeast(1)
         val slotGap = m.u(6f).coerceIn(4f, 12f)
         val slotW = ((innerW - slotGap * (count - 1)) / count).coerceAtLeast(32f)
-        val slotTop = headerY + m.u(8f).coerceAtLeast(6f)
+        val slotTop = headerY + titlePaint.textSize * 0.28f + m.u(6f).coerceAtLeast(5f)
         val advisoryH = if (showAdvisory) {
-            (h * 0.17f).safeCoerceIn(m.u(22f).coerceAtLeast(18f), m.u(36f).coerceAtLeast(26f))
+            (h * 0.17f).safeCoerceIn(m.sp(22f, 18f), m.sp(40f, 28f))
         } else {
             0f
         }
@@ -1076,21 +1077,32 @@ class OneUiCarSurfaceRenderer(
         val slotBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.slotBg }
         val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
-            textSize = (slotH * 0.195f).coerceIn(m.sp(13f, 12f), m.sp(17f, 14f))
+            textSize = (slotH * 0.21f).coerceIn(m.sp(14.5f, 13f), m.sp(18.5f, 15.5f))
             textAlign = Paint.Align.CENTER
         }
         val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
-            textSize = (slotH * 0.27f).coerceIn(m.sp(17.5f, 15.5f), m.sp(24f, 19f))
+            textSize = (slotH * 0.30f).coerceIn(m.sp(19.5f, 17f), m.sp(26.5f, 21f))
             typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
         val chancePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.rainAccent
-            textSize = (slotH * 0.195f).coerceIn(m.sp(13f, 12f), m.sp(17f, 14f))
+            textSize = (slotH * 0.21f).coerceIn(m.sp(14.5f, 13f), m.sp(18.5f, 15.5f))
             typeface = boldTypeface
             textAlign = Paint.Align.CENTER
         }
+
+        val innerPadY = (slotH * 0.08f).safeCoerceIn(m.u(6f), m.u(13f))
+        val timeY = slotTop + innerPadY + timePaint.textSize * 0.84f
+        val chanceY = slotBottom - innerPadY - chancePaint.textSize * 0.08f
+        val tempGap = (slotH * 0.055f).coerceAtLeast(m.u(4f))
+        val tempY = (chanceY - chancePaint.textSize * 0.92f - tempGap).coerceAtLeast(timeY + tempPaint.textSize * 1.15f)
+        val iconBandTop = timeY + timePaint.textSize * 0.16f
+        val iconBandBottom = tempY - tempPaint.textSize * 0.78f
+        val iconBandH = (iconBandBottom - iconBandTop).coerceAtLeast(16f)
+        val glyphSize = min(slotH * 0.29f, min(slotW * 0.54f, iconBandH * 0.84f)).coerceAtLeast(16f)
+        val baseGlyphCy = (iconBandTop + iconBandBottom) * 0.5f
 
         slots.forEachIndexed { idx, slot ->
             val sx = left + idx * (slotW + slotGap)
@@ -1099,30 +1111,35 @@ class OneUiCarSurfaceRenderer(
 
             val cx = sr.centerX()
             val lbl = compactHourLabel(slot.time, narrowSlot)
-            drawFittedText(canvas, lbl, cx, sr.top + m.u(4f).coerceAtLeast(3f) + timePaint.textSize, timePaint, slotW - m.u(4f), m.sp(11f, 10.5f))
+            drawFittedText(canvas, lbl, cx, timeY, timePaint, slotW - m.u(6f), m.sp(12f, 11f))
 
-            val glyphSize = (slotH * 0.27f).coerceAtMost(slotW * 0.48f).coerceAtLeast(16f)
-            drawOneUiWeatherGlyph(canvas, cx, sr.top + slotH * 0.44f, glyphSize, slot.condition, onLightSurface = !theme.isDark)
+            val glyphYOffset = if (slot.condition == WeatherCondition.CLOUDY || slot.condition == WeatherCondition.FOG) {
+                glyphSize * 0.06f
+            } else {
+                0f
+            }
+            drawOneUiWeatherGlyph(canvas, cx, baseGlyphCy + glyphYOffset, glyphSize, slot.condition, onLightSurface = !theme.isDark)
 
             drawFittedText(
                 canvas,
                 WeatherFormatters.formatTempShort(slot.tempC, units),
                 cx,
-                sr.bottom - chancePaint.textSize * 1.38f - m.u(3f).coerceAtLeast(2f),
+                tempY,
                 tempPaint,
-                slotW - m.u(4f),
-                m.sp(13.5f, 12.5f),
+                slotW - m.u(6f),
+                m.sp(15f, 13.5f),
             )
-            drawFittedText(canvas, "${slot.rainChance}%", cx, sr.bottom - m.u(4f).coerceAtLeast(3f), chancePaint, slotW - m.u(4f), m.sp(11f, 10.5f))
+            drawFittedText(canvas, "${slot.rainChance}%", cx, chanceY, chancePaint, slotW - m.u(6f), m.sp(12f, 11f))
         }
 
         if (showAdvisory) {
             val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.advisoryText
-                textSize = (h * 0.115f).coerceIn(m.sp(14f, 13f), m.sp(18f, 14.5f))
+                textSize = (h * 0.135f).coerceIn(m.sp(16f, 14.5f), m.sp(21f, 17f))
                 typeface = boldTypeface
             }
-            drawFittedText(canvas, city.drivingAdvisory, left, rect.bottom - p * 0.60f, advPaint, innerW, m.sp(12.5f, 11.5f))
+            val advCenterY = (slotBottom + (rect.bottom - p * 0.25f)) * 0.5f
+            drawFittedText(canvas, city.drivingAdvisory, left, advCenterY + advPaint.textSize * 0.34f, advPaint, innerW, m.sp(14f, 13f))
         }
     }
 

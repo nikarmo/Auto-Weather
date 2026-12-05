@@ -1,4 +1,4 @@
-import type { RainViewerManifest, WeatherProvider } from '../types/weather';
+import type { ImgwRadarManifest, RainViewerManifest, WeatherProvider } from '../types/weather';
 import { latLngToTile } from './weatherApi';
 
 type CacheEntry =
@@ -42,7 +42,7 @@ export interface TileLayerDrawResult {
 }
 
 /**
- * Draws real CartoDB Day/Night basemap tiles + live RainViewer or OpenWeatherMap radar tiles
+ * Draws real Esri Day/Night basemap tiles + live RainViewer, IMGW-PIB INCA/RainGRS, or OpenWeatherMap radar tiles
  * directly onto an HTML5 Canvas centered at (lat, lng).
  */
 export function drawLiveMapAndRadarTiles(
@@ -57,7 +57,8 @@ export function drawLiveMapAndRadarTiles(
   rainViewerManifest: RainViewerManifest | null,
   offsetMinutes: number,
   openWeatherConfigured: boolean,
-  onTileLoaded?: () => void
+  onTileLoaded?: () => void,
+  imgwManifest?: ImgwRadarManifest | null
 ): TileLayerDrawResult {
   const z = Math.max(5, Math.min(9, Math.round(6 + (zoomFactor - 1) * 2)));
   const tileSize = 256;
@@ -79,8 +80,9 @@ export function drawLiveMapAndRadarTiles(
   let drewBasemap = false;
   let drewRadar = false;
 
-  // Select RainViewer frame corresponding to timeline offset (-30m .. +90m -> 0 .. frames.length-1)
+  // Select RainViewer or IMGW INCA frame corresponding to timeline offset (-30m .. +90m)
   let activeFramePath: string | null = null;
+  let activeImgwLayer: string | null = null;
   let activeFrameTimeLabel: string | undefined;
   if (provider === 'open-meteo' && rainViewerManifest && rainViewerManifest.frames.length > 0) {
     const norm = Math.max(0, Math.min(1, (offsetMinutes + 30) / 120));
@@ -94,6 +96,18 @@ export function drawLiveMapAndRadarTiles(
     const hh = String(frameDate.getHours()).padStart(2, '0');
     const mm = String(frameDate.getMinutes()).padStart(2, '0');
     activeFrameTimeLabel = `${hh}:${mm}${frame.isNowcast ? ' (Nowcast)' : ''}`;
+  } else if (provider === 'imgw' && imgwManifest && imgwManifest.incaFrames.length > 0) {
+    const norm = Math.max(0, Math.min(1, (offsetMinutes + 30) / 120));
+    const idx = Math.min(
+      imgwManifest.incaFrames.length - 1,
+      Math.floor(norm * imgwManifest.incaFrames.length)
+    );
+    const frame = imgwManifest.incaFrames[idx];
+    activeImgwLayer = frame.layer;
+    const frameDate = new Date(frame.time * 1000);
+    const hh = String(frameDate.getHours()).padStart(2, '0');
+    const mm = String(frameDate.getMinutes()).padStart(2, '0');
+    activeFrameTimeLabel = `${hh}:${mm}${frame.isNowcast ? ' (INCA)' : ''}`;
   }
 
   for (let dx = -tilesX; dx <= tilesX; dx++) {
@@ -127,6 +141,16 @@ export function drawLiveMapAndRadarTiles(
           ctx.save();
           ctx.globalAlpha = isDark ? 0.74 : 0.68;
           ctx.drawImage(rvImg, drawX, drawY, tileSize, tileSize);
+          ctx.restore();
+          drewRadar = true;
+        }
+      } else if (provider === 'imgw' && activeImgwLayer) {
+        const imgwUrl = `https://tilesources-a.imgw.pl/tiles/${activeImgwLayer}/${z}/${x}/${y}.png`;
+        const imgwImg = requestTile(imgwUrl, onTileLoaded);
+        if (imgwImg) {
+          ctx.save();
+          ctx.globalAlpha = isDark ? 0.78 : 0.72;
+          ctx.drawImage(imgwImg, drawX, drawY, tileSize, tileSize);
           ctx.restore();
           drewRadar = true;
         }

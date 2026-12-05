@@ -23,6 +23,172 @@ const OWM_REVERSE_GEOCODE_BASE = 'https://api.openweathermap.org/geo/1.0/reverse
 const OWM_TILE_BASE = 'https://tile.openweathermap.org/map/precipitation_new';
 const NOMINATIM_SEARCH_BASE = 'https://nominatim.openstreetmap.org/search';
 const NOMINATIM_REVERSE_BASE = 'https://nominatim.openstreetmap.org/reverse';
+const IMGW_METEO_URL = 'https://danepubliczne.imgw.pl/api/data/meteo';
+const IMGW_TMS_XML_URL = 'https://tilesources-a.imgw.pl/vector/tms.xml';
+const IMGW_GRS_BASE_URL = 'https://modele.imgw.pl/wp-content/uploads/production/GRS';
+
+interface ImgwStationRecord {
+  name: string;
+  lat: number;
+  lng: number;
+  tempC: number | null;
+  rain10MinMm: number | null;
+  windMs: number | null;
+  gustMs: number | null;
+  windDirDeg: number | null;
+  humidity: number | null;
+}
+
+let cachedImgwStations: ImgwStationRecord[] = [];
+let cachedImgwStationsAt = 0;
+let cachedImgwRadarManifest: {
+  incaFrames: Array<{ time: number; layer: string; isNowcast: boolean }>;
+  grsFrames: Array<{ time: number; key: string; label: string }>;
+  fetchedAt: number;
+} | null = null;
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+function parseOptionalNum(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function formatImgwStationName(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .split(/(\s+|-)/)
+    .map((part) => (part.length > 0 && !/^[\s-]+$/.test(part) ? part[0].toUpperCase() + part.slice(1) : part))
+    .join('');
+}
+
+async function getImgwStationsCached(): Promise<ImgwStationRecord[]> {
+  const now = Date.now();
+  if (cachedImgwStations.length > 0 && now - cachedImgwStationsAt < 300_000) {
+    return cachedImgwStations;
+  }
+  const upstream = await fetchJsonWithTimeout(IMGW_METEO_URL, 9000);
+  if (upstream.status >= 200 && upstream.status < 300 && Array.isArray(upstream.data)) {
+    const parsed: ImgwStationRecord[] = [];
+    for (const item of upstream.data as Array<Record<string, unknown>>) {
+      const lat = parseOptionalNum(item.lat);
+      const lng = parseOptionalNum(item.lon);
+      const rawName = typeof item.nazwa_stacji === 'string' ? item.nazwa_stacji.trim() : '';
+      if (lat === null || lng === null || !rawName) continue;
+      parsed.push({
+        name: formatImgwStationName(rawName),
+        lat,
+        lng,
+        tempC: parseOptionalNum(item.temperatura_powietrza),
+        rain10MinMm: parseOptionalNum(item.opad_10min),
+        windMs: parseOptionalNum(item.wiatr_srednia_predkosc),
+        gustMs: parseOptionalNum(item.wiatr_poryw_10min) ?? parseOptionalNum(item.wiatr_predkosc_maksymalna),
+        windDirDeg: parseOptionalNum(item.wiatr_kierunek),
+        humidity: parseOptionalNum(item.wilgotnosc_wzgledna),
+      });
+    }
+    if (parsed.length > 0) {
+      cachedImgwStations = parsed;
+      cachedImgwStationsAt = now;
+    }
+  }
+  return cachedImgwStations;
+}
+
+async function getImgwRadarManifestCached() {
+  const now = Date.now();
+  if (cachedImgwRadarManifest && now - cachedImgwRadarManifest.fetchedAt < 180_000) {
+    return cachedImgwRadarManifest;
+  }
+
+  const incaFrames: Array<{ time: number; layer: string; isNowcast: boolean }> = [];
+  const grsFrames: Array<{ time: number; key: string; label: string }> = [];
+
+  // 1. Parse live IMGW INCA 10-min precipitation tiles from tilesources-a.imgw.pl
+  const tmsController = new AbortController();
+  const tmsTimer = setTimeout(() => tmsController.abort(), 8000);
+  try {
+    const tmsRes = await fetch(IMGW_TMS_XML_URL, { signal: tmsController.signal });
+    if (tmsRes.ok) {
+      const xml = await tmsRes.text();
+      const re = /title="(inca-prec-0-sfc-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z)"/g;
+      const all: Array<{ time: number; layer: string; isNowcast: boolean }> = [];
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(xml)) !== null) {
+        const layer = m[1];
+        const tsMs = Date.UTC(
+          Number(m[2]),
+          Number(m[3]) - 1,
+          Number(m[4]),
+          Number(m[5]),
+          Number(m[6]),
+          Number(m[7])
+        );
+        const timeSec = Math.floor(tsMs / 1000);
+        all.push({ time: timeSec, layer, isNowcast: tsMs > now });
+      }
+      all.sort((a, b) => a.time - b.time);
+      const minWindow = Math.floor((now - 45 * 60_000) / 1000);
+      const maxWindow = Math.floor((now + 110 * 60_000) / 1000);
+      const windowed = all.filter((f) => f.time >= minWindow && f.time <= maxWindow);
+      const chosen = windowed.length > 0 ? windowed : all.slice(-12);
+      incaFrames.push(...chosen);
+    }
+  } catch {
+    // ignore transient TMS failure
+  } finally {
+    clearTimeout(tmsTimer);
+  }
+
+  // 2. Probe live IMGW RainGRS 10-min frames (VIDEO_GRS10) from modele.imgw.pl
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const floored = Math.floor(now / 600_000) * 600_000;
+  const candidateDates: Array<{ ms: number; key: string; label: string }> = [];
+  for (let i = 0; i < 10; i++) {
+    const ms = floored - i * 600_000;
+    const d = new Date(ms);
+    const key = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}_${pad(
+      d.getUTCHours()
+    )}_${pad(d.getUTCMinutes())}_00`;
+    const label = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+    candidateDates.push({ ms, key, label });
+  }
+  const probeResults = await Promise.all(
+    candidateDates.map(async (c) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const r = await fetch(`${IMGW_GRS_BASE_URL}/RAIN_GRS_GRS_10_${c.key}.jpg`, {
+          method: 'HEAD',
+          signal: ctrl.signal,
+        });
+        return r.ok ? { time: Math.floor(c.ms / 1000), key: c.key, label: c.label } : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    })
+  );
+  const validGrs = probeResults
+    .filter((x): x is { time: number; key: string; label: string } => x !== null)
+    .sort((a, b) => a.time - b.time)
+    .slice(-6);
+  grsFrames.push(...validGrs);
+
+  cachedImgwRadarManifest = { incaFrames, grsFrames, fetchedAt: now };
+  return cachedImgwRadarManifest;
+}
 function parseLang(raw: unknown): 'pl' | 'en' {
   return raw === 'pl' ? 'pl' : 'en';
 }
@@ -93,9 +259,14 @@ async function startServer() {
     });
   });
 
-  // 2. Live Weather proxy (Open-Meteo or OpenWeatherMap)
+  // 2. Live Weather proxy (Open-Meteo, IMGW-PIB, or OpenWeatherMap)
   app.get('/api/weather', async (req: Request, res: Response) => {
-    const provider = req.query.provider === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+    const provider =
+      req.query.provider === 'openweathermap'
+        ? 'openweathermap'
+        : req.query.provider === 'imgw'
+        ? 'imgw'
+        : 'open-meteo';
     const lang = parseLang(req.query.lang);
     const lat = parseFiniteCoord(req.query.lat, -90, 90);
     const lng = parseFiniteCoord(req.query.lng, -180, 180);
@@ -106,7 +277,7 @@ async function startServer() {
     }
 
     try {
-      if (provider === 'open-meteo') {
+      if (provider === 'open-meteo' || provider === 'imgw') {
         const url = new URL(OPEN_METEO_WEATHER_BASE);
         url.searchParams.set('latitude', lat.toFixed(4));
         url.searchParams.set('longitude', lng.toFixed(4));
@@ -141,13 +312,33 @@ async function startServer() {
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
         );
 
-        const upstream = await fetchJsonWithTimeout(url.toString());
+        const [upstream, imgwStations] = await Promise.all([
+          fetchJsonWithTimeout(url.toString()),
+          provider === 'imgw' ? getImgwStationsCached().catch(() => []) : Promise.resolve([]),
+        ]);
         if (upstream.status < 200 || upstream.status >= 300) {
           res.status(502).json({ error: 'Open-Meteo service unavailable.' });
           return;
         }
+        let imgwStation: ImgwStationRecord | null = null;
+        if (provider === 'imgw' && imgwStations.length > 0) {
+          let bestDist = 85;
+          for (const st of imgwStations) {
+            if (st.tempC === null && st.rain10MinMm === null) continue;
+            const d = haversineKm(lat, lng, st.lat, st.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              imgwStation = st;
+            }
+          }
+        }
         res.setHeader('Cache-Control', 'public, max-age=180');
-        res.json({ provider: 'open-meteo', apiVersion: 'v1', payload: upstream.data });
+        res.json({
+          provider,
+          apiVersion: provider === 'imgw' ? 'imgw-pib-v1' : 'v1',
+          payload: upstream.data,
+          imgwStation,
+        });
         return;
       }
 
@@ -234,6 +425,45 @@ async function startServer() {
       res.json(upstream.data);
     } catch {
       res.status(502).json({ error: 'Unable to fetch RainViewer manifest.' });
+    }
+  });
+
+  // 3b. IMGW-PIB live INCA + RainGRS 10m (VIDEO_GRS10) radar manifest
+  app.get('/api/radar/imgw', async (_req: Request, res: Response) => {
+    try {
+      const manifest = await getImgwRadarManifestCached();
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.json(manifest);
+    } catch {
+      res.status(502).json({ error: 'Unable to fetch IMGW-PIB radar manifest.' });
+    }
+  });
+
+  // 3c. IMGW-PIB RainGRS 10m frame proxy (strict timestamp key validation prevents SSRF)
+  app.get('/api/radar/imgw-grs/:key', async (req: Request, res: Response) => {
+    const key = typeof req.params.key === 'string' ? req.params.key : '';
+    if (!/^\d{4}-\d{2}-\d{2}_\d{2}_\d{2}_00$/.test(key)) {
+      res.status(400).json({ error: 'Invalid IMGW RainGRS timestamp key.' });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const upstream = await fetch(`${IMGW_GRS_BASE_URL}/RAIN_GRS_GRS_10_${key}.jpg`, {
+        signal: controller.signal,
+      });
+      if (!upstream.ok) {
+        res.status(502).end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      res.send(buf);
+    } catch {
+      res.status(502).end();
+    } finally {
+      clearTimeout(timer);
     }
   });
 

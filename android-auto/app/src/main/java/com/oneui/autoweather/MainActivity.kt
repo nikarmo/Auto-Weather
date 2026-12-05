@@ -129,6 +129,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val radarBundle by MockWeatherRepository.radarBundle.collectAsState()
     val forceGpsOnStart by MockWeatherRepository.forceGpsOnStart.collectAsState()
     val gpsRefreshIntervalMin by MockWeatherRepository.gpsRefreshIntervalMin.collectAsState()
+    val customOwmApiKey by MockWeatherRepository.customOpenWeatherApiKey.collectAsState()
 
     var activeTab by remember { mutableStateOf(MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
@@ -257,7 +258,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = AppStrings.tr("Auto Weather", "Pogoda Auto"),
+                            text = "Auto Weather",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
@@ -468,12 +469,14 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     isLocating = isLocating,
                     forceGpsOnStart = forceGpsOnStart,
                     gpsRefreshIntervalMin = gpsRefreshIntervalMin,
+                    customOwmApiKey = customOwmApiKey,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
                     onTriggerGps = { triggerCurrentLocationCheck() },
                     onToggleForceGpsOnStart = { MockWeatherRepository.setForceGpsOnStart(it) },
                     onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
+                    onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSelectCity = { cityId ->
                         stopVoice()
                         MockWeatherRepository.selectCity(cityId)

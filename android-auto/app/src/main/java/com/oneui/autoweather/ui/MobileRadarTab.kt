@@ -60,7 +60,10 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import com.oneui.autoweather.data.LiveWeatherApiClient
 
 @Composable
 fun MobileRadarTab(
@@ -75,9 +78,24 @@ fun MobileRadarTab(
     var zoom by remember { mutableFloatStateOf(1.0f) }
     var showWind by remember { mutableStateOf(true) }
     var showRings by remember { mutableStateOf(true) }
+    var showImgwGrsMap by remember(provider) { mutableStateOf(false) }
+    var imgwGrsBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var imgwGrsLabel by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(city.id, provider, palette.isDark) {
         MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark)
+    }
+
+    LaunchedEffect(provider, showImgwGrsMap) {
+        if (provider == WeatherProvider.IMGW && showImgwGrsMap) {
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching { LiveWeatherApiClient.fetchLatestImgwRainGrsBitmap() }.getOrNull()
+            }
+            if (fetched != null) {
+                imgwGrsBitmap = fetched.first
+                imgwGrsLabel = fetched.second
+            }
+        }
     }
 
     LaunchedEffect(isPlaying) {
@@ -150,6 +168,14 @@ fun MobileRadarTab(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (provider == WeatherProvider.IMGW) {
+                        RadarToggleChip(
+                            label = "RainGRS",
+                            active = showImgwGrsMap,
+                            palette = palette,
+                            onClick = { showImgwGrsMap = !showImgwGrsMap },
+                        )
+                    }
                     RadarToggleChip(
                         label = AppStrings.tr("Wind", "Wiatr"),
                         active = showWind,
@@ -175,7 +201,20 @@ fun MobileRadarTab(
                     .clipToBounds()
                     .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7)),
             ) {
-                if (liveBundle != null) {
+                val activeGrsBmp = imgwGrsBitmap?.takeIf { provider == WeatherProvider.IMGW && showImgwGrsMap && !it.isRecycled }
+                if (activeGrsBmp != null) {
+                    Image(
+                        bitmap = activeGrsBmp.asImageBitmap(),
+                        contentDescription = imgwGrsLabel ?: "IMGW RainGRS 10m",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = zoom,
+                                scaleY = zoom,
+                            ),
+                    )
+                } else if (liveBundle != null) {
                     Image(
                         bitmap = liveBundle.bitmap.asImageBitmap(),
                         contentDescription = AppStrings.tr("Live Rain Radar", "Radar opadów na żywo"),
@@ -189,10 +228,11 @@ fun MobileRadarTab(
                     )
                 }
 
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val baseScale = (minOf(size.width, size.height) * 0.5f) * zoom
+                if (activeGrsBmp == null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val baseScale = (minOf(size.width, size.height) * 0.5f) * zoom
 
                     // Fallback grid + drifting Doppler cells when tiles are loading/offline
                     if (liveBundle == null) {
@@ -299,6 +339,7 @@ fun MobileRadarTab(
                         close()
                     }
                     drawPath(navArrow, color = Color(0xFF3B82F6))
+                    }
                 }
 
                 // Floating Right-Side Zoom & Recenter Controls

@@ -28,8 +28,8 @@ android {
         applicationId = "com.oneui.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.3.5"
+        versionCode = 18
+        versionName = "1.3.7"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
     }

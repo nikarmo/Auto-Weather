@@ -14,6 +14,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
@@ -21,6 +22,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,6 +46,29 @@ object LiveWeatherApiClient {
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 10000
     private val SAFE_RV_PATH = Regex("^/v2/radar/[a-zA-Z0-9/_-]+$")
+    private val SAFE_IMGW_INCA_LAYER = Regex("^inca-prec-0-sfc-\\d{8}T\\d{6}Z$")
+    private val IMGW_TMS_INCA_REGEX = Regex("""title="(inca-prec-0-sfc-\d{8}T\d{6}Z)"""")
+
+    private data class ImgwStationObservation(
+        val name: String,
+        val lat: Double,
+        val lng: Double,
+        val tempC: Double?,
+        val rain10MinMm: Double?,
+        val windMs: Double?,
+        val gustMs: Double?,
+        val windDirDeg: Int?,
+        val humidity: Int?,
+    )
+
+    @Volatile
+    private var cachedImgwStations: List<ImgwStationObservation> = emptyList()
+    @Volatile
+    private var cachedImgwStationsAtMs: Long = 0L
+    @Volatile
+    private var cachedImgwIncaLayer: Pair<String, String>? = null
+    @Volatile
+    private var cachedImgwIncaAtMs: Long = 0L
 
     private val COMPASS_DIRS = listOf(
         "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -56,9 +82,15 @@ object LiveWeatherApiClient {
     ): WeatherCityData {
         return when (provider) {
             WeatherProvider.OPEN_METEO -> fetchOpenMeteo(baseCity)
+            WeatherProvider.IMGW -> fetchImgwPib(baseCity)
             WeatherProvider.OPEN_WEATHER_MAP -> {
                 if (owmApiKey.isBlank()) {
-                    throw IllegalStateException("OPENWEATHER_API_KEY is not configured in this APK build.")
+                    throw IllegalStateException(
+                        AppStrings.tr(
+                            "OpenWeatherMap API key is not set. Add it in Places → Settings.",
+                            "Brak klucza API OpenWeatherMap. Dodaj go w zakładce Miejsca.",
+                        )
+                    )
                 }
                 fetchOpenWeatherMap(baseCity, owmApiKey.trim())
             }
@@ -83,6 +115,7 @@ object LiveWeatherApiClient {
         val baseTy = floor(centerTy).toInt()
 
         var rvFrameUrlPrefix: String? = null
+        var imgwIncaLayer: String? = null
         var frameLabel = AppStrings.tr("Live", "Na żywo")
 
         if (provider == WeatherProvider.OPEN_METEO) {
@@ -90,6 +123,14 @@ object LiveWeatherApiClient {
             if (manifest != null) {
                 rvFrameUrlPrefix = manifest.first
                 frameLabel = manifest.second
+            }
+        } else if (provider == WeatherProvider.IMGW) {
+            val imgwLatest = runCatching { fetchImgwLatestIncaLayer() }.getOrNull()
+            if (imgwLatest != null) {
+                imgwIncaLayer = imgwLatest.first
+                frameLabel = "IMGW ${imgwLatest.second}"
+            } else {
+                frameLabel = "IMGW RainGRS"
             }
         } else if (owmApiKey.isNotBlank()) {
             frameLabel = AppStrings.tr("Live OWM", "OWM na żywo")
@@ -139,6 +180,8 @@ object LiveWeatherApiClient {
                 val radarUrl = when {
                     provider == WeatherProvider.OPEN_METEO && rvFrameUrlPrefix != null ->
                         "$rvFrameUrlPrefix/256/$zoom/$tx/$ty/2/1_1.png"
+                    provider == WeatherProvider.IMGW && imgwIncaLayer != null ->
+                        "https://tilesources-a.imgw.pl/tiles/$imgwIncaLayer/$zoom/$tx/$ty.png"
                     provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank() ->
                         "https://tile.openweathermap.org/map/precipitation_new/$zoom/$tx/$ty.png?appid=${
                             URLEncoder.encode(owmApiKey.trim(), "UTF-8")
@@ -194,6 +237,207 @@ object LiveWeatherApiClient {
         val fmt = SimpleDateFormat("HH:mm", Locale.US)
         val label = if (epochSec > 0L) fmt.format(Date(epochSec * 1000L)) else "Live"
         return "$host$path" to label
+    }
+
+    /**
+     * Fetches the latest IMGW-PIB INCA precipitation tile layer near the current UTC time
+     * from https://tilesources-a.imgw.pl/vector/tms.xml.
+     */
+    private fun fetchImgwLatestIncaLayer(): Pair<String, String>? {
+        val nowMs = System.currentTimeMillis()
+        val cached = cachedImgwIncaLayer
+        if (cached != null && (nowMs - cachedImgwIncaAtMs) < 180_000L) {
+            return cached
+        }
+        val resp = httpGetText("https://tilesources-a.imgw.pl/vector/tms.xml")
+        if (resp.first !in 200..299) return cached
+        val matches = IMGW_TMS_INCA_REGEX.findAll(resp.second).map { it.groupValues[1] }.toList()
+        if (matches.isEmpty()) return cached
+
+        val utcFmt = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val localFmt = SimpleDateFormat("HH:mm", Locale.US)
+
+        var bestLayer: String? = null
+        var bestDiff = Long.MAX_VALUE
+        var bestTimeMs = nowMs
+
+        for (layer in matches) {
+            if (!SAFE_IMGW_INCA_LAYER.matches(layer)) continue
+            val tsStr = layer.removePrefix("inca-prec-0-sfc-")
+            val parsedMs = runCatching { utcFmt.parse(tsStr)?.time }.getOrNull() ?: continue
+            val diff = kotlin.math.abs(parsedMs - nowMs)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                bestLayer = layer
+                bestTimeMs = parsedMs
+            }
+        }
+        val chosen = bestLayer ?: return cached
+        val result = chosen to localFmt.format(Date(bestTimeMs))
+        cachedImgwIncaLayer = result
+        cachedImgwIncaAtMs = nowMs
+        return result
+    }
+
+    /**
+     * Downloads the latest official IMGW-PIB RainGRS 10-min precipitation radar frame
+     * from https://modele.imgw.pl/wp-content/uploads/production/GRS/RAIN_GRS_GRS_10_YYYY-MM-DD_HH_MM_00.jpg.
+     */
+    fun fetchLatestImgwRainGrsBitmap(): Pair<Bitmap, String>? {
+        val nowMs = System.currentTimeMillis()
+        val flooredMs = (nowMs / 600_000L) * 600_000L
+        val utcFmt = SimpleDateFormat("yyyy-MM-dd_HH_mm", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val localFmt = SimpleDateFormat("HH:mm", Locale.US)
+
+        for (step in 0 until 10) {
+            val frameMs = flooredMs - step * 600_000L
+            val stamp = utcFmt.format(Date(frameMs))
+            val url = "https://modele.imgw.pl/wp-content/uploads/production/GRS/RAIN_GRS_GRS_10_${stamp}_00.jpg"
+            val bmp = downloadBitmap(url)
+            if (bmp != null) {
+                return bmp to "RainGRS ${localFmt.format(Date(frameMs))}"
+            }
+        }
+        return null
+    }
+
+    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2.0).pow(2.0) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2.0).pow(2.0)
+        return 2.0 * r * atan2(sqrt(a), sqrt(max(0.0, 1.0 - a)))
+    }
+
+    private fun fetchImgwStationsCached(): List<ImgwStationObservation> {
+        val nowMs = System.currentTimeMillis()
+        if (cachedImgwStations.isNotEmpty() && (nowMs - cachedImgwStationsAtMs) < 300_000L) {
+            return cachedImgwStations
+        }
+        val resp = httpGetText("https://danepubliczne.imgw.pl/api/data/meteo")
+        if (resp.first !in 200..299) return cachedImgwStations
+        val arr = runCatching { JSONArray(resp.second) }.getOrNull() ?: return cachedImgwStations
+        val parsed = ArrayList<ImgwStationObservation>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val lat = obj.optString("lat", "").toDoubleOrNull() ?: continue
+            val lng = obj.optString("lon", "").toDoubleOrNull() ?: continue
+            val rawName = obj.optString("nazwa_stacji", "").trim()
+            if (rawName.isEmpty()) continue
+            val prettyName = rawName.lowercase(Locale("pl", "PL"))
+                .split(" ", "-")
+                .joinToString(" ") { part ->
+                    part.replaceFirstChar { ch -> ch.titlecase(Locale("pl", "PL")) }
+                }
+            parsed.add(
+                ImgwStationObservation(
+                    name = prettyName,
+                    lat = lat,
+                    lng = lng,
+                    tempC = obj.optString("temperatura_powietrza", "").toDoubleOrNull(),
+                    rain10MinMm = obj.optString("opad_10min", "").toDoubleOrNull(),
+                    windMs = obj.optString("wiatr_srednia_predkosc", "").toDoubleOrNull(),
+                    gustMs = obj.optString("wiatr_poryw_10min", "").toDoubleOrNull()
+                        ?: obj.optString("wiatr_predkosc_maksymalna", "").toDoubleOrNull(),
+                    windDirDeg = obj.optString("wiatr_kierunek", "").toDoubleOrNull()?.roundToInt(),
+                    humidity = obj.optString("wilgotnosc_wzgledna", "").toDoubleOrNull()?.roundToInt(),
+                )
+            )
+        }
+        if (parsed.isNotEmpty()) {
+            cachedImgwStations = parsed
+            cachedImgwStationsAtMs = nowMs
+        }
+        return cachedImgwStations
+    }
+
+    /**
+     * IMGW-PIB (Poland) live 10-minute telemetry + RainGRS/INCA precipitation radar provider.
+     * Blends the nearest live IMGW-PIB telemetry station (within 85 km) with 7-day forecast curves.
+     */
+    private fun fetchImgwPib(baseCity: WeatherCityData): WeatherCityData {
+        val baseForecast = fetchOpenMeteo(baseCity)
+        val stations = runCatching { fetchImgwStationsCached() }.getOrDefault(emptyList())
+
+        var nearest: ImgwStationObservation? = null
+        var bestDistKm = 85.0
+        for (st in stations) {
+            val hasData = st.tempC != null || st.rain10MinMm != null
+            if (!hasData) continue
+            val dist = haversineKm(baseCity.lat, baseCity.lng, st.lat, st.lng)
+            if (dist < bestDistKm) {
+                bestDistKm = dist
+                nearest = st
+            }
+        }
+
+        if (nearest == null) {
+            return baseForecast.copy(
+                dataSourceLabel = AppStrings.tr("IMGW-PIB (RainGRS)", "IMGW-PIB (RainGRS)"),
+            )
+        }
+
+        val liveTemp = nearest.tempC?.roundToInt() ?: baseForecast.tempC
+        val liveRainMmH = nearest.rain10MinMm?.let { (it * 6.0).coerceAtLeast(0.0) } ?: baseForecast.rainRateMmH
+        val liveWindKmh = nearest.windMs?.let { (it * 3.6).roundToInt() } ?: baseForecast.windKmh
+        val liveGustKmh = nearest.gustMs?.let { (it * 3.6).roundToInt() }?.coerceAtLeast(liveWindKmh) ?: baseForecast.windGustKmh
+        val liveWindDir = nearest.windDirDeg?.let { compassDir(it) } ?: baseForecast.windDirection
+        val liveHumidity = nearest.humidity?.coerceIn(1, 100) ?: baseForecast.humidity
+
+        val updatedCondition = when {
+            liveRainMmH >= 6.0 -> WeatherCondition.HEAVY_RAIN
+            liveRainMmH >= 1.2 -> WeatherCondition.RAIN
+            liveRainMmH >= 0.2 -> WeatherCondition.DRIZZLE
+            else -> baseForecast.condition
+        }
+        val updatedRoad = when {
+            liveRainMmH >= 5.5 -> "Standing Water"
+            liveRainMmH >= 1.5 -> "Wet"
+            liveRainMmH >= 0.2 -> "Damp"
+            else -> baseForecast.roadCondition
+        }
+        val updatedWipers = when {
+            liveRainMmH >= 5.5 -> "High"
+            liveRainMmH >= 1.5 -> "Normal"
+            liveRainMmH >= 0.2 -> "Intermittent"
+            else -> baseForecast.wiperRecommendation
+        }
+
+        val updatedNowcast = if (baseForecast.nowcast60m.isNotEmpty() && nearest.rain10MinMm != null) {
+            baseForecast.nowcast60m.mapIndexed { idx, pt ->
+                if (idx == 0) {
+                    pt.copy(
+                        mmPerHour = (liveRainMmH * 10.0).roundToInt() / 10.0,
+                        probability = if (liveRainMmH >= 0.2) max(pt.probability, 85) else pt.probability,
+                    )
+                } else {
+                    pt
+                }
+            }
+        } else {
+            baseForecast.nowcast60m
+        }
+
+        return baseForecast.copy(
+            tempC = liveTemp,
+            highC = max(baseForecast.highC, liveTemp),
+            lowC = min(baseForecast.lowC, liveTemp),
+            condition = updatedCondition,
+            rainRateMmH = (liveRainMmH * 10.0).roundToInt() / 10.0,
+            roadCondition = updatedRoad,
+            wiperRecommendation = updatedWipers,
+            windKmh = liveWindKmh,
+            windGustKmh = liveGustKmh,
+            windDirection = liveWindDir,
+            humidity = liveHumidity,
+            nowcast60m = updatedNowcast,
+            dataSourceLabel = "IMGW-PIB · ${nearest.name}",
+        )
     }
 
     // -------------------------------------------------------------------------

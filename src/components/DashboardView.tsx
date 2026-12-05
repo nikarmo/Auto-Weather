@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   AutoView,
+  ImgwRadarManifest,
   RainViewerManifest,
   UnitSystem,
   WeatherCityData,
@@ -41,6 +42,7 @@ interface DashboardViewProps {
   isDark: boolean;
   provider: WeatherProvider;
   rainViewerManifest: RainViewerManifest | null;
+  imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
   onNavigate: (view: AutoView) => void;
 }
@@ -89,6 +91,7 @@ export function DashboardView({
   isDark,
   provider,
   rainViewerManifest,
+  imgwManifest = null,
   openWeatherConfigured,
   onNavigate,
 }: DashboardViewProps) {
@@ -206,6 +209,7 @@ export function DashboardView({
             isDark={isDark}
             provider={provider}
             rainViewerManifest={rainViewerManifest}
+            imgwManifest={imgwManifest}
             openWeatherConfigured={openWeatherConfigured}
             compact
             onExpand={() => onNavigate('radar')}

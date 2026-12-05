@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,12 +63,14 @@ fun MobilePlacesTab(
     isLocating: Boolean,
     forceGpsOnStart: Boolean,
     gpsRefreshIntervalMin: Int,
+    customOwmApiKey: String,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
     onTriggerGps: () -> Unit,
     onToggleForceGpsOnStart: (Boolean) -> Unit,
     onSelectGpsIntervalMin: (Int) -> Unit,
+    onSaveOwmApiKey: (String) -> Unit,
     onSelectCity: (String) -> Unit,
     onClearFeedback: () -> Unit,
     onSetFeedback: (String?) -> Unit,
@@ -73,6 +78,15 @@ fun MobilePlacesTab(
     var searchQuery by remember { mutableStateOf("") }
     var isSearchingPlaces by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
+    var apiKeyDraft by remember { mutableStateOf(customOwmApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+    var apiKeyFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(customOwmApiKey) {
+        if (apiKeyDraft != customOwmApiKey) {
+            apiKeyDraft = customOwmApiKey
+        }
+    }
 
     val currentGpsCity = cities.find { it.isCurrentLocation }
 
@@ -446,7 +460,7 @@ fun MobilePlacesTab(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 WeatherProvider.entries.forEach { option ->
                     val selected = option == provider
@@ -456,12 +470,12 @@ fun MobilePlacesTab(
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) palette.accentBlue else palette.slotBg)
                             .clickable { MockWeatherRepository.setProvider(option) }
-                            .padding(vertical = 12.dp, horizontal = 10.dp),
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = option.displayName,
-                            fontSize = 12.sp,
+                            text = option.shortLabel,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (selected) Color.White else palette.textPrimary,
                             maxLines = 1,
@@ -469,6 +483,162 @@ fun MobilePlacesTab(
                         )
                     }
                 }
+            }
+
+            // OpenWeatherMap API Key (saved locally & shared with Android Auto)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = AppStrings.tr("OpenWeatherMap API Key", "Klucz API OpenWeatherMap"),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = when {
+                            customOwmApiKey.isNotBlank() -> AppStrings.tr("Custom key saved", "Własny zapisany")
+                            MockWeatherRepository.hasBuildConfigOpenWeatherKey() -> AppStrings.tr("Built-in key", "Wbudowany")
+                            else -> AppStrings.tr("Not set", "Brak")
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (customOwmApiKey.isNotBlank() || MockWeatherRepository.hasBuildConfigOpenWeatherKey()) {
+                            palette.accentSky
+                        } else {
+                            palette.textMuted
+                        },
+                    )
+                }
+
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = {
+                        apiKeyDraft = it
+                        apiKeyFeedback = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    placeholder = {
+                        Text(
+                            AppStrings.tr("Paste OpenWeatherMap API key…", "Wklej klucz API OpenWeatherMap…"),
+                            fontSize = 12.sp,
+                            color = palette.textMuted,
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            onSaveOwmApiKey(apiKeyDraft)
+                            apiKeyFeedback = if (apiKeyDraft.trim().isNotEmpty()) {
+                                AppStrings.tr(
+                                    "API key saved & synced to Android Auto.",
+                                    "Klucz API zapisany i zsynchronizowany z Android Auto.",
+                                )
+                            } else {
+                                AppStrings.tr("Custom API key cleared.", "Usunięto własny klucz API.")
+                            }
+                        }
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedBorderColor = palette.accentSky,
+                        unfocusedBorderColor = palette.cardBorder,
+                        focusedContainerColor = palette.cardBg,
+                        unfocusedContainerColor = palette.cardBg,
+                    ),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            onSaveOwmApiKey(apiKeyDraft)
+                            apiKeyFeedback = if (apiKeyDraft.trim().isNotEmpty()) {
+                                AppStrings.tr(
+                                    "API key saved & synced to Android Auto.",
+                                    "Klucz API zapisany i zsynchronizowany z Android Auto.",
+                                )
+                            } else {
+                                AppStrings.tr("Custom API key cleared.", "Usunięto własny klucz API.")
+                            }
+                        },
+                        enabled = apiKeyDraft.trim() != customOwmApiKey.trim(),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue),
+                    ) {
+                        Text(
+                            text = AppStrings.tr("Save Key", "Zapisz klucz"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.cardBg)
+                            .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                            .clickable { showApiKey = !showApiKey }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = if (showApiKey) AppStrings.tr("Hide", "Ukryj") else AppStrings.tr("Show", "Pokaż"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                        )
+                    }
+
+                    if (customOwmApiKey.isNotBlank() || apiKeyDraft.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.cardBg)
+                                .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    apiKeyDraft = ""
+                                    onSaveOwmApiKey("")
+                                    apiKeyFeedback = AppStrings.tr("Custom API key cleared.", "Usunięto własny klucz API.")
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
+                            Text(
+                                text = AppStrings.tr("Clear", "Wyczyść"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = apiKeyFeedback ?: AppStrings.tr(
+                        "Stored locally on your phone & shared with Android Auto.",
+                        "Zapisywany lokalnie na telefonie i współdzielony z Android Auto.",
+                    ),
+                    fontSize = 11.sp,
+                    color = if (apiKeyFeedback != null) palette.accentSky else palette.textSecondary,
+                )
             }
 
             // Units + Theme quick controls

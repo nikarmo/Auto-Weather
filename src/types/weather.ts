@@ -18,7 +18,7 @@ export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations' | 'aa-pr
 
 export type UnitSystem = 'metric' | 'imperial';
 
-export type WeatherProvider = 'open-meteo' | 'openweathermap';
+export type WeatherProvider = 'open-meteo' | 'imgw' | 'openweathermap';
 
 export interface ProviderAvailability {
   openMeteoConfigured: boolean;
@@ -36,6 +36,24 @@ export interface RainViewerFrame {
 export interface RainViewerManifest {
   host: string;
   frames: RainViewerFrame[];
+  fetchedAt: number;
+}
+
+export interface ImgwIncaFrame {
+  time: number;
+  layer: string;
+  isNowcast: boolean;
+}
+
+export interface ImgwGrsFrame {
+  time: number;
+  key: string;
+  label: string;
+}
+
+export interface ImgwRadarManifest {
+  incaFrames: ImgwIncaFrame[];
+  grsFrames: ImgwGrsFrame[];
   fetchedAt: number;
 }
 

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type {
   AutoView,
+  ImgwRadarManifest,
   ProviderAvailability,
   RainViewerManifest,
   UnitSystem,
@@ -26,6 +27,7 @@ import {
 } from './data/weatherData';
 import {
   WeatherProviderError,
+  fetchImgwRadarManifest,
   fetchLiveWeatherForCity,
   fetchProviderAvailability,
   fetchRainViewerManifest,
@@ -100,7 +102,8 @@ export default function App() {
   const [provider, setProvider] = useState<WeatherProvider>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PROVIDER);
-      return saved === 'openweathermap' ? 'openweathermap' : 'open-meteo';
+      if (saved === 'openweathermap' || saved === 'imgw') return saved;
+      return 'open-meteo';
     } catch {
       return 'open-meteo';
     }
@@ -112,6 +115,7 @@ export default function App() {
     hasBackendProxy: false,
   });
   const [rainViewerManifest, setRainViewerManifest] = useState<RainViewerManifest | null>(null);
+  const [imgwManifest, setImgwManifest] = useState<ImgwRadarManifest | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [forceGpsOnStart, setForceGpsOnStart] = useState<boolean>(() => {
@@ -152,6 +156,9 @@ export default function App() {
     fetchRainViewerManifest().then((manifest) => {
       if (active && manifest) setRainViewerManifest(manifest);
     });
+    fetchImgwRadarManifest().then((manifest) => {
+      if (active && manifest) setImgwManifest(manifest);
+    });
     return () => {
       active = false;
     };
@@ -170,6 +177,10 @@ export default function App() {
         if (targetProvider === 'open-meteo') {
           fetchRainViewerManifest().then((manifest) => {
             if (manifest) setRainViewerManifest(manifest);
+          });
+        } else if (targetProvider === 'imgw') {
+          fetchImgwRadarManifest().then((manifest) => {
+            if (manifest) setImgwManifest(manifest);
           });
         }
       } catch (err) {
@@ -207,7 +218,7 @@ export default function App() {
     document.documentElement.lang = getApiLang();
     document.title = tr(
       'Auto Weather — Rain Forecast & Radar',
-      'Pogoda Auto — Prognoza opadów i radar'
+      'Auto Weather — Prognoza opadów i radar'
     );
   }, []);
 
@@ -549,7 +560,7 @@ export default function App() {
           {/* Zone 1: Single-line App Title */}
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-display text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-              {tr('Auto Weather', 'Pogoda Auto')}
+              Auto Weather
             </span>
             <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
               /
@@ -598,6 +609,17 @@ export default function App() {
                 }`}
               >
                 Open-Meteo
+              </button>
+              <button
+                type="button"
+                onClick={() => setProvider('imgw')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  provider === 'imgw'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                IMGW-PIB
               </button>
               <button
                 type="button"
@@ -749,6 +771,7 @@ export default function App() {
                 isDark={isDark}
                 provider={provider}
                 rainViewerManifest={rainViewerManifest}
+                imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
                 onNavigate={setActiveView}
               />
@@ -762,6 +785,7 @@ export default function App() {
                   isDark={isDark}
                   provider={provider}
                   rainViewerManifest={rainViewerManifest}
+                  imgwManifest={imgwManifest}
                   openWeatherConfigured={availability.openWeatherConfigured}
                 />
               </div>
@@ -799,6 +823,7 @@ export default function App() {
                 provider={provider}
                 isLocating={isLocating}
                 rainViewerManifest={rainViewerManifest}
+                imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
                 onSelectCity={handleSelectCity}
                 onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}
