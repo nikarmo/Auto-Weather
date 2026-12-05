@@ -2,6 +2,7 @@ package com.oneui.autoweather.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -13,8 +14,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.oneui.autoweather.R
 import com.oneui.autoweather.data.WeatherCondition
 import kotlin.math.PI
 import kotlin.math.cos
@@ -332,49 +335,12 @@ fun GpsIcon(color: Color, size: Dp = 18.dp) {
 
 @Composable
 fun RefreshIcon(color: Color, size: Dp = 18.dp) {
-    Canvas(modifier = Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val r = w * 0.34f
-        val sw = w * 0.10f
-        val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-        // Clockwise open circle from ~3:30 (18°) around bottom, left, top to ~1:30 (-45°)
-        drawArc(
-            color = color,
-            startAngle = 18f,
-            sweepAngle = 297f,
-            useCenter = false,
-            topLeft = Offset(cx - r, cy - r),
-            size = Size(r * 2f, r * 2f),
-            style = stroke,
-        )
-
-        // Seamless +45° tangent continuation into the arrowhead vertex
-        val endRad = -45.0 * PI / 180.0
-        val endX = cx + r * cos(endRad).toFloat()
-        val endY = cy + r * sin(endRad).toFloat()
-        val tipX = endX + w * 0.065f
-        val tipY = endY + h * 0.065f
-        drawLine(
-            color = color,
-            start = Offset(endX, endY),
-            end = Offset(tipX, tipY),
-            strokeWidth = sw,
-            cap = StrokeCap.Round,
-        )
-
-        // Crisp 90° clockwise arrowhead centered symmetrically around the +45° tangent
-        val arm = w * 0.21f
-        val arrow = Path().apply {
-            moveTo(tipX, tipY - arm)
-            lineTo(tipX, tipY)
-            lineTo(tipX - arm, tipY)
-        }
-        drawPath(arrow, color = color, style = stroke)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_refresh),
+        contentDescription = null,
+        tint = color,
+        modifier = Modifier.size(size + 3.dp),
+    )
 }
 
 @Composable
