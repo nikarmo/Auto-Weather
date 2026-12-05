@@ -32,12 +32,18 @@ interface LocationsViewProps {
   units: UnitSystem;
   provider: WeatherProvider;
   isLocating: boolean;
+  forceGpsOnStart: boolean;
+  gpsRefreshIntervalMin: number;
   onSelectCity: (cityId: string) => void;
   onAddCity: (city: WeatherCityData, options?: { selectImmediately?: boolean }) => void;
   onRemoveCity: (cityId: string) => void;
   onPinCityToTop: (cityId: string) => void;
   onUseCurrentLocation: () => void;
+  onToggleForceGpsOnStart: (enabled: boolean) => void;
+  onSelectGpsIntervalMin: (minutes: number) => void;
 }
+
+const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
 
 export function LocationsView({
   cities,
@@ -45,11 +51,15 @@ export function LocationsView({
   units,
   provider,
   isLocating,
+  forceGpsOnStart,
+  gpsRefreshIntervalMin,
   onSelectCity,
   onAddCity,
   onRemoveCity,
   onPinCityToTop,
   onUseCurrentLocation,
+  onToggleForceGpsOnStart,
+  onSelectGpsIntervalMin,
 }: LocationsViewProps) {
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -132,56 +142,108 @@ export function LocationsView({
         aria-label={tr('Current GPS Location', 'Bieżąca lokalizacja GPS')}
         className="bg-gradient-to-r from-[#1A3B66] to-[#122644] text-white rounded-[28px] p-5 sm:p-6 border border-sky-400/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-[16px] bg-white/14 flex items-center justify-center shrink-0 mt-0.5">
-            <LocateFixed className={`w-5 h-5 text-sky-200 ${isLocating ? 'animate-pulse' : ''}`} />
-          </div>
-          <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-semibold">
-              {currentGpsCity
-                ? `${tr('Current Location', 'Bieżąca lokalizacja')} · ${currentGpsCity.name}`
-                : tr('Check Current Location (GPS)', 'Sprawdź bieżącą lokalizację (GPS)')}
-            </h2>
-            <p className="text-xs sm:text-sm text-blue-100/85 mt-0.5">
-              {currentGpsCity
-                ? `${currentGpsCity.region} · ${formatTemp(currentGpsCity.current.tempC, units)} · ${translateRainHeadline(currentGpsCity.current.rainSummaryHeadline)}`
-                : tr(
-                    'Detect your live GPS position and pin it at the top of Android Auto.',
-                    'Wykryj swoją pozycję GPS i przypnij ją na górze listy Android Auto.'
-                  )}
-            </p>
-          </div>
-        </div>
+        <div className="flex flex-col gap-4 w-full">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-[16px] bg-white/14 flex items-center justify-center shrink-0 mt-0.5">
+                <LocateFixed className={`w-5 h-5 text-sky-200 ${isLocating ? 'animate-pulse' : ''}`} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-lg sm:text-xl font-semibold">
+                  {currentGpsCity
+                    ? `${tr('Current Location', 'Bieżąca lokalizacja')} · ${currentGpsCity.name}`
+                    : tr('Check Current Location (GPS)', 'Sprawdź bieżącą lokalizację (GPS)')}
+                </h2>
+                <p className="text-xs sm:text-sm text-blue-100/85 mt-0.5">
+                  {currentGpsCity
+                    ? `${currentGpsCity.region} · ${formatTemp(currentGpsCity.current.tempC, units)} · ${translateRainHeadline(currentGpsCity.current.rainSummaryHeadline)}`
+                    : tr(
+                        'Detect your live GPS position and pin it at the top of Android Auto.',
+                        'Wykryj swoją pozycję GPS i przypnij ją na górze listy Android Auto.'
+                      )}
+                </p>
+              </div>
+            </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {currentGpsCity && selectedCityId !== currentGpsCity.id && (
+            <div className="flex items-center gap-2 shrink-0">
+              {currentGpsCity && selectedCityId !== currentGpsCity.id && (
+                <button
+                  type="button"
+                  onClick={() => onSelectCity(currentGpsCity.id)}
+                  className="min-h-[44px] px-4 rounded-[16px] bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {tr('Open', 'Otwórz')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onUseCurrentLocation}
+                disabled={isLocating}
+                className="min-h-[44px] px-4 sm:px-5 rounded-[16px] bg-white text-[#102542] hover:bg-sky-50 disabled:opacity-60 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                {isLocating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LocateFixed className="w-4 h-4" />
+                )}
+                <span>
+                  {isLocating
+                    ? tr('Locating…', 'Lokalizowanie…')
+                    : currentGpsCity
+                    ? tr('Refresh GPS', 'Odśwież GPS')
+                    : tr('Use Current Location', 'Użyj lokalizacji')}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* GPS Startup & Periodic Auto-Refresh Settings */}
+          <div className="pt-3.5 border-t border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => onSelectCity(currentGpsCity.id)}
-              className="min-h-[44px] px-4 rounded-[16px] bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              role="switch"
+              aria-checked={forceGpsOnStart}
+              onClick={() => onToggleForceGpsOnStart(!forceGpsOnStart)}
+              className="flex items-center gap-3 text-left cursor-pointer group"
             >
-              {tr('Open', 'Otwórz')}
+              <span
+                className={`w-10 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                  forceGpsOnStart ? 'bg-sky-400 justify-end' : 'bg-white/20 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+              </span>
+              <span className="text-xs sm:text-sm font-medium text-blue-50 group-hover:text-white">
+                {tr('Force GPS refresh on app start', 'Wymuś odświeżenie GPS przy starcie')}
+              </span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onUseCurrentLocation}
-            disabled={isLocating}
-            className="min-h-[44px] px-4 sm:px-5 rounded-[16px] bg-white text-[#102542] hover:bg-sky-50 disabled:opacity-60 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-          >
-            {isLocating ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <LocateFixed className="w-4 h-4" />
-            )}
-            <span>
-              {isLocating
-                ? tr('Locating…', 'Lokalizowanie…')
-                : currentGpsCity
-                ? tr('Refresh GPS', 'Odśwież GPS')
-                : tr('Use Current Location', 'Użyj lokalizacji')}
-            </span>
-          </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-blue-100/80 whitespace-nowrap">
+                {tr('Auto-refresh:', 'Auto-odświeżanie:')}
+              </span>
+              <div className="flex items-center gap-1 p-1 rounded-[14px] bg-white/10">
+                {GPS_INTERVAL_OPTIONS.map((minutes) => {
+                  const selected = minutes === gpsRefreshIntervalMin;
+                  const label = minutes === 0 ? tr('Off', 'Wył.') : `${minutes}m`;
+                  return (
+                    <button
+                      key={minutes}
+                      type="button"
+                      onClick={() => onSelectGpsIntervalMin(minutes)}
+                      className={`min-h-[32px] px-2.5 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        selected
+                          ? 'bg-white text-[#102542]'
+                          : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

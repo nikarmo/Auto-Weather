@@ -5,12 +5,16 @@ import android.content.SharedPreferences
 import com.oneui.autoweather.BuildConfig
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,12 +31,19 @@ object MockWeatherRepository {
     private const val KEY_SELECTED_CITY_ID = "selected_city_id"
     private const val KEY_SAVED_PLACES = "saved_places_v1"
     private const val KEY_THEME_DARK = "mobile_theme_dark"
+    private const val KEY_FORCE_GPS_ON_START = "force_gps_on_start"
+    private const val KEY_GPS_REFRESH_INTERVAL_MIN = "gps_refresh_interval_min"
     const val CURRENT_LOCATION_ID = "current-location"
+    val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
     private var lastRadarDarkMode: Boolean = true
+    private val activeAutoRefreshClients = AtomicInteger(0)
+    private var periodicGpsJob: Job? = null
+    @Volatile
+    private var lastAutoStartGpsMs: Long = 0L
 
     private val _cities = MutableStateFlow(
         listOf(
@@ -347,6 +358,12 @@ object MockWeatherRepository {
     private val _selectedDayIndex = MutableStateFlow(0)
     val selectedDayIndex: StateFlow<Int> = _selectedDayIndex.asStateFlow()
 
+    private val _forceGpsOnStart = MutableStateFlow(true)
+    val forceGpsOnStart: StateFlow<Boolean> = _forceGpsOnStart.asStateFlow()
+
+    private val _gpsRefreshIntervalMin = MutableStateFlow(10)
+    val gpsRefreshIntervalMin: StateFlow<Int> = _gpsRefreshIntervalMin.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun init(context: Context) {
@@ -365,6 +382,9 @@ object MockWeatherRepository {
                 .getOrDefault(UnitSystem.METRIC)
 
             _isDarkTheme.value = sp.getBoolean(KEY_THEME_DARK, true)
+            _forceGpsOnStart.value = sp.getBoolean(KEY_FORCE_GPS_ON_START, true)
+            val savedInterval = sp.getInt(KEY_GPS_REFRESH_INTERVAL_MIN, 10)
+            _gpsRefreshIntervalMin.value = if (savedInterval in GPS_REFRESH_INTERVAL_OPTIONS) savedInterval else 10
 
             restoreSavedPlaces(sp)
 
@@ -373,6 +393,84 @@ object MockWeatherRepository {
             _selectedCity.value = matched
         }
         refreshActiveCity()
+    }
+
+    fun setForceGpsOnStart(enabled: Boolean) {
+        if (_forceGpsOnStart.value != enabled) {
+            _forceGpsOnStart.value = enabled
+            prefs?.edit()?.putBoolean(KEY_FORCE_GPS_ON_START, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun setGpsRefreshIntervalMin(minutes: Int) {
+        val safeMinutes = if (minutes in GPS_REFRESH_INTERVAL_OPTIONS) minutes else 10
+        if (_gpsRefreshIntervalMin.value != safeMinutes) {
+            _gpsRefreshIntervalMin.value = safeMinutes
+            prefs?.edit()?.putInt(KEY_GPS_REFRESH_INTERVAL_MIN, safeMinutes)?.apply()
+            restartPeriodicGpsLoopIfActive()
+            notifyListeners()
+        }
+    }
+
+    /**
+     * Triggers a forced fresh GPS refresh on app / Android Auto session start when enabled in Settings.
+     * Debounced briefly so simultaneous phone + AA launches don't duplicate GPS requests.
+     */
+    fun triggerStartupGpsRefreshIfEnabled(context: Context, minGapMs: Long = 15_000L) {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+        if (!_forceGpsOnStart.value) return
+        if (!LocationHelper.hasLocationPermission(ctx)) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoStartGpsMs < minGapMs) return
+        lastAutoStartGpsMs = now
+        refreshCurrentLocation(
+            contextOverride = ctx,
+            forceFresh = true,
+            silent = true,
+        )
+    }
+
+    /**
+     * Keeps periodic GPS auto-refresh active while either the phone UI or Android Auto session is started.
+     */
+    fun registerAutoRefreshClient(context: Context) {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+        activeAutoRefreshClients.incrementAndGet()
+        restartPeriodicGpsLoopIfActive()
+    }
+
+    fun unregisterAutoRefreshClient() {
+        val remaining = activeAutoRefreshClients.decrementAndGet()
+        if (remaining <= 0) {
+            activeAutoRefreshClients.set(0)
+            periodicGpsJob?.cancel()
+            periodicGpsJob = null
+        }
+    }
+
+    private fun restartPeriodicGpsLoopIfActive() {
+        periodicGpsJob?.cancel()
+        periodicGpsJob = null
+        val intervalMin = _gpsRefreshIntervalMin.value
+        if (activeAutoRefreshClients.get() <= 0 || intervalMin <= 0) return
+        val intervalMs = intervalMin * 60_000L
+        periodicGpsJob = scope.launch {
+            while (isActive && activeAutoRefreshClients.get() > 0 && _gpsRefreshIntervalMin.value > 0) {
+                delay(intervalMs)
+                if (!isActive || activeAutoRefreshClients.get() <= 0) break
+                val ctx = appContext ?: continue
+                if (LocationHelper.hasLocationPermission(ctx)) {
+                    refreshCurrentLocation(
+                        contextOverride = ctx,
+                        forceFresh = true,
+                        silent = true,
+                    )
+                }
+            }
+        }
     }
 
     fun isOpenWeatherKeyConfigured(): Boolean = BuildConfig.OPENWEATHER_API_KEY.isNotBlank()
@@ -525,6 +623,8 @@ object MockWeatherRepository {
 
     fun refreshCurrentLocation(
         contextOverride: Context? = null,
+        forceFresh: Boolean = false,
+        silent: Boolean = false,
         onComplete: ((Boolean, String) -> Unit)? = null,
     ) {
         val ctx = contextOverride?.applicationContext ?: appContext
@@ -540,8 +640,10 @@ object MockWeatherRepository {
                 "Grant location permission in Auto Weather on your phone.",
                 "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
             )
-            _statusMessage.value = msg
-            notifyListeners()
+            if (!silent) {
+                _statusMessage.value = msg
+                notifyListeners()
+            }
             onComplete?.invoke(false, msg)
             return
         }
@@ -550,32 +652,34 @@ object MockWeatherRepository {
         val activeProvider = _provider.value
         scope.launch {
             _isLocating.value = true
-            _statusMessage.value = null
+            if (!silent) {
+                _statusMessage.value = null
+            }
             notifyListeners()
             var finalSuccess = false
             var finalMessage = ""
             try {
-                when (val fetchResult = LocationHelper.fetchCurrentLocation(ctx)) {
+                when (val fetchResult = LocationHelper.fetchCurrentLocation(ctx, forceFresh = forceFresh)) {
                     is LocationFetchResult.PermissionMissing -> {
                         finalMessage = AppStrings.tr(
                             "Grant location permission in Auto Weather on your phone.",
                             "Nadaj uprawnienia lokalizacji w aplikacji Pogoda Auto na telefonie.",
                         )
-                        _statusMessage.value = finalMessage
+                        if (!silent) _statusMessage.value = finalMessage
                     }
                     is LocationFetchResult.LocationDisabled -> {
                         finalMessage = AppStrings.tr(
                             "Location is turned off on your phone. Enable GPS in Settings.",
                             "Lokalizacja na telefonie jest wyłączona. Włącz GPS w Ustawieniach.",
                         )
-                        _statusMessage.value = finalMessage
+                        if (!silent) _statusMessage.value = finalMessage
                     }
                     is LocationFetchResult.NoFixAvailable -> {
                         finalMessage = AppStrings.tr(
                             "No GPS fix yet. Check signal or set a mock location in the emulator.",
                             "Brak sygnału GPS. Sprawdź zasięg lub ustaw lokalizację w emulatorze.",
                         )
-                        _statusMessage.value = finalMessage
+                        if (!silent) _statusMessage.value = finalMessage
                     }
                     is LocationFetchResult.Success -> {
                         val lat = fetchResult.lat
@@ -635,7 +739,7 @@ object MockWeatherRepository {
                     "Unable to check current GPS location.",
                     "Nie udało się sprawdzić bieżącej lokalizacji GPS.",
                 )
-                _statusMessage.value = finalMessage
+                if (!silent) _statusMessage.value = finalMessage
             } finally {
                 _isLocating.value = false
                 notifyListeners()

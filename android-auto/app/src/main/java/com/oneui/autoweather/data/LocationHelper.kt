@@ -92,7 +92,10 @@ object LocationHelper {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun fetchCurrentLocation(context: Context): LocationFetchResult {
+    suspend fun fetchCurrentLocation(
+        context: Context,
+        forceFresh: Boolean = false,
+    ): LocationFetchResult {
         if (!hasLocationPermission(context)) {
             return LocationFetchResult.PermissionMissing
         }
@@ -103,8 +106,8 @@ object LocationHelper {
         val cached = findBestCachedLocation(manager)
         val locationOn = runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)
 
-        // 1. If a fresh fix (<= 2 min old) is already cached (e.g. from Android Auto / Maps), use it immediately
-        if (cached != null) {
+        // 1. Unless a forced fresh lookup was requested, reuse a recent fix (<= 2 min old) immediately
+        if (!forceFresh && cached != null) {
             val ageMs = System.currentTimeMillis() - cached.time
             if (ageMs in 0..FRESH_CACHE_MAX_AGE_MS) {
                 return LocationFetchResult.Success(cached.latitude, cached.longitude)

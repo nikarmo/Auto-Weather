@@ -589,7 +589,7 @@ class OneUiCarSurfaceRenderer(
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = m.contentTop(safe, pad)
+        val top = safe.top + pad
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)

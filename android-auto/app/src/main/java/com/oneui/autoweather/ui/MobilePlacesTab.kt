@@ -21,8 +21,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,10 +58,14 @@ fun MobilePlacesTab(
     units: UnitSystem,
     provider: WeatherProvider,
     isLocating: Boolean,
+    forceGpsOnStart: Boolean,
+    gpsRefreshIntervalMin: Int,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
     onTriggerGps: () -> Unit,
+    onToggleForceGpsOnStart: (Boolean) -> Unit,
+    onSelectGpsIntervalMin: (Int) -> Unit,
     onSelectCity: (String) -> Unit,
     onClearFeedback: () -> Unit,
     onSetFeedback: (String?) -> Unit,
@@ -510,6 +517,105 @@ fun MobilePlacesTab(
                         color = palette.textPrimary,
                         maxLines = 1,
                     )
+                }
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Force GPS refresh on app start (Phone + Android Auto)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .clickable { onToggleForceGpsOnStart(!forceGpsOnStart) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppStrings.tr("Force GPS on App Start", "Wymuś GPS przy starcie"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = AppStrings.tr(
+                            "Refresh current location when opening phone or Android Auto",
+                            "Odświeżaj lokalizację przy uruchomieniu na telefonie i w Android Auto",
+                        ),
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = forceGpsOnStart,
+                    onCheckedChange = onToggleForceGpsOnStart,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.accentBlue,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.cardBg,
+                    ),
+                )
+            }
+
+            // Periodic GPS auto-refresh interval
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = AppStrings.tr("Auto-Refresh Location", "Auto-odświeżanie lokalizacji"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = if (gpsRefreshIntervalMin <= 0) {
+                            AppStrings.tr("Off", "Wył.")
+                        } else {
+                            AppStrings.tr("Every $gpsRefreshIntervalMin min", "Co $gpsRefreshIntervalMin min")
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.accentSky,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MockWeatherRepository.GPS_REFRESH_INTERVAL_OPTIONS.forEach { minutes ->
+                        val selected = minutes == gpsRefreshIntervalMin
+                        val label = if (minutes == 0) {
+                            AppStrings.tr("Off", "Wył.")
+                        } else {
+                            "${minutes}m"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) palette.accentBlue else palette.slotBg)
+                                .clickable { onSelectGpsIntervalMin(minutes) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else palette.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

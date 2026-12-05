@@ -79,7 +79,7 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun triggerGpsRefresh() {
-        MockWeatherRepository.refreshCurrentLocation(carContext) { ok, msg ->
+        MockWeatherRepository.refreshCurrentLocation(carContext, forceFresh = true) { ok, msg ->
             mainHandler.post {
                 try {
                     CarToast.makeText(

@@ -1104,7 +1104,7 @@ function drawOneUiBento(
 
   const left = pad;
   const right = w - pad;
-  const top = m.contentTop;
+  const top = pad;
   const bottom = h - pad;
   const totalW = Math.max(160, right - left);
   const totalH = Math.max(160, bottom - top);

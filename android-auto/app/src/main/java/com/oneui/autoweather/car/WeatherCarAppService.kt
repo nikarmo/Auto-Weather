@@ -20,11 +20,13 @@ class WeatherCarAppService : CarAppService() {
     override fun onCreateSession(): Session {
         return object : Session() {
             private var surfaceRenderer: OneUiCarSurfaceRenderer? = null
+            private var isRegisteredAutoRefresh = false
 
             override fun onCreateScreen(intent: Intent): Screen {
                 try {
                     MockWeatherRepository.init(carContext)
                     MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD)
+                    MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(carContext)
                 } catch (_: Throwable) {
                     // Never crash session startup if storage or network initialization throws
                 }
@@ -32,7 +34,31 @@ class WeatherCarAppService : CarAppService() {
                 if (surfaceRenderer == null) {
                     surfaceRenderer = OneUiCarSurfaceRenderer(carContext, lifecycle)
                     lifecycle.addObserver(object : DefaultLifecycleObserver {
+                        override fun onStart(owner: LifecycleOwner) {
+                            if (!isRegisteredAutoRefresh) {
+                                isRegisteredAutoRefresh = true
+                                try {
+                                    MockWeatherRepository.registerAutoRefreshClient(carContext)
+                                } catch (_: Throwable) {}
+                            }
+                        }
+
+                        override fun onStop(owner: LifecycleOwner) {
+                            if (isRegisteredAutoRefresh) {
+                                isRegisteredAutoRefresh = false
+                                try {
+                                    MockWeatherRepository.unregisterAutoRefreshClient()
+                                } catch (_: Throwable) {}
+                            }
+                        }
+
                         override fun onDestroy(owner: LifecycleOwner) {
+                            if (isRegisteredAutoRefresh) {
+                                isRegisteredAutoRefresh = false
+                                try {
+                                    MockWeatherRepository.unregisterAutoRefreshClient()
+                                } catch (_: Throwable) {}
+                            }
                             surfaceRenderer = null
                         }
                     })
@@ -47,6 +73,7 @@ class WeatherCarAppService : CarAppService() {
                     if (manager.stackSize > 1) {
                         manager.popToRoot()
                     }
+                    MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(carContext, minGapMs = 60_000L)
                     surfaceRenderer?.scheduleRender()
                 } catch (_: Throwable) {
                     // Ignore transient host intent transitions

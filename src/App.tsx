@@ -54,7 +54,11 @@ const STORAGE_KEYS = {
   THEME: 'oneui_auto_weather_theme_v1',
   UNITS: 'oneui_auto_weather_units_v1',
   PROVIDER: 'oneui_auto_weather_provider_v1',
+  FORCE_GPS_ON_START: 'oneui_auto_weather_gps_on_start_v1',
+  GPS_REFRESH_INTERVAL: 'oneui_auto_weather_gps_interval_min_v1',
 };
+
+const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
 
 function loadInitialCities(): WeatherCityData[] {
   try {
@@ -110,6 +114,22 @@ export default function App() {
   const [rainViewerManifest, setRainViewerManifest] = useState<RainViewerManifest | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [forceGpsOnStart, setForceGpsOnStart] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.FORCE_GPS_ON_START);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [gpsRefreshIntervalMin, setGpsRefreshIntervalMin] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(STORAGE_KEYS.GPS_REFRESH_INTERVAL));
+      return (GPS_INTERVAL_OPTIONS as readonly number[]).includes(raw) ? raw : 10;
+    } catch {
+      return 10;
+    }
+  });
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [voiceBannerText, setVoiceBannerText] = useState<string | null>(null);
@@ -236,6 +256,22 @@ export default function App() {
     }
   }, [provider]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.FORCE_GPS_ON_START, String(forceGpsOnStart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [forceGpsOnStart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.GPS_REFRESH_INTERVAL, String(gpsRefreshIntervalMin));
+    } catch {
+      // ignore storage errors
+    }
+  }, [gpsRefreshIntervalMin]);
+
   // Cancel speech synthesis cleanly on unmount
   useEffect(() => {
     return () => {
@@ -349,28 +385,39 @@ export default function App() {
     });
   };
 
+  const isLocatingRef = useRef<boolean>(false);
+  isLocatingRef.current = isLocating;
+
   const handleUseCurrentLocation = useCallback(
-    async (options?: { stayInView?: boolean }) => {
-      if (isLocating) return;
+    async (options?: { stayInView?: boolean; silent?: boolean; forceFresh?: boolean }) => {
+      if (isLocatingRef.current) return;
+      const silent = options?.silent ?? false;
+      const forceFresh = options?.forceFresh ?? false;
+
       if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-        setProviderNotice(
-          tr(
-            'Location services are not supported in this browser.',
-            'Usługi lokalizacji nie są obsługiwane w tej przeglądarce.'
-          )
-        );
+        if (!silent) {
+          setProviderNotice(
+            tr(
+              'Location services are not supported in this browser.',
+              'Usługi lokalizacji nie są obsługiwane w tej przeglądarce.'
+            )
+          );
+        }
         return;
       }
 
+      isLocatingRef.current = true;
       setIsLocating(true);
-      setProviderNotice(null);
+      if (!silent) {
+        setProviderNotice(null);
+      }
 
       try {
         const position = await new Promise<GeolocationPosition>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: false,
             timeout: 12000,
-            maximumAge: 300000,
+            maximumAge: forceFresh ? 0 : 300000,
           });
         });
 
@@ -408,35 +455,55 @@ export default function App() {
         }
         await refreshCityWeather('current-location', provider);
       } catch (err) {
-        const geoErr = err as GeolocationPositionError | undefined;
-        if (geoErr && geoErr.code === 1) {
-          setProviderNotice(
-            tr(
-              'Location permission was blocked. Allow location access in your browser or search and save a city instead.',
-              'Dostęp do lokalizacji został zablokowany. Zezwól na lokalizację w przeglądarce lub wyszukaj miasto.'
-            )
-          );
-        } else if (geoErr && geoErr.code === 3) {
-          setProviderNotice(
-            tr(
-              'GPS lookup timed out. Try again or pick a saved place.',
-              'Przekroczono czas oczekiwania na GPS. Spróbuj ponownie lub wybierz zapisane miejsce.'
-            )
-          );
-        } else {
-          setProviderNotice(
-            tr(
-              'Unable to determine your current location right now.',
-              'Nie można teraz ustalić Twojej bieżącej lokalizacji.'
-            )
-          );
+        if (!silent) {
+          const geoErr = err as GeolocationPositionError | undefined;
+          if (geoErr && geoErr.code === 1) {
+            setProviderNotice(
+              tr(
+                'Location permission was blocked. Allow location access in your browser or search and save a city instead.',
+                'Dostęp do lokalizacji został zablokowany. Zezwól na lokalizację w przeglądarce lub wyszukaj miasto.'
+              )
+            );
+          } else if (geoErr && geoErr.code === 3) {
+            setProviderNotice(
+              tr(
+                'GPS lookup timed out. Try again or pick a saved place.',
+                'Przekroczono czas oczekiwania na GPS. Spróbuj ponownie lub wybierz zapisane miejsce.'
+              )
+            );
+          } else {
+            setProviderNotice(
+              tr(
+                'Unable to determine your current location right now.',
+                'Nie można teraz ustalić Twojej bieżącej lokalizacji.'
+              )
+            );
+          }
         }
       } finally {
+        isLocatingRef.current = false;
         setIsLocating(false);
       }
     },
-    [activeView, isLocating, provider, refreshCityWeather]
+    [activeView, provider, refreshCityWeather]
   );
+
+  // Force GPS refresh once on app start when enabled in Settings
+  const startupGpsRanRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (startupGpsRanRef.current || !forceGpsOnStart) return;
+    startupGpsRanRef.current = true;
+    void handleUseCurrentLocation({ stayInView: true, silent: true, forceFresh: true });
+  }, [forceGpsOnStart, handleUseCurrentLocation]);
+
+  // Periodic GPS auto-refresh according to configured interval (default every 10 min)
+  useEffect(() => {
+    if (gpsRefreshIntervalMin <= 0) return;
+    const timerId = window.setInterval(() => {
+      void handleUseCurrentLocation({ stayInView: true, silent: true, forceFresh: true });
+    }, gpsRefreshIntervalMin * 60_000);
+    return () => window.clearInterval(timerId);
+  }, [gpsRefreshIntervalMin, handleUseCurrentLocation]);
 
   const handleRemoveCity = (cityId: string) => {
     setCities((prev) => {
@@ -547,7 +614,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => void handleUseCurrentLocation()}
+              onClick={() => void handleUseCurrentLocation({ forceFresh: true })}
               disabled={isLocating}
               aria-label={tr('Check current GPS location', 'Sprawdź bieżącą lokalizację GPS')}
               title={tr('Use current GPS location', 'Użyj bieżącej lokalizacji GPS')}
@@ -711,11 +778,15 @@ export default function App() {
                 units={units}
                 provider={provider}
                 isLocating={isLocating}
+                forceGpsOnStart={forceGpsOnStart}
+                gpsRefreshIntervalMin={gpsRefreshIntervalMin}
                 onSelectCity={handleSelectCity}
                 onAddCity={handleAddCity}
                 onRemoveCity={handleRemoveCity}
                 onPinCityToTop={handlePinCityToTop}
-                onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}
+                onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true, forceFresh: true })}
+                onToggleForceGpsOnStart={setForceGpsOnStart}
+                onSelectGpsIntervalMin={setGpsRefreshIntervalMin}
               />
             )}
 

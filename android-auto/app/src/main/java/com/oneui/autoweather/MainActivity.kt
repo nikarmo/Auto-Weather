@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MockWeatherRepository.init(this)
+        MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(this)
         setContent {
             val isDark by MockWeatherRepository.isDarkTheme.collectAsState()
             val palette = resolveMobilePalette(isDark)
@@ -103,6 +104,16 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        MockWeatherRepository.registerAutoRefreshClient(this)
+    }
+
+    override fun onStop() {
+        MockWeatherRepository.unregisterAutoRefreshClient()
+        super.onStop()
+    }
 }
 
 @Composable
@@ -116,6 +127,8 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val isLocating by MockWeatherRepository.isLocating.collectAsState()
     val statusMessage by MockWeatherRepository.statusMessage.collectAsState()
     val radarBundle by MockWeatherRepository.radarBundle.collectAsState()
+    val forceGpsOnStart by MockWeatherRepository.forceGpsOnStart.collectAsState()
+    val gpsRefreshIntervalMin by MockWeatherRepository.gpsRefreshIntervalMin.collectAsState()
 
     var activeTab by remember { mutableStateOf(MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
@@ -192,7 +205,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             placeFeedback = null
-            MockWeatherRepository.refreshCurrentLocation(context) { _, msg ->
+            MockWeatherRepository.refreshCurrentLocation(context, forceFresh = true) { _, msg ->
                 placeFeedback = msg
             }
         } else {
@@ -206,7 +219,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     fun triggerCurrentLocationCheck() {
         if (MockWeatherRepository.hasLocationPermission(context)) {
             placeFeedback = null
-            MockWeatherRepository.refreshCurrentLocation(context) { _, msg ->
+            MockWeatherRepository.refreshCurrentLocation(context, forceFresh = true) { _, msg ->
                 placeFeedback = msg
             }
         } else {
@@ -453,10 +466,14 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     units = units,
                     provider = provider,
                     isLocating = isLocating,
+                    forceGpsOnStart = forceGpsOnStart,
+                    gpsRefreshIntervalMin = gpsRefreshIntervalMin,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
                     onTriggerGps = { triggerCurrentLocationCheck() },
+                    onToggleForceGpsOnStart = { MockWeatherRepository.setForceGpsOnStart(it) },
+                    onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
                     onSelectCity = { cityId ->
                         stopVoice()
                         MockWeatherRepository.selectCity(cityId)
