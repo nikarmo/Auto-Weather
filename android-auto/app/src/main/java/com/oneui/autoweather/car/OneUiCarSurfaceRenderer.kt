@@ -461,7 +461,7 @@ class OneUiCarSurfaceRenderer(
         val originalSize = paint.textSize
         var measured = paint.measureText(text)
         if (measured > maxWidth && originalSize > minTextSize) {
-            val ratio = (maxWidth / measured).coerceIn(0.5f, 1f)
+            val ratio = (maxWidth / measured).coerceIn(0.35f, 1f)
             paint.textSize = (originalSize * ratio).coerceAtLeast(minTextSize)
             measured = paint.measureText(text)
         }
@@ -1845,10 +1845,12 @@ class OneUiCarSurfaceRenderer(
             else -> AppStrings.tr("Low rain risk", "Niskie ryzyko")
         }
 
+        val displayWindow = dayWindow.replace(" – ", "–").replace(" - ", "–")
+
         val tiles = listOf(
             Triple(AppStrings.tr("Total Rain", "Suma opadów"), WeatherFormatters.formatRainTotal(day.rainTotalMm, units), dayCond) to Color.WHITE,
             Triple(AppStrings.tr("Rain Chance", "Szansa opadów"), "${day.rainChance}%", probDesc) to theme.rainAccent,
-            Triple(AppStrings.tr("Rain Window", "Godziny opadów"), dayWindow, peakHourText) to theme.textPrimary,
+            Triple(AppStrings.tr("Rain Window", "Godziny opadów"), displayWindow, peakHourText) to theme.textPrimary,
             Triple(AppStrings.tr("Wipers & Road", "Wycieraczki i droga"), wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
         )
 
@@ -1879,7 +1881,7 @@ class OneUiCarSurfaceRenderer(
                 drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
-            val tp = m.u(10f).safeCoerceIn(7f, min(tileW, tileH) * 0.11f)
+            val tp = m.u(9f).safeCoerceIn(6f, min(tileW, tileH) * 0.10f)
             val innerW = (tileW - tp * 2f).coerceAtLeast(40f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#BFDBFE") else theme.textSecondary
@@ -1896,9 +1898,16 @@ class OneUiCarSurfaceRenderer(
                 textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
             }
 
-            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(12f, 11.5f))
-            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, m.sp(15.5f, 14.5f))
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(12f, 11.5f))
+            val valMinSize = m.sp(10.5f, 10f)
+            val measuredValW = valPaint.measureText(info.second)
+            if (measuredValW > innerW && valPaint.textSize > valMinSize) {
+                val ratio = (innerW / measuredValW).coerceIn(0.35f, 1f)
+                valPaint.textSize = (valPaint.textSize * ratio).coerceAtLeast(valMinSize)
+            }
+
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(10f, 9.5f))
         }
     }
 
@@ -2269,9 +2278,16 @@ class OneUiCarSurfaceRenderer(
                 textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
             }
 
-            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(12f, 11.5f))
-            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, m.sp(15.5f, 14.5f))
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(12f, 11.5f))
+            val valMinSize = m.sp(10.5f, 10f)
+            val measuredValW = valPaint.measureText(info.second)
+            if (measuredValW > innerW && valPaint.textSize > valMinSize) {
+                val ratio = (innerW / measuredValW).coerceIn(0.35f, 1f)
+                valPaint.textSize = (valPaint.textSize * ratio).coerceAtLeast(valMinSize)
+            }
+
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(10f, 9.5f))
         }
     }
 

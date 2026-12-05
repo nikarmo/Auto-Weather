@@ -2432,8 +2432,8 @@ function drawDayRainCanvas(
       hero: false,
     },
     {
-      label: tr('Rain Window', 'Okno opadów'),
-      value: translateRainWindow(day.rainWindow),
+      label: tr('Rain Window', 'Godziny opadów'),
+      value: translateRainWindow(day.rainWindow).replace(/\s*[–-]\s*/g, '–'),
       detail: peakHourText,
       valColor: palette.textPrimary,
       hero: false,
@@ -2464,7 +2464,7 @@ function drawDayRainCanvas(
       drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
-    const tp = clamp(m.u(10), 7, Math.min(tileW, tileH) * 0.12);
+    const tp = clamp(m.u(9), 6, Math.min(tileW, tileH) * 0.11);
     const innerW = Math.max(40, tileW - tp * 2);
     const lblSize = clamp(tileH * 0.185, m.sp(11.8, 11.2), m.sp(14.2, 13));
     const valSize = clamp(tileH * 0.295, m.sp(16, 14.8), m.sp(23.5, 20));
@@ -2472,13 +2472,13 @@ function drawDayRainCanvas(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#BFDBFE' : palette.textSecondary;
-    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
 
     ctx.fillStyle = tile.valColor;
-    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(9.5, 9.5));
 
     ctx.fillStyle = tile.hero ? '#E0F2FE' : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
   });
 }
 
