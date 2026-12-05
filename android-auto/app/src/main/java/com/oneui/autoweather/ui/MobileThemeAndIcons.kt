@@ -335,24 +335,45 @@ fun RefreshIcon(color: Color, size: Dp = 18.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val r = w * 0.34f
         val sw = w * 0.10f
-        val inset = w * 0.18f
+        val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // Clockwise open circle from ~3:30 (18°) around bottom, left, top to ~1:30 (-45°)
         drawArc(
             color = color,
-            startAngle = -50f,
-            sweepAngle = 290f,
+            startAngle = 18f,
+            sweepAngle = 297f,
             useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = Size(w - inset * 2f, h - inset * 2f),
-            style = Stroke(sw, cap = StrokeCap.Round),
+            topLeft = Offset(cx - r, cy - r),
+            size = Size(r * 2f, r * 2f),
+            style = stroke,
         )
-        // Arrowhead near top-right
+
+        // Seamless +45° tangent continuation into the arrowhead vertex
+        val endRad = -45.0 * PI / 180.0
+        val endX = cx + r * cos(endRad).toFloat()
+        val endY = cy + r * sin(endRad).toFloat()
+        val tipX = endX + w * 0.065f
+        val tipY = endY + h * 0.065f
+        drawLine(
+            color = color,
+            start = Offset(endX, endY),
+            end = Offset(tipX, tipY),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+
+        // Crisp 90° clockwise arrowhead centered symmetrically around the +45° tangent
+        val arm = w * 0.21f
         val arrow = Path().apply {
-            moveTo(w * 0.64f, h * 0.14f)
-            lineTo(w * 0.84f, h * 0.28f)
-            lineTo(w * 0.62f, h * 0.36f)
+            moveTo(tipX, tipY - arm)
+            lineTo(tipX, tipY)
+            lineTo(tipX - arm, tipY)
         }
-        drawPath(arrow, color = color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(arrow, color = color, style = stroke)
     }
 }
 
