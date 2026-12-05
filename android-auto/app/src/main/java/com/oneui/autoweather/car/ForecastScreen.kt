@@ -6,6 +6,7 @@ import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import com.oneui.autoweather.data.AppStrings
@@ -15,39 +16,51 @@ import com.oneui.autoweather.data.WeatherFormatters
 class ForecastScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
-        val city = MockWeatherRepository.selectedCity.value
-        val units = MockWeatherRepository.units.value
+        return try {
+            val city = MockWeatherRepository.selectedCity.value
+            val units = MockWeatherRepository.units.value
 
-        val maxItems = try {
-            carContext
-                .getCarService(ConstraintManager::class.java)
-                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                .coerceIn(1, 12)
-        } catch (_: Exception) {
-            6
-        }
+            val maxItems = try {
+                carContext
+                    .getCarService(ConstraintManager::class.java)
+                    .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                    .coerceIn(1, 12)
+            } catch (_: Throwable) {
+                6
+            }
 
-        val listBuilder = ItemList.Builder()
-        city.daily.take(maxItems).forEach { day ->
-            val hi = WeatherFormatters.formatTempShort(day.highC, units)
-            val lo = WeatherFormatters.formatTempShort(day.lowC, units)
-            val rainVol = WeatherFormatters.formatRainTotal(day.rainTotalMm, units)
-            val dayName = AppStrings.localizeDayName(day.day)
-            val condLabel = AppStrings.conditionLabel(day.condition, day.conditionLabel)
-            val window = AppStrings.localizeRainWindow(day.rainWindow)
+            val listBuilder = ItemList.Builder()
+            city.daily.take(maxItems).forEach { day ->
+                val hi = WeatherFormatters.formatTempShort(day.highC, units)
+                val lo = WeatherFormatters.formatTempShort(day.lowC, units)
+                val rainVol = WeatherFormatters.formatRainTotal(day.rainTotalMm, units)
+                val dayName = AppStrings.localizeDayName(day.day)
+                val condLabel = AppStrings.conditionLabel(day.condition, day.conditionLabel)
+                val window = AppStrings.localizeRainWindow(day.rainWindow)
 
-            listBuilder.addItem(
-                Row.Builder()
-                    .setTitle("$dayName (${day.date}) · $hi / $lo · ${day.rainChance}% ${AppStrings.tr("rain", "deszczu")}")
-                    .addText("$condLabel · $rainVol · $window")
-                    .build()
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("$dayName (${day.date}) · $hi / $lo · ${day.rainChance}% ${AppStrings.tr("rain", "deszczu")}")
+                        .addText("$condLabel · $rainVol · $window")
+                        .build()
+                )
+            }
+
+            ListTemplate.Builder()
+                .setTitle("${city.name} · ${AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa")}")
+                .setHeaderAction(Action.BACK)
+                .setSingleList(listBuilder.build())
+                .build()
+        } catch (e: Throwable) {
+            MessageTemplate.Builder(
+                AppStrings.tr(
+                    "Unable to load 7-day forecast: ${e.message ?: e::class.java.simpleName}",
+                    "Nie udało się wczytać prognozy: ${e.message ?: e::class.java.simpleName}",
+                )
             )
+                .setTitle(AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa"))
+                .setHeaderAction(Action.BACK)
+                .build()
         }
-
-        return ListTemplate.Builder()
-            .setTitle("${city.name} · ${AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa")}")
-            .setHeaderAction(Action.BACK)
-            .setSingleList(listBuilder.build())
-            .build()
     }
 }

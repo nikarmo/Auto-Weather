@@ -208,40 +208,64 @@ class OneUiCarSurfaceRenderer(
         surfaceUsesHardware = null
     }
 
+    private fun Float.safeCoerceIn(minVal: Float, maxVal: Float): Float {
+        return if (maxVal <= minVal) minVal else coerceIn(minVal, maxVal)
+    }
+
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-        val nextSurface = surfaceContainer.surface
-        if (nextSurface != surface) {
-            surfaceUsesHardware = null
+        try {
+            val nextSurface = surfaceContainer.surface
+            if (nextSurface != surface) {
+                surfaceUsesHardware = null
+            }
+            surface = nextSurface
+            surfaceWidth = surfaceContainer.width
+            surfaceHeight = surfaceContainer.height
+            dpi = surfaceContainer.dpi.coerceAtLeast(120)
+            visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
+            stableArea.set(0, 0, surfaceWidth, surfaceHeight)
+            scheduleRender()
+            startLoop()
+        } catch (_: Throwable) {
+            // Never let surface availability callback crash CarAppService
         }
-        surface = nextSurface
-        surfaceWidth = surfaceContainer.width
-        surfaceHeight = surfaceContainer.height
-        dpi = surfaceContainer.dpi.coerceAtLeast(120)
-        visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
-        stableArea.set(0, 0, surfaceWidth, surfaceHeight)
-        scheduleRender()
-        startLoop()
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
-        if (!visibleArea.isEmpty) {
-            this.visibleArea.set(visibleArea)
-            scheduleRender()
+        try {
+            if (!visibleArea.isEmpty) {
+                this.visibleArea.set(visibleArea)
+                scheduleRender()
+            }
+        } catch (_: Throwable) {
+            // Ignore transient layout transition errors
         }
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
-        if (!stableArea.isEmpty) {
-            this.stableArea.set(stableArea)
-            scheduleRender()
+        try {
+            if (!stableArea.isEmpty) {
+                this.stableArea.set(stableArea)
+                scheduleRender()
+            }
+        } catch (_: Throwable) {
+            // Ignore transient layout transition errors
         }
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-        stopLoop()
-        handler.removeCallbacks(immediateRenderRunnable)
-        surface = null
-        surfaceUsesHardware = null
+        try {
+            val destroyed = surfaceContainer.surface
+            if (destroyed == null || destroyed == surface) {
+                stopLoop()
+                handler.removeCallbacks(immediateRenderRunnable)
+                surface = null
+                surfaceUsesHardware = null
+            }
+        } catch (_: Throwable) {
+            surface = null
+            surfaceUsesHardware = null
+        }
     }
 
     /**
@@ -251,34 +275,38 @@ class OneUiCarSurfaceRenderer(
      */
     @RequiresCarApi(2)
     override fun onScroll(distanceX: Float, distanceY: Float) {
-        val now = System.currentTimeMillis()
-        if (now - lastGestureActionMs < 300L) return
+        try {
+            val now = System.currentTimeMillis()
+            if (now - lastGestureActionMs < 300L) return
 
-        scrollAccumX += distanceX
-        scrollAccumY += distanceY
-        val threshold = 42f
-        val absX = kotlin.math.abs(scrollAccumX)
-        val absY = kotlin.math.abs(scrollAccumY)
-        if (absX < threshold && absY < threshold) return
+            scrollAccumX += distanceX
+            scrollAccumY += distanceY
+            val threshold = 42f
+            val absX = kotlin.math.abs(scrollAccumX)
+            val absY = kotlin.math.abs(scrollAccumY)
+            if (absX < threshold && absY < threshold) return
 
-        val mode = MockWeatherRepository.canvasMode.value
-        val isDayView = mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP
+            val mode = MockWeatherRepository.canvasMode.value
+            val isDayView = mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP
 
-        if (absX >= absY) {
-            val step = if (scrollAccumX > 0f) 1 else -1
-            if (isDayView) {
-                if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+            if (absX >= absY) {
+                val step = if (scrollAccumX > 0f) 1 else -1
+                if (isDayView) {
+                    if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+                } else {
+                    MockWeatherRepository.cycleCanvasMode(step)
+                }
             } else {
+                val step = if (scrollAccumY > 0f) 1 else -1
                 MockWeatherRepository.cycleCanvasMode(step)
             }
-        } else {
-            val step = if (scrollAccumY > 0f) 1 else -1
-            MockWeatherRepository.cycleCanvasMode(step)
-        }
 
-        scrollAccumX = 0f
-        scrollAccumY = 0f
-        lastGestureActionMs = now
+            scrollAccumX = 0f
+            scrollAccumY = 0f
+            lastGestureActionMs = now
+        } catch (_: Throwable) {
+            // Keep surface gesture handling crash-free
+        }
     }
 
     /**
@@ -288,18 +316,22 @@ class OneUiCarSurfaceRenderer(
      */
     @RequiresCarApi(2)
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-        if (kotlin.math.abs(scaleFactor - 1f) < 0.04f) return
-        val now = System.currentTimeMillis()
-        if (now - lastGestureActionMs < 260L) return
+        try {
+            if (kotlin.math.abs(scaleFactor - 1f) < 0.04f) return
+            val now = System.currentTimeMillis()
+            if (now - lastGestureActionMs < 260L) return
 
-        val step = if (scaleFactor > 1f) 1 else -1
-        val mode = MockWeatherRepository.canvasMode.value
-        if (mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP) {
-            if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
-        } else {
-            MockWeatherRepository.cycleCanvasMode(step)
+            val step = if (scaleFactor > 1f) 1 else -1
+            val mode = MockWeatherRepository.canvasMode.value
+            if (mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP) {
+                if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+            } else {
+                MockWeatherRepository.cycleCanvasMode(step)
+            }
+            lastGestureActionMs = now
+        } catch (_: Throwable) {
+            // Keep surface scale handling crash-free
         }
-        lastGestureActionMs = now
     }
 
     /**
@@ -307,25 +339,30 @@ class OneUiCarSurfaceRenderer(
      */
     @RequiresCarApi(5)
     override fun onClick(x: Float, y: Float) {
-        val mode = MockWeatherRepository.canvasMode.value
-        if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
-        val days = MockWeatherRepository.selectedCity.value.daily
-        if (days.isEmpty()) return
+        try {
+            val mode = MockWeatherRepository.canvasMode.value
+            if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
+            val days = MockWeatherRepository.selectedCity.value.daily
+            if (days.isEmpty()) return
 
-        val safeRect = resolveSafeRect()
-        val m = CarMetrics(safeRect, dpi, resolveStableTop(safeRect))
-        val pad = m.u(11f).coerceIn(8f, min(safeRect.width(), safeRect.height()) * 0.036f)
-        val left = safeRect.left + pad
-        val right = safeRect.right - pad
-        val top = m.contentTop(safeRect, pad)
-        val totalH = (safeRect.bottom - pad - top).coerceAtLeast(160f)
-        val stripH = m.u(55f).coerceIn(44f, totalH * 0.17f)
+            val safeRect = resolveSafeRect()
+            if (safeRect.width() < 64f || safeRect.height() < 64f) return
+            val m = CarMetrics(safeRect, dpi, resolveStableTop(safeRect))
+            val pad = m.u(11f).safeCoerceIn(8f, min(safeRect.width(), safeRect.height()) * 0.036f)
+            val left = safeRect.left + pad
+            val right = safeRect.right - pad
+            val top = m.contentTop(safeRect, pad)
+            val totalH = (safeRect.bottom - pad - top).coerceAtLeast(160f)
+            val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
 
-        if (x in left..right && y in top..(top + stripH + m.u(8f))) {
-            val idx = (((x - left) / (right - left).coerceAtLeast(1f)) * days.size).toInt()
-            if (idx in days.indices) {
-                MockWeatherRepository.selectDay(idx)
+            if (x in left..right && y in top..(top + stripH + m.u(8f))) {
+                val idx = (((x - left) / (right - left).coerceAtLeast(1f)) * days.size).toInt()
+                if (idx in days.indices) {
+                    MockWeatherRepository.selectDay(idx)
+                }
             }
+        } catch (_: Throwable) {
+            // Never let surface tap callback crash CarAppService
         }
     }
 
@@ -453,11 +490,13 @@ class OneUiCarSurfaceRenderer(
             true -> try {
                 targetSurface.lockHardwareCanvas()
             } catch (_: Throwable) {
+                surfaceUsesHardware = null
                 null
             }
             false -> try {
                 targetSurface.lockCanvas(null)
             } catch (_: Throwable) {
+                surfaceUsesHardware = null
                 null
             }
             null -> try {
@@ -677,7 +716,7 @@ class OneUiCarSurfaceRenderer(
             canvas.restore()
         }
 
-        val p = m.u(14f).coerceIn(10f, min(rect.width(), rect.height()) * 0.08f)
+        val p = m.u(14f).safeCoerceIn(10f, min(rect.width(), rect.height()) * 0.08f)
         val h = rect.height()
         val innerW = (rect.width() - p * 2f).coerceAtLeast(40f)
         val isTallHero = showAdvisory || h > rect.width() * 0.85f
@@ -815,7 +854,7 @@ class OneUiCarSurfaceRenderer(
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = m.u(13f).coerceIn(9f, rect.height() * 0.11f)
+        val p = m.u(13f).safeCoerceIn(9f, rect.height() * 0.11f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
@@ -952,7 +991,7 @@ class OneUiCarSurfaceRenderer(
 
             drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
 
-            val pad = m.u(11f).coerceIn(8f, min(tileW, tileH) * 0.11f)
+            val pad = m.u(11f).safeCoerceIn(8f, min(tileW, tileH) * 0.11f)
             val availW = (tileW - pad * 2f).coerceAtLeast(32f)
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textSecondary
@@ -987,7 +1026,7 @@ class OneUiCarSurfaceRenderer(
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = m.u(13f).coerceIn(9f, rect.height() * 0.11f)
+        val p = m.u(13f).safeCoerceIn(9f, rect.height() * 0.11f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
@@ -1026,7 +1065,7 @@ class OneUiCarSurfaceRenderer(
         val slotW = ((innerW - slotGap * (count - 1)) / count).coerceAtLeast(32f)
         val slotTop = headerY + m.u(8f).coerceAtLeast(6f)
         val advisoryH = if (showAdvisory) {
-            (h * 0.17f).coerceIn(m.u(22f).coerceAtLeast(18f), m.u(36f).coerceAtLeast(26f))
+            (h * 0.17f).safeCoerceIn(m.u(22f).coerceAtLeast(18f), m.u(36f).coerceAtLeast(26f))
         } else {
             0f
         }
@@ -1100,8 +1139,8 @@ class OneUiCarSurfaceRenderer(
         canvas.drawColor(theme.bg)
 
         val m = CarMetrics(safe, dpi, resolveStableTop(safe))
-        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
-        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
+        val pad = m.u(11f).safeCoerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).safeCoerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -1109,7 +1148,7 @@ class OneUiCarSurfaceRenderer(
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).safeCoerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
@@ -1178,7 +1217,7 @@ class OneUiCarSurfaceRenderer(
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = m.u(12f).coerceIn(8f, rect.height() * 0.06f)
+        val p = m.u(12f).safeCoerceIn(8f, rect.height() * 0.06f)
         val left = rect.left + p
         val right = rect.right - p
         val w = (right - left).coerceAtLeast(100f)
@@ -1246,11 +1285,11 @@ class OneUiCarSurfaceRenderer(
             color = theme.trackBg
         }
 
-        val glyphSize = (rowH * 0.64f).coerceIn(18f, m.u(30f))
+        val glyphSize = (rowH * 0.64f).safeCoerceIn(18f, m.u(30f))
         val highColW = highPaint.measureText("-20°") + m.u(4f)
         val lowColW = lowPaint.measureText("-20°") + m.u(4f)
         val rainColW = rainPaint.measureText("100%") + m.u(4f)
-        val dayColW = (w * 0.24f).coerceIn(m.u(62f), m.u(124f))
+        val dayColW = (w * 0.24f).safeCoerceIn(m.u(62f), m.u(124f))
         val iconColX = left + dayColW + glyphSize * 0.55f
         val rainColRight = iconColX + glyphSize * 0.55f + rainColW + m.u(4f)
         val lowColRight = rainColRight + m.u(8f) + lowColW
@@ -1258,7 +1297,7 @@ class OneUiCarSurfaceRenderer(
         val highColRight = right
         val barRight = (highColRight - highColW - m.u(6f)).coerceAtLeast(barLeft + m.u(26f))
         val barTrackW = (barRight - barLeft).coerceAtLeast(20f)
-        val barH = m.u(7f).coerceIn(5f, rowH * 0.24f)
+        val barH = m.u(7f).safeCoerceIn(5f, rowH * 0.24f)
 
         days.forEachIndexed { idx, day ->
             val ry = rowsTop + idx * rowH
@@ -1337,7 +1376,7 @@ class OneUiCarSurfaceRenderer(
     ) {
         drawOneUiSurfaceCard(canvas, rect, corner, theme)
 
-        val p = m.u(12f).coerceIn(8f, rect.height() * 0.10f)
+        val p = m.u(12f).safeCoerceIn(8f, rect.height() * 0.10f)
         val h = rect.height()
         val left = rect.left + p
         val right = rect.right - p
@@ -1441,7 +1480,7 @@ class OneUiCarSurfaceRenderer(
         val tileW = ((rect.width() - gap) * 0.5f).coerceAtLeast(60f)
         val leftTile = RectF(rect.left, rect.top, rect.left + tileW, rect.bottom)
         val rightTile = RectF(leftTile.right + gap, rect.top, rect.right, rect.bottom)
-        val subCorner = (corner * 0.88f).coerceIn(12f, min(tileW, rect.height()) * 0.25f)
+        val subCorner = (corner * 0.88f).safeCoerceIn(12f, min(tileW, rect.height()) * 0.25f)
 
         val wetBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -1461,7 +1500,7 @@ class OneUiCarSurfaceRenderer(
 
         drawOneUiSurfaceCard(canvas, rightTile, subCorner, theme)
 
-        val pad = m.u(10f).coerceIn(7f, rect.height() * 0.13f)
+        val pad = m.u(10f).safeCoerceIn(7f, rect.height() * 0.13f)
         val innerW = (tileW - pad * 2f).coerceAtLeast(40f)
         val wetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#BFDBFE")
@@ -1540,8 +1579,8 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi, resolveStableTop(safe))
-        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
-        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
+        val pad = m.u(11f).safeCoerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).safeCoerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -1549,7 +1588,7 @@ class OneUiCarSurfaceRenderer(
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).safeCoerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
@@ -1588,12 +1627,12 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip
-        val stripH = m.u(55f).coerceIn(44f, totalH * 0.17f)
+        val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
         val chipW = ((stripRect.width() - chipGap * (chipCount - 1)) / chipCount).coerceAtLeast(32f)
-        val chipR = m.u(12f).coerceIn(9f, stripH * 0.34f)
+        val chipR = m.u(12f).safeCoerceIn(9f, stripH * 0.34f)
 
         val chipLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = (stripH * 0.445f).coerceIn(m.sp(15f, 13.5f), m.sp(19.5f, 16.5f))
@@ -1654,7 +1693,7 @@ class OneUiCarSurfaceRenderer(
 
         drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
-        val p = m.u(12f).coerceIn(8f, chartRect.height() * 0.09f)
+        val p = m.u(12f).safeCoerceIn(8f, chartRect.height() * 0.09f)
         val cLeft = chartRect.left + p
         val cRight = chartRect.right - p
         val chartInnerW = (cRight - cLeft).coerceAtLeast(100f)
@@ -1764,7 +1803,7 @@ class OneUiCarSurfaceRenderer(
         val mGap = gap * 0.85f
         val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
         val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
-        val subCorner = (corner * 0.85f).coerceIn(12f, min(tileW, tileH) * 0.28f)
+        val subCorner = (corner * 0.85f).safeCoerceIn(12f, min(tileW, tileH) * 0.28f)
 
         val wiperMode = when {
             peakRate >= 4.5 -> AppStrings.wiperSpeed("High")
@@ -1823,7 +1862,7 @@ class OneUiCarSurfaceRenderer(
                 drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
-            val tp = m.u(10f).coerceIn(7f, min(tileW, tileH) * 0.11f)
+            val tp = m.u(10f).safeCoerceIn(7f, min(tileW, tileH) * 0.11f)
             val innerW = (tileW - tp * 2f).coerceAtLeast(40f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#BFDBFE") else theme.textSecondary
@@ -1867,8 +1906,8 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi, resolveStableTop(safe))
-        val pad = m.u(11f).coerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
-        val gap = m.u(9f).coerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
+        val pad = m.u(11f).safeCoerceIn(8f, min(safe.width(), safe.height()) * 0.036f)
+        val gap = m.u(9f).safeCoerceIn(7f, min(safe.width(), safe.height()) * 0.028f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -1876,7 +1915,7 @@ class OneUiCarSurfaceRenderer(
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
-        val corner = m.u(20f).coerceIn(14f, min(totalW, totalH) * 0.08f)
+        val corner = m.u(20f).safeCoerceIn(14f, min(totalW, totalH) * 0.08f)
 
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
@@ -1915,12 +1954,12 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip with High / Low
-        val stripH = m.u(55f).coerceIn(44f, totalH * 0.17f)
+        val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
         val chipW = ((stripRect.width() - chipGap * (chipCount - 1)) / chipCount).coerceAtLeast(32f)
-        val chipR = m.u(12f).coerceIn(9f, stripH * 0.34f)
+        val chipR = m.u(12f).safeCoerceIn(9f, stripH * 0.34f)
 
         val chipLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = (stripH * 0.445f).coerceIn(m.sp(15f, 13.5f), m.sp(19.5f, 16.5f))
@@ -1989,7 +2028,7 @@ class OneUiCarSurfaceRenderer(
 
         drawOneUiSurfaceCard(canvas, chartRect, corner, theme)
 
-        val p = m.u(12f).coerceIn(8f, chartRect.height() * 0.09f)
+        val p = m.u(12f).safeCoerceIn(8f, chartRect.height() * 0.09f)
         val cLeft = chartRect.left + p
         val cRight = chartRect.right - p
         val chartInnerW = (cRight - cLeft).coerceAtLeast(100f)
@@ -2149,7 +2188,7 @@ class OneUiCarSurfaceRenderer(
         val mGap = gap * 0.85f
         val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
         val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
-        val subCorner = (corner * 0.85f).coerceIn(12f, min(tileW, tileH) * 0.28f)
+        val subCorner = (corner * 0.85f).safeCoerceIn(12f, min(tileW, tileH) * 0.28f)
 
         val (frostTitle, frostDetail, frostColor) = when {
             day.lowC <= 1 -> Triple(AppStrings.tr("Freeze Risk", "Ryzyko mrozu"), AppStrings.tr("Watch for black ice", "Uwaga na gołoledź"), theme.rainAccent)
@@ -2196,7 +2235,7 @@ class OneUiCarSurfaceRenderer(
                 drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
             }
 
-            val tp = m.u(10f).coerceIn(7f, min(tileW, tileH) * 0.11f)
+            val tp = m.u(10f).safeCoerceIn(7f, min(tileW, tileH) * 0.11f)
             val innerW = (tileW - tp * 2f).coerceAtLeast(40f)
             val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (idx == 0) Color.parseColor("#FEF3C7") else theme.textSecondary

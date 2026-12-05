@@ -39,7 +39,6 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private val iconCache = mutableMapOf<Int, CarIcon>()
     private var lastRenderedGroup: ActionStripGroup? = null
     private var lastInvalidateMs: Long = 0L
-    private var isInPanMode: Boolean = false
 
     private val pendingInvalidateRunnable = Runnable {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -88,17 +87,21 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
      * when the ActionStrip buttons actually change, coalescing rapid taps to prevent HostException crashes.
      */
     private fun switchCanvasMode(nextMode: CarCanvasMode) {
-        MockWeatherRepository.setCanvasMode(nextMode)
-        val nextGroup = stripGroupFor(nextMode)
-        if (nextGroup != lastRenderedGroup) {
-            requestSafeInvalidate()
+        try {
+            MockWeatherRepository.setCanvasMode(nextMode)
+            val nextGroup = stripGroupFor(nextMode)
+            if (nextGroup != lastRenderedGroup) {
+                requestSafeInvalidate()
+            }
+        } catch (_: Throwable) {
+            // Keep screen stable on transient state errors
         }
     }
 
     private fun requestSafeInvalidate() {
         mainHandler.removeCallbacks(pendingInvalidateRunnable)
         val elapsed = System.currentTimeMillis() - lastInvalidateMs
-        val delayMs = if (elapsed >= 160L) 0L else (160L - elapsed)
+        val delayMs = if (elapsed >= 220L) 0L else (220L - elapsed)
         if (delayMs == 0L) {
             mainHandler.post(pendingInvalidateRunnable)
         } else {
@@ -120,48 +123,54 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         return try {
-            buildFullScreenOneUiTemplate()
+            buildFullScreenOneUiTemplate(includeMapActionStrip = true)
         } catch (_: Throwable) {
+            // Stay on NavigationTemplate without MapActionStrip before switching template types,
+            // preventing Android Auto template-refresh type mismatch / 5-step HostExceptions.
             try {
-                buildFallbackPaneTemplate()
-            } catch (fallbackError: Throwable) {
-                MessageTemplate.Builder(
-                    AppStrings.tr(
-                        "Weather screen error: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
-                        "Błąd ekranu pogody: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
+                buildFullScreenOneUiTemplate(includeMapActionStrip = false)
+            } catch (_: Throwable) {
+                try {
+                    buildFallbackPaneTemplate()
+                } catch (fallbackError: Throwable) {
+                    MessageTemplate.Builder(
+                        AppStrings.tr(
+                            "Weather screen error: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
+                            "Błąd ekranu pogody: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
+                        )
                     )
-                )
-                    .setTitle(AppStrings.tr("Auto Weather", "Pogoda Auto"))
-                    .setHeaderAction(Action.APP_ICON)
-                    .build()
+                        .setTitle(AppStrings.tr("Auto Weather", "Pogoda Auto"))
+                        .setHeaderAction(Action.APP_ICON)
+                        .build()
+                }
             }
         }
     }
 
-    private fun tintedIcon(resId: Int, tint: CarColor = CarColor.DEFAULT): CarIcon {
-        val key = if (tint == CarColor.DEFAULT) resId else (resId * 31 + 17)
-        return iconCache.getOrPut(key) {
+    private fun tintedIcon(resId: Int): CarIcon {
+        return iconCache.getOrPut(resId) {
             CarIcon.Builder(IconCompat.createWithResource(carContext, resId))
-                .setTint(tint)
+                .setTint(CarColor.DEFAULT)
                 .build()
         }
     }
 
-    private fun applyPersistentFlagIfSupported(builder: Action.Builder): Action.Builder {
-        if (carContext.carAppApiLevel >= 5) {
-            builder.setFlags(Action.FLAG_IS_PERSISTENT)
+    private fun safeClick(block: () -> Unit): () -> Unit = {
+        try {
+            block()
+        } catch (_: Throwable) {
+            // Prevent any action callback exception from crashing CarAppService
         }
-        return builder
     }
 
     /**
      * Full-Screen NavigationTemplate supporting both touchscreens and non-touchscreen
      * rotary knob / D-pad / touchpad controllers:
-     * - Top ActionStrip stays persistent (API 5+) for quick mode & day switching
-     * - Side MapActionStrip (API 2+) provides Action.PAN + stable Prev/Next/Places buttons
-     *   whose slots never change when cycling views, so rotary focus never drops.
+     * - Top ActionStrip (max 4 actions, 1 titled button) stays host-compliant across all Car API levels
+     *   without using FLAG_IS_PERSISTENT (which triggers host validation failures on several AA builds)
+     * - Side MapActionStrip (API 2+) provides standard Action.PAN + Prev/Next/Places controls
      */
-    private fun buildFullScreenOneUiTemplate(): Template {
+    private fun buildFullScreenOneUiTemplate(includeMapActionStrip: Boolean): Template {
         val mode = MockWeatherRepository.canvasMode.value
         lastRenderedGroup = stripGroupFor(mode)
 
@@ -169,125 +178,109 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val actionStrip = when (mode) {
             CarCanvasMode.DAY_RAIN -> ActionStrip.Builder()
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setTitle(AppStrings.tr("Forecast", "Prognoza"))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) }
-                    ).build()
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_chevron_left))
-                            .setOnClickListener { MockWeatherRepository.previousDay() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
+                        .setOnClickListener(safeClick { MockWeatherRepository.previousDay() })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_chevron_right))
-                            .setOnClickListener { MockWeatherRepository.nextDay() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
+                        .setOnClickListener(safeClick { MockWeatherRepository.nextDay() })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_units))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.DAY_TEMP) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_units))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_TEMP) })
+                        .build()
                 )
                 .build()
 
             CarCanvasMode.DAY_TEMP -> ActionStrip.Builder()
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setTitle(AppStrings.tr("Forecast", "Prognoza"))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) }
-                    ).build()
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_chevron_left))
-                            .setOnClickListener { MockWeatherRepository.previousDay() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
+                        .setOnClickListener(safeClick { MockWeatherRepository.previousDay() })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_chevron_right))
-                            .setOnClickListener { MockWeatherRepository.nextDay() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
+                        .setOnClickListener(safeClick { MockWeatherRepository.nextDay() })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_rain_drop))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.DAY_RAIN) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_RAIN) })
+                        .build()
                 )
                 .build()
 
             CarCanvasMode.ONE_UI_DASHBOARD -> ActionStrip.Builder()
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setTitle("Radar")
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.RAIN_RADAR) }
-                    ).build()
+                    Action.Builder()
+                        .setTitle("Radar")
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.RAIN_RADAR) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_rain_drop))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.DAY_RAIN) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_RAIN) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_calendar))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.RAIN_OUTLOOK) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_calendar))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.RAIN_OUTLOOK) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_city))
-                            .setOnClickListener { openLocationsSafely() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build()
                 )
                 .build()
 
             CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.RAIN_RADAR -> ActionStrip.Builder()
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setTitle(AppStrings.tr("Forecast", "Prognoza"))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) }
-                    ).build()
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_rain_drop))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.DAY_RAIN) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_RAIN) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_units))
-                            .setOnClickListener { switchCanvasMode(CarCanvasMode.DAY_TEMP) }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_units))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_TEMP) })
+                        .build()
                 )
                 .addAction(
-                    applyPersistentFlagIfSupported(
-                        Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_city))
-                            .setOnClickListener { openLocationsSafely() }
-                    ).build()
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build()
                 )
                 .build()
         }
@@ -296,11 +289,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             .setActionStrip(actionStrip)
 
         // Rotary / D-Pad / Non-Touchscreen MapActionStrip (Car API Level 2+)
-        if (carContext.carAppApiLevel >= 2) {
-            val panIcon = tintedIcon(
-                R.drawable.ic_pan_steer,
-                if (isInPanMode) CarColor.BLUE else CarColor.DEFAULT,
-            )
+        if (includeMapActionStrip && carContext.carAppApiLevel >= 2) {
+            val panIcon = tintedIcon(R.drawable.ic_pan_steer)
             val mapActionStrip = ActionStrip.Builder()
                 .addAction(
                     Action.Builder(Action.PAN)
@@ -310,29 +300,26 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 .addAction(
                     Action.Builder()
                         .setIcon(tintedIcon(R.drawable.ic_chevron_left))
-                        .setOnClickListener { MockWeatherRepository.cycleCanvasMode(-1) }
+                        .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(-1) })
                         .build()
                 )
                 .addAction(
                     Action.Builder()
                         .setIcon(tintedIcon(R.drawable.ic_chevron_right))
-                        .setOnClickListener { MockWeatherRepository.cycleCanvasMode(+1) }
+                        .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(+1) })
                         .build()
                 )
                 .addAction(
                     Action.Builder()
                         .setIcon(tintedIcon(R.drawable.ic_city))
-                        .setOnClickListener { openLocationsSafely() }
+                        .setOnClickListener(safeClick { openLocationsSafely() })
                         .build()
                 )
                 .build()
 
             builder.setMapActionStrip(mapActionStrip)
-            builder.setPanModeListener { panActive ->
-                if (isInPanMode != panActive) {
-                    isInPanMode = panActive
-                    requestSafeInvalidate()
-                }
+            builder.setPanModeListener {
+                // Keep pan mode active without forcing extra template invalidations
             }
         }
 
@@ -375,25 +362,21 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 Action.Builder()
                     .setTitle(AppStrings.tr("60-Min Rain", "Deszcz 60 min"))
                     .setBackgroundColor(CarColor.BLUE)
-                    .setOnClickListener {
-                        try {
-                            if (screenManager.top !is RainNowcastScreen) {
-                                screenManager.push(RainNowcastScreen(carContext))
-                            }
-                        } catch (_: Throwable) {}
-                    }
+                    .setOnClickListener(safeClick {
+                        if (screenManager.top !is RainNowcastScreen) {
+                            screenManager.push(RainNowcastScreen(carContext))
+                        }
+                    })
                     .build()
             )
             .addAction(
                 Action.Builder()
                     .setTitle(AppStrings.tr("7-Day", "7 dni"))
-                    .setOnClickListener {
-                        try {
-                            if (screenManager.top !is ForecastScreen) {
-                                screenManager.push(ForecastScreen(carContext))
-                            }
-                        } catch (_: Throwable) {}
-                    }
+                    .setOnClickListener(safeClick {
+                        if (screenManager.top !is ForecastScreen) {
+                            screenManager.push(ForecastScreen(carContext))
+                        }
+                    })
                     .build()
             )
 
@@ -410,16 +393,16 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             .addAction(
                 Action.Builder()
                     .setIcon(tintedIcon(R.drawable.ic_city))
-                    .setOnClickListener { openLocationsSafely() }
+                    .setOnClickListener(safeClick { openLocationsSafely() })
                     .build()
             )
             .addAction(
                 Action.Builder()
                     .setTitle(unitLabel)
-                    .setOnClickListener {
+                    .setOnClickListener(safeClick {
                         MockWeatherRepository.toggleUnits()
                         requestSafeInvalidate()
-                    }
+                    })
                     .build()
             )
             .build()

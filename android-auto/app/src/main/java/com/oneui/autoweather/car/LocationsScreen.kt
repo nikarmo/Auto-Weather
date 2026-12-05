@@ -9,13 +9,18 @@ import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import com.oneui.autoweather.R
 import com.oneui.autoweather.data.AppStrings
 import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.UnitSystem
@@ -26,6 +31,11 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isPopping = false
+    private val unitsIcon: CarIcon by lazy {
+        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_units))
+            .setTint(CarColor.DEFAULT)
+            .build()
+    }
 
     private val repoListener: () -> Unit = {
         mainHandler.post {
@@ -87,6 +97,22 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     override fun onGetTemplate(): Template {
+        return try {
+            buildLocationsTemplate()
+        } catch (e: Throwable) {
+            MessageTemplate.Builder(
+                AppStrings.tr(
+                    "Unable to load places: ${e.message ?: e::class.java.simpleName}",
+                    "Nie udało się wczytać miejsc: ${e.message ?: e::class.java.simpleName}",
+                )
+            )
+                .setTitle(AppStrings.tr("Places", "Miejsca"))
+                .setHeaderAction(Action.BACK)
+                .build()
+        }
+    }
+
+    private fun buildLocationsTemplate(): Template {
         val activeCity = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
         val provider = MockWeatherRepository.provider.value
@@ -191,15 +217,15 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
+        // ListTemplate ActionStrip allows at most 2 actions with at most 1 titled button
         val providerActionLabel = if (provider == WeatherProvider.OPEN_METEO) "Meteo" else "OWM"
-        val unitLabel = if (units == UnitSystem.METRIC) "°C / mm" else "°F / in"
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
                     .setTitle(providerActionLabel)
                     .setOnClickListener {
-                        MockWeatherRepository.toggleProvider()
                         try {
+                            MockWeatherRepository.toggleProvider()
                             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                                 invalidate()
                             }
@@ -209,10 +235,16 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addAction(
                 Action.Builder()
-                    .setTitle(unitLabel)
+                    .setIcon(unitsIcon)
                     .setOnClickListener {
-                        MockWeatherRepository.toggleUnits()
                         try {
+                            MockWeatherRepository.toggleUnits()
+                            val nextLabel = if (MockWeatherRepository.units.value == UnitSystem.METRIC) {
+                                "°C / mm"
+                            } else {
+                                "°F / in"
+                            }
+                            CarToast.makeText(carContext, nextLabel, CarToast.LENGTH_SHORT).show()
                             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                                 invalidate()
                             }

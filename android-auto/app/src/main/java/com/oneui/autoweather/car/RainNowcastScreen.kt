@@ -6,6 +6,7 @@ import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import com.oneui.autoweather.data.AppStrings
@@ -15,43 +16,55 @@ import com.oneui.autoweather.data.WeatherFormatters
 class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
-        val city = MockWeatherRepository.selectedCity.value
-        val units = MockWeatherRepository.units.value
+        return try {
+            val city = MockWeatherRepository.selectedCity.value
+            val units = MockWeatherRepository.units.value
 
-        val maxItems = try {
-            carContext
-                .getCarService(ConstraintManager::class.java)
-                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                .coerceIn(1, 12)
-        } catch (_: Exception) {
-            6
-        }
+            val maxItems = try {
+                carContext
+                    .getCarService(ConstraintManager::class.java)
+                    .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                    .coerceIn(1, 12)
+            } catch (_: Throwable) {
+                6
+            }
 
-        // Select evenly spaced key intervals when driving list limit is tight (e.g. 6 items)
-        val sourcePoints = if (maxItems <= 6) {
-            city.nowcast60m.filterIndexed { index, _ -> index % 2 == 0 }.take(maxItems)
-        } else {
-            city.nowcast60m.take(maxItems)
-        }
+            // Select evenly spaced key intervals when driving list limit is tight (e.g. 6 items)
+            val sourcePoints = if (maxItems <= 6) {
+                city.nowcast60m.filterIndexed { index, _ -> index % 2 == 0 }.take(maxItems)
+            } else {
+                city.nowcast60m.take(maxItems)
+            }
 
-        val listBuilder = ItemList.Builder()
-        sourcePoints.forEach { pt ->
-            val rateStr = WeatherFormatters.formatRainRate(pt.mmPerHour, units)
-            val ptLabel = AppStrings.localizeHourLabel(pt.label)
-            val intensity = AppStrings.rainIntensity(pt.intensityLabel)
-            val wipers = AppStrings.wiperSpeed(pt.wiperSpeed)
-            listBuilder.addItem(
-                Row.Builder()
-                    .setTitle("$ptLabel · $intensity ($rateStr)")
-                    .addText("${AppStrings.tr("Chance", "Szansa")} ${pt.probability}% · ${AppStrings.tr("Wipers", "Wycieraczki")}: $wipers")
-                    .build()
+            val listBuilder = ItemList.Builder()
+            sourcePoints.forEach { pt ->
+                val rateStr = WeatherFormatters.formatRainRate(pt.mmPerHour, units)
+                val ptLabel = AppStrings.localizeHourLabel(pt.label)
+                val intensity = AppStrings.rainIntensity(pt.intensityLabel)
+                val wipers = AppStrings.wiperSpeed(pt.wiperSpeed)
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("$ptLabel · $intensity ($rateStr)")
+                        .addText("${AppStrings.tr("Chance", "Szansa")} ${pt.probability}% · ${AppStrings.tr("Wipers", "Wycieraczki")}: $wipers")
+                        .build()
+                )
+            }
+
+            ListTemplate.Builder()
+                .setTitle("${city.name} · ${AppStrings.tr("60-Min Rain", "Deszcz 60 min")}")
+                .setHeaderAction(Action.BACK)
+                .setSingleList(listBuilder.build())
+                .build()
+        } catch (e: Throwable) {
+            MessageTemplate.Builder(
+                AppStrings.tr(
+                    "Unable to load rain nowcast: ${e.message ?: e::class.java.simpleName}",
+                    "Nie udało się wczytać opadów: ${e.message ?: e::class.java.simpleName}",
+                )
             )
+                .setTitle(AppStrings.tr("60-Min Rain", "Deszcz 60 min"))
+                .setHeaderAction(Action.BACK)
+                .build()
         }
-
-        return ListTemplate.Builder()
-            .setTitle("${city.name} · ${AppStrings.tr("60-Min Rain", "Deszcz 60 min")}")
-            .setHeaderAction(Action.BACK)
-            .setSingleList(listBuilder.build())
-            .build()
     }
 }
