@@ -392,7 +392,7 @@ export function AndroidAutoPreviewView({
     const pad = Math.max(8, Math.min(m.u(11), Math.min(rect.width, rect.height) * 0.036));
     const top = m.contentTop;
     const totalH = Math.max(160, rect.height - pad - top);
-    const stripH = Math.max(34, Math.min(m.u(40), totalH * 0.16));
+    const stripH = Math.max(40, Math.min(m.u(50), totalH * 0.165));
     if (clickY >= top && clickY <= top + stripH && clickX >= pad && clickX <= rect.width - pad) {
       const stripW = rect.width - pad * 2;
       const idx = Math.floor(((clickX - pad) / stripW) * activeCity.daily.length);
@@ -1000,11 +1000,11 @@ function clamp(v: number, minVal: number, maxVal: number): number {
 }
 
 function createCarMetrics(w: number, h: number): CarMetrics {
-  const geomScale = clamp(Math.min(w / 860, h / 520), 0.66, 1.38);
-  const textScale = clamp(geomScale * 0.6 + 0.4, 0.84, 1.34);
+  const geomScale = clamp(Math.min(w / 780, h / 470), 0.72, 2.2);
+  const textScale = clamp(geomScale * 0.62 + 0.38, 1.04, 2.2);
   const aspectRatio = w / Math.max(1, h);
   const u = (v: number) => v * geomScale;
-  const sp = (v: number, minPx = 11) => Math.max(minPx, v * textScale);
+  const sp = (v: number, minPx = 13) => Math.max(minPx, v * textScale);
   return {
     geomScale,
     textScale,
@@ -1012,8 +1012,8 @@ function createCarMetrics(w: number, h: number): CarMetrics {
     isCompact: w < 760 || h < 490,
     isUltraCompact: w < 560 || h < 420,
     isUltraWide: w >= 900 && aspectRatio >= 2.15,
-    contentTop: h <= 490 ? clamp(u(52), 48, 56) : clamp(u(54), 48, 62),
-    actionStripWidth: clamp(u(228), 184, 260),
+    contentTop: h <= 490 ? clamp(u(52), 48, 56) : clamp(u(54), 48, 64),
+    actionStripWidth: Math.min(Math.max(210, u(275)), w * 0.52),
     u,
     sp,
   };
@@ -2206,7 +2206,7 @@ function drawDayRainCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip
-  const stripH = clamp(m.u(40), 34, totalH * 0.16);
+  const stripH = clamp(m.u(50), 40, totalH * 0.165);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);
@@ -2260,7 +2260,7 @@ function drawDayRainCanvas(
     timeline[0]
   );
   const peakRate = peakSlot?.mmPerHour ?? 0;
-  const maxScale = Math.max(6, peakRate);
+  const maxScale = peakRate >= 0.15 ? Math.max(2.5, peakRate * 1.25) : 6;
 
   const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(18.5, 16));
   const metaSize = clamp(chartHCard * 0.072, m.sp(11, 10.5), m.sp(13, 11.5));
@@ -2525,7 +2525,7 @@ function drawDayTempCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip with High / Low
-  const stripH = clamp(m.u(40), 34, totalH * 0.16);
+  const stripH = clamp(m.u(50), 40, totalH * 0.165);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);

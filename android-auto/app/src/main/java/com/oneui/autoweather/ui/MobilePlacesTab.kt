@@ -1,0 +1,527 @@
+package com.oneui.autoweather.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oneui.autoweather.data.AppStrings
+import com.oneui.autoweather.data.MockWeatherRepository
+import com.oneui.autoweather.data.PlaceSearchResult
+import com.oneui.autoweather.data.UnitSystem
+import com.oneui.autoweather.data.WeatherCityData
+import com.oneui.autoweather.data.WeatherFormatters
+import com.oneui.autoweather.data.WeatherProvider
+import java.util.Locale
+
+@Composable
+fun MobilePlacesTab(
+    activeCity: WeatherCityData,
+    cities: List<WeatherCityData>,
+    units: UnitSystem,
+    provider: WeatherProvider,
+    isLocating: Boolean,
+    statusMessage: String?,
+    placeFeedback: String?,
+    palette: MobilePalette,
+    onTriggerGps: () -> Unit,
+    onSelectCity: (String) -> Unit,
+    onClearFeedback: () -> Unit,
+    onSetFeedback: (String?) -> Unit,
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchingPlaces by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
+
+    val currentGpsCity = cities.find { it.isCurrentLocation }
+
+    fun runPlaceSearch() {
+        val trimmed = searchQuery.trim()
+        if (trimmed.length < 2 || isSearchingPlaces) return
+        isSearchingPlaces = true
+        onClearFeedback()
+        MockWeatherRepository.searchPlacesAsync(trimmed) { results ->
+            isSearchingPlaces = false
+            searchResults = results
+            if (results.isEmpty()) {
+                onSetFeedback(
+                    AppStrings.tr(
+                        "No cities or places found for \"$trimmed\".",
+                        "Nie znaleziono miast ani miejsc dla „$trimmed”.",
+                    )
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // 1. Current Location (GPS) Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF1B3A63), Color(0xFF122644))
+                    )
+                )
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (currentGpsCity != null) {
+                            "GPS · ${currentGpsCity.name}"
+                        } else {
+                            AppStrings.tr("Current Location (GPS)", "Bieżąca lokalizacja (GPS)")
+                        },
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = if (currentGpsCity != null) {
+                            "${currentGpsCity.region} · ${AppStrings.localizeRainHeadline(currentGpsCity.rainSummaryHeadline)}"
+                        } else {
+                            AppStrings.tr(
+                                "Check weather here & sync GPS row to Android Auto",
+                                "Sprawdź pogodę tutaj i zsynchronizuj GPS z Android Auto",
+                            )
+                        },
+                        fontSize = 12.sp,
+                        color = Color(0xFFBAE6FD),
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Button(
+                    onClick = onTriggerGps,
+                    enabled = !isLocating,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF0F2442),
+                    ),
+                ) {
+                    Text(
+                        text = when {
+                            isLocating -> AppStrings.tr("Locating…", "Szukam…")
+                            currentGpsCity != null -> AppStrings.tr("Refresh GPS", "Odśwież GPS")
+                            else -> AppStrings.tr("Use GPS", "Użyj GPS")
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        // 2. Search & Save Cities or Places
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(palette.cardBg)
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(26.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = AppStrings.tr("Search & Save City or Place", "Wyszukaj i zapisz miasto lub miejsce"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        if (it.isBlank()) {
+                            searchResults = emptyList()
+                            onClearFeedback()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            AppStrings.tr("City, town, airport, or place…", "Miasto, miejscowość, lotnisko lub miejsce…"),
+                            fontSize = 13.sp,
+                            color = palette.textMuted,
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { runPlaceSearch() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        focusedBorderColor = palette.accentSky,
+                        unfocusedBorderColor = palette.cardBorder,
+                        focusedContainerColor = palette.slotBg,
+                        unfocusedContainerColor = palette.slotBg,
+                    ),
+                )
+                Button(
+                    onClick = { runPlaceSearch() },
+                    enabled = searchQuery.trim().length >= 2 && !isSearchingPlaces,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue),
+                ) {
+                    Text(
+                        text = if (isSearchingPlaces) "…" else AppStrings.tr("Search", "Szukaj"),
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+
+            if (placeFeedback != null) {
+                Text(
+                    text = placeFeedback,
+                    fontSize = 12.sp,
+                    color = palette.accentSky,
+                )
+            }
+
+            if (searchResults.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    searchResults.forEach { place ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.slotBg)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${place.name} · ${AppStrings.placeType(place.placeType)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary,
+                                )
+                                val sub = listOf(place.region, place.country)
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                    .joinToString(", ")
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "%s (%.2f°, %.2f°)",
+                                        sub.ifBlank { AppStrings.tr("Coordinates", "Współrzędne") },
+                                        place.lat,
+                                        place.lng,
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    MockWeatherRepository.addAndSavePlace(place, selectImmediately = true)
+                                    onSetFeedback(
+                                        AppStrings.tr(
+                                            "Saved \"${place.name}\" & synced to Android Auto.",
+                                            "Zapisano „${place.name}” i zsynchronizowano z Android Auto.",
+                                        )
+                                    )
+                                    searchResults = emptyList()
+                                    searchQuery = ""
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accentBlue),
+                            ) {
+                                Text(
+                                    AppStrings.tr("Save", "Zapisz"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Saved Cities & Places List (Synced Directly with Android Auto)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(palette.cardBg)
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(26.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = AppStrings.tr("Saved Cities & Places", "Zapisane miasta i miejsca"),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = AppStrings.tr("Top 5 sync to AA", "Pierwsze 5 w AA"),
+                    fontSize = 12.sp,
+                    color = palette.accentSky,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            cities.forEachIndexed { idx, city ->
+                val isSelected = city.id == activeCity.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isSelected) palette.accentBlue else palette.slotBg)
+                        .clickable { onSelectCity(city.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WeatherGlyphIcon(
+                        condition = city.condition,
+                        size = 32.dp,
+                        onLightSurface = !isSelected && !palette.isDark,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${if (city.isCurrentLocation) "GPS · " else ""}${city.name}${if (idx < 5) " · AA #${idx + 1}" else ""}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSelected) Color.White else palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+                            fontSize = 12.sp,
+                            color = if (isSelected) Color(0xFFDBEAFE) else palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = WeatherFormatters.formatTempShort(city.tempC, units),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSelected) Color.White else palette.textPrimary,
+                    )
+                    if (!city.isCurrentLocation && idx > (if (currentGpsCity != null) 1 else 0)) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) Color.White.copy(alpha = 0.18f) else palette.cardBg)
+                                .clickable { MockWeatherRepository.movePlaceToTop(city.id) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                AppStrings.tr("Top", "Góra"),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) Color.White else palette.textPrimary,
+                            )
+                        }
+                    }
+                    if (cities.size > 1) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) Color.White.copy(alpha = 0.16f) else palette.cardBg)
+                                .clickable { MockWeatherRepository.removePlace(city.id) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                "×",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) Color.White else palette.textPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Weather Data Source & Preferences (Synced with Android Auto)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(palette.cardBg)
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(26.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = AppStrings.tr("Weather Data Source", "Źródło danych pogodowych"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = activeCity.dataSourceLabel,
+                    fontSize = 12.sp,
+                    color = palette.accentSky,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WeatherProvider.entries.forEach { option ->
+                    val selected = option == provider
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) palette.accentBlue else palette.slotBg)
+                            .clickable { MockWeatherRepository.setProvider(option) }
+                            .padding(vertical = 12.dp, horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Units + Theme quick controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.slotBg)
+                        .clickable { MockWeatherRepository.toggleUnits() }
+                        .padding(vertical = 11.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (units == UnitSystem.METRIC) {
+                            AppStrings.tr("Units: Metric (°C, km/h)", "Jednostki: °C, km/h")
+                        } else {
+                            AppStrings.tr("Units: Imperial (°F, mph)", "Jednostki: °F, mph")
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.slotBg)
+                        .clickable { MockWeatherRepository.toggleTheme() }
+                        .padding(vertical = 11.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (palette.isDark) {
+                            AppStrings.tr("Theme: Night", "Motyw: Nocny")
+                        } else {
+                            AppStrings.tr("Theme: Day", "Motyw: Dzienny")
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (statusMessage != null) {
+                Text(
+                    text = statusMessage,
+                    fontSize = 12.sp,
+                    color = palette.accentAmber,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+}

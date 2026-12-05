@@ -70,6 +70,7 @@ data class HourlyForecastItem(
     val condition: WeatherCondition,
     val rainChance: Int,
     val rainMm: Double,
+    val windKmh: Int = 14,
 )
 
 data class DailyForecastItem(
@@ -84,6 +85,7 @@ data class DailyForecastItem(
     val rainWindow: String,
     val dayRainSlots: List<DayRainSlot>? = null,
     val dayTempSlots: List<DayTempSlot>? = null,
+    val windKmh: Int = 18,
 )
 
 data class PlaceSearchResult(
@@ -125,6 +127,7 @@ data class WeatherCityData(
     val daily: List<DailyForecastItem>,
     val dataSourceLabel: String = "Cached",
     val isCurrentLocation: Boolean = false,
+    val pressureHpa: Int = 1013,
 )
 
 object WeatherFormatters {

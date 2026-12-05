@@ -61,7 +61,7 @@ object AppStrings {
         if (!isPolish) return wiper
         return when (wiper) {
             "Off" -> "Wył."
-            "Intermittent" -> "Przeryw."
+            "Intermittent" -> "Przerywane"
             "Normal" -> "Normalne"
             "High" -> "Szybkie"
             else -> wiper

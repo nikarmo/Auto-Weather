@@ -26,6 +26,7 @@ object MockWeatherRepository {
     private const val KEY_UNITS = "unit_system"
     private const val KEY_SELECTED_CITY_ID = "selected_city_id"
     private const val KEY_SAVED_PLACES = "saved_places_v1"
+    private const val KEY_THEME_DARK = "mobile_theme_dark"
     const val CURRENT_LOCATION_ID = "current-location"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -325,6 +326,9 @@ object MockWeatherRepository {
     private val _provider = MutableStateFlow(WeatherProvider.OPEN_METEO)
     val provider: StateFlow<WeatherProvider> = _provider.asStateFlow()
 
+    private val _isDarkTheme = MutableStateFlow(true)
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
@@ -359,6 +363,8 @@ object MockWeatherRepository {
             val savedUnits = sp.getString(KEY_UNITS, UnitSystem.METRIC.name)
             _units.value = runCatching { UnitSystem.valueOf(savedUnits ?: "") }
                 .getOrDefault(UnitSystem.METRIC)
+
+            _isDarkTheme.value = sp.getBoolean(KEY_THEME_DARK, true)
 
             restoreSavedPlaces(sp)
 
@@ -853,6 +859,13 @@ object MockWeatherRepository {
         _units.value = next
         prefs?.edit()?.putString(KEY_UNITS, next.name)?.apply()
         notifyListeners()
+    }
+
+    fun toggleTheme() {
+        val next = !_isDarkTheme.value
+        _isDarkTheme.value = next
+        prefs?.edit()?.putBoolean(KEY_THEME_DARK, next)?.apply()
+        refreshRadarIfNeeded(isDark = next, force = true)
     }
 
     fun setCanvasMode(mode: CarCanvasMode) {

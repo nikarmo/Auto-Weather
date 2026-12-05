@@ -205,10 +205,10 @@ object LiveWeatherApiClient {
             append("?latitude=").append(String.format(Locale.US, "%.4f", baseCity.lat))
             append("&longitude=").append(String.format(Locale.US, "%.4f", baseCity.lng))
             append("&timezone=auto&forecast_days=7")
-            append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility")
+            append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
-            append("&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code")
-            append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max")
+            append("&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m")
+            append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max")
         }
 
         val (status, body) = httpGetText(url)
@@ -226,6 +226,7 @@ object LiveWeatherApiClient {
         val feelsLikeC = cur.optDouble("apparent_temperature", tempC.toDouble()).roundToInt()
         val humidity = cur.optDouble("relative_humidity_2m", baseCity.humidity.toDouble()).roundToInt()
         val dewPointC = cur.optDouble("dew_point_2m", computeDewPointC(tempC, humidity).toDouble()).roundToInt()
+        val pressureHpa = cur.optDouble("pressure_msl", baseCity.pressureHpa.toDouble()).roundToInt()
         val windKmh = cur.optDouble("wind_speed_10m", baseCity.windKmh.toDouble()).roundToInt()
         val windGustKmh = cur.optDouble("wind_gusts_10m", max(windKmh + 8.0, windKmh * 1.35)).roundToInt()
         val windDeg = cur.optDouble("wind_direction_10m", 225.0)
@@ -267,6 +268,7 @@ object LiveWeatherApiClient {
         val hrPrecip = hr.optJSONArray("precipitation") ?: JSONArray()
         val hrProb = hr.optJSONArray("precipitation_probability") ?: JSONArray()
         val hrCodes = hr.optJSONArray("weather_code") ?: JSONArray()
+        val hrWind = hr.optJSONArray("wind_speed_10m") ?: JSONArray()
 
         var startHrIdx = 0
         for (i in 0 until hrTimes.length()) {
@@ -277,7 +279,7 @@ object LiveWeatherApiClient {
         }
 
         val hourly = mutableListOf<HourlyForecastItem>()
-        for (i in 0 until 5) {
+        for (i in 0 until 12) {
             val idx = startHrIdx + i
             if (idx >= hrTimes.length()) break
             val tStr = hrTimes.optString(idx, "")
@@ -290,6 +292,7 @@ object LiveWeatherApiClient {
                     condition = hc,
                     rainChance = hrProb.optInt(idx, 0),
                     rainMm = max(0.0, hrPrecip.optDouble(idx, 0.0)),
+                    windKmh = hrWind.optDouble(idx, windKmh.toDouble()).roundToInt(),
                 )
             )
         }
@@ -309,6 +312,7 @@ object LiveWeatherApiClient {
         val dyMin = dy.optJSONArray("temperature_2m_min") ?: JSONArray()
         val dyRain = dy.optJSONArray("precipitation_sum") ?: JSONArray()
         val dyProb = dy.optJSONArray("precipitation_probability_max") ?: JSONArray()
+        val dyWind = dy.optJSONArray("wind_speed_10m_max") ?: JSONArray()
 
         val targetHours = listOf(0, 3, 6, 9, 12, 15, 18, 21)
         val daily = mutableListOf<DailyForecastItem>()
@@ -365,6 +369,7 @@ object LiveWeatherApiClient {
                     rainWindow = rainWindow,
                     dayRainSlots = rainSlots,
                     dayTempSlots = tempSlots,
+                    windKmh = dyWind.optDouble(idx, windKmh.toDouble()).roundToInt(),
                 )
             )
         }
@@ -395,6 +400,7 @@ object LiveWeatherApiClient {
             hourly = if (hourly.isNotEmpty()) hourly else baseCity.hourly,
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "Open-Meteo + RainViewer",
+            pressureHpa = pressureHpa,
         )
     }
 
@@ -450,6 +456,7 @@ object LiveWeatherApiClient {
         val tempC = cur.optDouble("temp", baseCity.tempC.toDouble()).roundToInt()
         val feelsLikeC = cur.optDouble("feels_like", tempC.toDouble()).roundToInt()
         val humidity = cur.optInt("humidity", baseCity.humidity)
+        val pressureHpa = cur.optInt("pressure", baseCity.pressureHpa)
         val dewPointC = cur.optDouble("dew_point", computeDewPointC(tempC, humidity).toDouble()).roundToInt()
         val windMs = cur.optDouble("wind_speed", 3.0)
         val windKmh = (windMs * 3.6).roundToInt()
@@ -483,7 +490,7 @@ object LiveWeatherApiClient {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
         val hourly = mutableListOf<HourlyForecastItem>()
-        for (i in 0 until min(5, hrArr.length())) {
+        for (i in 0 until min(12, hrArr.length())) {
             val h = hrArr.getJSONObject(i)
             val dtMs = (h.optLong("dt", 0L) + tzOffset) * 1000L
             val hw = h.optJSONArray("weather")?.optJSONObject(0)
@@ -495,6 +502,7 @@ object LiveWeatherApiClient {
                     condition = hc,
                     rainChance = (h.optDouble("pop", 0.0) * 100).roundToInt(),
                     rainMm = h.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0,
+                    windKmh = (h.optDouble("wind_speed", windMs) * 3.6).roundToInt(),
                 )
             )
         }
@@ -521,6 +529,7 @@ object LiveWeatherApiClient {
                     rainChance = rainChance,
                     rainTotalMm = rainTotal,
                     rainWindow = if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
+                    windKmh = (d.optDouble("wind_speed", windMs) * 3.6).roundToInt(),
                 )
             )
         }
@@ -551,6 +560,7 @@ object LiveWeatherApiClient {
             hourly = if (hourly.isNotEmpty()) hourly else baseCity.hourly,
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 3.0",
+            pressureHpa = pressureHpa,
         )
     }
 
@@ -563,6 +573,7 @@ object LiveWeatherApiClient {
         val tempC = main.optDouble("temp", baseCity.tempC.toDouble()).roundToInt()
         val feelsLikeC = main.optDouble("feels_like", tempC.toDouble()).roundToInt()
         val humidity = main.optInt("humidity", baseCity.humidity)
+        val pressureHpa = main.optInt("pressure", baseCity.pressureHpa)
         val dewPointC = computeDewPointC(tempC, humidity)
         val windMs = wind.optDouble("speed", 3.0)
         val windKmh = (windMs * 3.6).roundToInt()
@@ -595,11 +606,12 @@ object LiveWeatherApiClient {
             val dKey = dateFmt.format(Date(dtMs))
             byDate.getOrPut(dKey) { mutableListOf() }.add(item)
 
-            if (i < 5) {
+            if (i < 12) {
                 val m = item.optJSONObject("main") ?: JSONObject()
                 val iw = item.optJSONArray("weather")?.optJSONObject(0)
                 val (hc, _) = mapOwmCode(iw?.optInt("id", 803) ?: 803, null)
                 val r3h = item.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0
+                val wMs = item.optJSONObject("wind")?.optDouble("speed", windMs) ?: windMs
                 hourly.add(
                     HourlyForecastItem(
                         time = if (i == 0) AppStrings.nowLabel() else hhFmt.format(Date(dtMs)),
@@ -607,6 +619,7 @@ object LiveWeatherApiClient {
                         condition = hc,
                         rainChance = (item.optDouble("pop", 0.0) * 100).roundToInt(),
                         rainMm = r3h / 3.0,
+                        windKmh = (wMs * 3.6).roundToInt(),
                     )
                 )
             }
@@ -619,6 +632,7 @@ object LiveWeatherApiClient {
             val highC = (temps.maxOrNull() ?: (tempC + 3.0)).roundToInt()
             val rainTotal = entries.sumOf { it.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0 }
             val rainChance = ((entries.maxOfOrNull { it.optDouble("pop", 0.0) } ?: 0.0) * 100).roundToInt()
+            val peakWind = ((entries.maxOfOrNull { it.optJSONObject("wind")?.optDouble("speed", windMs) ?: windMs } ?: windMs) * 3.6).roundToInt()
             val mid = entries[entries.size / 2]
             val dw = mid.optJSONArray("weather")?.optJSONObject(0)
             val (dc, dLabel) = mapOwmCode(dw?.optInt("id", 803) ?: 803, dw?.optString("description"))
@@ -654,6 +668,7 @@ object LiveWeatherApiClient {
                     ?: if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
                 dayRainSlots = rSlots,
                 dayTempSlots = tSlots,
+                windKmh = peakWind,
             )
         }
 
@@ -683,6 +698,7 @@ object LiveWeatherApiClient {
             hourly = if (hourly.isNotEmpty()) hourly else baseCity.hourly,
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 2.5",
+            pressureHpa = pressureHpa,
         )
     }
 

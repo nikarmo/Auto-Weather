@@ -1,0 +1,541 @@
+package com.oneui.autoweather.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oneui.autoweather.data.AppStrings
+import com.oneui.autoweather.data.LiveRadarBitmapBundle
+import com.oneui.autoweather.data.MockWeatherRepository
+import com.oneui.autoweather.data.UnitSystem
+import com.oneui.autoweather.data.WeatherCityData
+import com.oneui.autoweather.data.WeatherFormatters
+import com.oneui.autoweather.data.WeatherProvider
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+
+@Composable
+fun MobileRadarTab(
+    city: WeatherCityData,
+    units: UnitSystem,
+    provider: WeatherProvider,
+    palette: MobilePalette,
+    radarBundle: LiveRadarBitmapBundle?,
+) {
+    var offsetMinutes by remember(city.id) { mutableFloatStateOf(0f) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var zoom by remember { mutableFloatStateOf(1.0f) }
+    var showWind by remember { mutableStateOf(true) }
+    var showRings by remember { mutableStateOf(true) }
+
+    LaunchedEffect(city.id, provider, palette.isDark) {
+        MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark)
+    }
+
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            delay(85L)
+            val next = offsetMinutes + 1.4f
+            offsetMinutes = if (next > 90f) -30f else next
+        }
+    }
+
+    val roundedOffset = offsetMinutes.roundToInt()
+    val offsetLabel = when {
+        roundedOffset == 0 -> AppStrings.nowLabel()
+        roundedOffset > 0 -> "+$roundedOffset min"
+        else -> "$roundedOffset min"
+    }
+
+    // Approximate rain rate at vehicle for the chosen timeline offset using 60-min nowcast
+    val rateAtOffset = remember(city.nowcast60m, roundedOffset) {
+        if (city.nowcast60m.isEmpty()) {
+            city.rainRateMmH
+        } else {
+            val clampedMin = roundedOffset.coerceIn(0, 55)
+            val idx = (clampedMin / 5).coerceIn(0, city.nowcast60m.size - 1)
+            city.nowcast60m[idx].mmPerHour
+        }
+    }
+
+    val liveBundle = radarBundle?.takeIf { it.cityId == city.id && !it.bitmap.isRecycled }
+    val windDeg = compassToDegrees(city.windDirection)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(28.dp))
+                .background(palette.cardBg)
+                .border(1.dp, palette.cardBorder, RoundedCornerShape(28.dp)),
+        ) {
+            // Top Radar Header & Layer Toggles
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${AppStrings.tr("Rain Radar", "Radar opadów")} · ${city.name}",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$offsetLabel · ${provider.radarLabel} · ${WeatherFormatters.formatRainRate(rateAtOffset, units)}",
+                        fontSize = 12.sp,
+                        color = palette.accentSky,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RadarToggleChip(
+                        label = AppStrings.tr("Wind", "Wiatr"),
+                        active = showWind,
+                        palette = palette,
+                        onClick = { showWind = !showWind },
+                    )
+                    RadarToggleChip(
+                        label = AppStrings.tr("Rings", "Okręgi"),
+                        active = showRings,
+                        palette = palette,
+                        onClick = { showRings = !showRings },
+                    )
+                }
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Main Live Radar Map Viewport
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clipToBounds()
+                    .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7)),
+            ) {
+                if (liveBundle != null) {
+                    Image(
+                        bitmap = liveBundle.bitmap.asImageBitmap(),
+                        contentDescription = AppStrings.tr("Live Rain Radar", "Radar opadów na żywo"),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = zoom,
+                                scaleY = zoom,
+                            ),
+                    )
+                }
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val baseScale = (minOf(size.width, size.height) * 0.5f) * zoom
+
+                    // Fallback grid + drifting Doppler cells when tiles are loading/offline
+                    if (liveBundle == null) {
+                        val gridColor = if (palette.isDark) Color(0x1694A3B8) else Color(0x14334155)
+                        val step = (baseScale * 0.35f).coerceAtLeast(48f)
+                        var x = cx % step
+                        while (x < size.width) {
+                            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1f)
+                            x += step
+                        }
+                        var y = cy % step
+                        while (y < size.height) {
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1f)
+                            y += step
+                        }
+
+                        // Subtle synthetic rain cell drift when offline
+                        val drift = (offsetMinutes / 60f)
+                        val cellCenter = Offset(cx + (-0.28f + drift * 0.36f) * baseScale, cy + (-0.18f + drift * 0.16f) * baseScale)
+                        val radius = baseScale * 0.55f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xA82563EB), Color(0x6638BDF8), Color(0x0038BDF8)),
+                                center = cellCenter,
+                                radius = radius,
+                            ),
+                            radius = radius,
+                            center = cellCenter,
+                        )
+                    }
+
+                    // Animated subtle sweep line for active rain progression visual feedback
+                    val sweepNorm = ((offsetMinutes + 30f) / 120f).coerceIn(0f, 1f)
+                    val sweepY = size.height * sweepNorm
+                    drawLine(
+                        color = if (palette.isDark) Color(0x2838BDF8) else Color(0x282563EB),
+                        start = Offset(0f, sweepY),
+                        end = Offset(size.width, sweepY),
+                        strokeWidth = 2f,
+                    )
+
+                    // Concentric Range Rings
+                    if (showRings) {
+                        val ringColor = if (palette.isDark) Color(0x4594A3B8) else Color(0x4A475569)
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 12f), 0f)
+                        drawCircle(ringColor, radius = 0.38f * baseScale, center = Offset(cx, cy), style = Stroke(2f, pathEffect = dash))
+                        drawCircle(ringColor, radius = 0.76f * baseScale, center = Offset(cx, cy), style = Stroke(2f, pathEffect = dash))
+                    }
+
+                    // Wind Direction Vectors
+                    if (showWind) {
+                        val windRad = ((windDeg - 90.0) * PI / 180.0)
+                        val dx = cos(windRad).toFloat() * 24f
+                        val dy = sin(windRad).toFloat() * 24f
+                        val arrowColor = if (palette.isDark) Color(0x52E2E8F0) else Color(0x521E293B)
+                        val offsets = listOf(-0.60f, -0.22f, 0.22f, 0.60f)
+                        offsets.forEach { gx ->
+                            offsets.forEach { gy ->
+                                if (hypot(gx.toDouble(), gy.toDouble()) >= 0.28) {
+                                    val ax = cx + gx * baseScale
+                                    val ay = cy + gy * baseScale
+                                    val sx = ax - dx * 0.5f
+                                    val sy = ay - dy * 0.5f
+                                    val tx = ax + dx * 0.5f
+                                    val ty = ay + dy * 0.5f
+                                    drawLine(arrowColor, Offset(sx, sy), Offset(tx, ty), 2.5f, StrokeCap.Round)
+                                    val angle = atan2(dy.toDouble(), dx.toDouble())
+                                    drawLine(
+                                        arrowColor,
+                                        Offset(tx, ty),
+                                        Offset(tx - cos(angle - 0.55).toFloat() * 8f, ty - sin(angle - 0.55).toFloat() * 8f),
+                                        2.5f,
+                                        StrokeCap.Round,
+                                    )
+                                    drawLine(
+                                        arrowColor,
+                                        Offset(tx, ty),
+                                        Offset(tx - cos(angle + 0.55).toFloat() * 8f, ty - sin(angle + 0.55).toFloat() * 8f),
+                                        2.5f,
+                                        StrokeCap.Round,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Vehicle Heading Cone + GPS Chevron Disc
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0x4D3B82F6), Color(0x003B82F6)),
+                            center = Offset(cx, cy),
+                            radius = 56f,
+                        ),
+                        radius = 56f,
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(if (palette.isDark) Color(0xFF0B0E14) else Color.White, radius = 17f, center = Offset(cx, cy))
+                    drawCircle(Color(0xFF3B82F6), radius = 17f, center = Offset(cx, cy), style = Stroke(4f))
+                    val navArrow = Path().apply {
+                        moveTo(cx, cy - 9f)
+                        lineTo(cx + 7f, cy + 7f)
+                        lineTo(cx, cy + 3.5f)
+                        lineTo(cx - 7f, cy + 7f)
+                        close()
+                    }
+                    drawPath(navArrow, color = Color(0xFF3B82F6))
+                }
+
+                // Floating Right-Side Zoom & Recenter Controls
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadarMapFab(label = "+", palette = palette) {
+                        zoom = (zoom + 0.30f).coerceAtMost(2.2f)
+                    }
+                    RadarMapFab(label = "−", palette = palette) {
+                        zoom = (zoom - 0.30f).coerceAtLeast(0.85f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (palette.isDark) Color(0xE0151A23) else Color(0xEBFFFFFF))
+                            .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
+                            .clickable {
+                                zoom = 1.0f
+                                MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark, force = true)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GpsIcon(color = palette.accentSky, size = 20.dp)
+                    }
+                }
+
+                // Top-Left Range & Wind Telemetry Overlay
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (palette.isDark) Color(0xD9151A23) else Color(0xEBFFFFFF))
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(36.0 / zoom, units)}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = "${AppStrings.tr("Wind", "Wiatr")} ${AppStrings.windDir(city.windDirection)} · ${WeatherFormatters.formatSpeed(city.windKmh, units)}",
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
+                    )
+                    if (liveBundle != null) {
+                        Text(
+                            text = "${AppStrings.tr("Frame", "Klatka")}: ${liveBundle.frameLabel}",
+                            fontSize = 10.sp,
+                            color = palette.accentSky,
+                        )
+                    }
+                }
+
+                // Bottom-Left Rain Intensity Legend
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (palette.isDark) Color(0xDB0D131E) else Color(0xEBFFFFFF))
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(AppStrings.tr("Light", "Lekki"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textSecondary)
+                    Box(
+                        modifier = Modifier
+                            .width(86.dp)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFFFACC15), Color(0xFFF97316))
+                                )
+                            ),
+                    )
+                    Text(AppStrings.tr("Heavy", "Silny"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textSecondary)
+                }
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Bottom Timeline Playback & Quick Marks Bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.accentBlue)
+                            .clickable { isPlaying = !isPlaying },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PlayPauseIcon(isPlaying = isPlaying, color = Color.White, size = 18.dp)
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Slider(
+                            value = offsetMinutes,
+                            onValueChange = {
+                                isPlaying = false
+                                offsetMinutes = it
+                            },
+                            valueRange = -30f..90f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accentSky,
+                                activeTrackColor = palette.accentBlue,
+                                inactiveTrackColor = palette.trackBg,
+                            ),
+                            modifier = Modifier.height(28.dp),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("-30m", fontSize = 10.sp, color = palette.textMuted)
+                            Text(AppStrings.nowLabel(), fontSize = 10.sp, color = palette.textMuted)
+                            Text("+30m", fontSize = 10.sp, color = palette.textMuted)
+                            Text("+60m", fontSize = 10.sp, color = palette.textMuted)
+                            Text("+90m", fontSize = 10.sp, color = palette.textMuted)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(0, 30, 60).forEach { mark ->
+                        val active = kotlin.math.abs(roundedOffset - mark) <= 4
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) palette.accentBlue else palette.slotBg)
+                                .clickable {
+                                    isPlaying = false
+                                    offsetMinutes = mark.toFloat()
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (mark == 0) AppStrings.nowLabel() else "+${mark}m",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.White else palette.textPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarToggleChip(
+    label: String,
+    active: Boolean,
+    palette: MobilePalette,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) palette.accentBlue else palette.slotBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) Color.White else palette.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun RadarMapFab(
+    label: String,
+    palette: MobilePalette,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (palette.isDark) Color(0xE0151A23) else Color(0xEBFFFFFF))
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+        )
+    }
+}
+
+private fun compassToDegrees(dir: String): Double = when (dir.uppercase()) {
+    "N" -> 0.0
+    "NNE" -> 22.5
+    "NE" -> 45.0
+    "ENE" -> 67.5
+    "E" -> 90.0
+    "ESE" -> 112.5
+    "SE" -> 135.0
+    "SSE" -> 157.5
+    "S" -> 180.0
+    "SSW" -> 202.5
+    "SW" -> 225.0
+    "WSW" -> 247.5
+    "W" -> 270.0
+    "WNW" -> 292.5
+    "NW" -> 315.0
+    "NNW" -> 337.5
+    else -> 225.0
+}
