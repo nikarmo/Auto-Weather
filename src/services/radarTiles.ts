@@ -84,7 +84,11 @@ export function drawLiveMapAndRadarTiles(
   let activeFramePath: string | null = null;
   let activeImgwLayer: string | null = null;
   let activeFrameTimeLabel: string | undefined;
-  if (provider === 'open-meteo' && rainViewerManifest && rainViewerManifest.frames.length > 0) {
+  if (
+    (provider === 'open-meteo' || provider === 'google-weather') &&
+    rainViewerManifest &&
+    rainViewerManifest.frames.length > 0
+  ) {
     const norm = Math.max(0, Math.min(1, (offsetMinutes + 30) / 120));
     const idx = Math.min(
       rainViewerManifest.frames.length - 1,
@@ -134,7 +138,7 @@ export function drawLiveMapAndRadarTiles(
       }
 
       // 2. Live Doppler Radar Layer
-      if (provider === 'open-meteo' && activeFramePath) {
+      if ((provider === 'open-meteo' || provider === 'google-weather') && activeFramePath) {
         const rvUrl = `${activeFramePath}/256/${z}/${x}/${y}/2/1_1.png`;
         const rvImg = requestTile(rvUrl, onTileLoaded);
         if (rvImg) {

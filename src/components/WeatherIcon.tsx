@@ -122,6 +122,26 @@ export function WeatherIcon({ condition, size = 48, className = '' }: WeatherIco
         </g>
       )}
 
+      {condition === 'snow' && (
+        <g>
+          <path
+            d="M17 39H46C51.5228 39 56 34.5228 56 29C56 23.8691 52.1355 19.6426 47.1583 19.0663C45.5446 12.696 39.7745 8 32.9 8C24.8351 8 18.3 14.5351 18.3 22.6C18.3 23.0445 18.3199 23.4844 18.3587 23.9189C14.1518 25.0258 11 28.853 11 33.4C11 36.4928 13.6863 39 17 39Z"
+            fill={`url(#cloud-light-${uid})`}
+          />
+          {[
+            { cx: 22, cy: 48 },
+            { cx: 33, cy: 53 },
+            { cx: 44, cy: 48 },
+          ].map((f, idx) => (
+            <g key={idx} stroke="#E0F2FE" strokeWidth="2.4" strokeLinecap="round">
+              <line x1={f.cx} y1={f.cy - 4.2} x2={f.cx} y2={f.cy + 4.2} />
+              <line x1={f.cx - 3.6} y1={f.cy - 2.1} x2={f.cx + 3.6} y2={f.cy + 2.1} />
+              <line x1={f.cx - 3.6} y1={f.cy + 2.1} x2={f.cx + 3.6} y2={f.cy - 2.1} />
+            </g>
+          ))}
+        </g>
+      )}
+
       {condition === 'thunderstorm' && (
         <g>
           <path

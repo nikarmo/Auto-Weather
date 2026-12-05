@@ -29,8 +29,11 @@ import com.oneui.autoweather.data.UnitSystem
 import com.oneui.autoweather.data.WeatherCityData
 import com.oneui.autoweather.data.WeatherCondition
 import com.oneui.autoweather.data.WeatherFormatters
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Adaptive Day (Light) / Night (Dark) Samsung One UI palette driven by Android Auto's carContext.isDarkMode.
@@ -661,6 +664,7 @@ class OneUiCarSurfaceRenderer(
                 WeatherCondition.HEAVY_RAIN -> Triple("#162B4D", "#1E3A66", "#101E35")
                 WeatherCondition.RAIN -> Triple("#1C4070", "#22518A", "#152E52")
                 WeatherCondition.DRIZZLE -> Triple("#27496E", "#2F5A87", "#1C3552")
+                WeatherCondition.SNOW -> Triple("#253F5E", "#365880", "#1B2E45")
                 WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#1E63B8", "#2B7BD6", "#184A8C")
                 else -> Triple("#2E435C", "#3A5270", "#203045")
             }
@@ -670,6 +674,7 @@ class OneUiCarSurfaceRenderer(
                 WeatherCondition.HEAVY_RAIN -> Triple("#1E4B8A", "#2563B5", "#193A6B")
                 WeatherCondition.RAIN -> Triple("#2563C2", "#347CE0", "#1E4E99")
                 WeatherCondition.DRIZZLE -> Triple("#316AA6", "#4284C9", "#28578A")
+                WeatherCondition.SNOW -> Triple("#385E8A", "#4C7BB0", "#2B4A6E")
                 WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#2675E0", "#3B95F7", "#1D5BB3")
                 else -> Triple("#476282", "#587699", "#374F6B")
             }
@@ -696,6 +701,7 @@ class OneUiCarSurfaceRenderer(
             city.condition == WeatherCondition.HEAVY_RAIN ||
             city.condition == WeatherCondition.DRIZZLE ||
             city.condition == WeatherCondition.THUNDERSTORM
+        val isSnowy = city.condition == WeatherCondition.SNOW
         if (isRainy) {
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
@@ -712,6 +718,23 @@ class OneUiCarSurfaceRenderer(
                 val sy = rect.top + progress * rect.height()
                 val len = m.u(16f).coerceAtLeast(10f)
                 canvas.drawLine(sx, sy, sx - len * 0.25f, sy + len, streakPaint)
+            }
+            canvas.restore()
+        } else if (isSnowy) {
+            canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
+            val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(120, 224, 242, 254)
+            }
+            val count = 11
+            for (i in 0 until count) {
+                val speed = 0.45f + (i % 3) * 0.18f
+                val progress = ((animTick * speed + i * 0.29f) % 1.18f) - 0.09f
+                val sway = sin((animTick * 2.1 + i * 1.3)).toFloat() * m.u(8f)
+                val sx = rect.left + ((i + 0.5f) / count) * rect.width() + sway
+                val sy = rect.top + progress * rect.height()
+                val flakeR = m.u(2.4f + (i % 3) * 0.8f).coerceAtLeast(2f)
+                canvas.drawCircle(sx, sy, flakeR, snowPaint)
             }
             canvas.restore()
         }
@@ -953,8 +976,8 @@ class OneUiCarSurfaceRenderer(
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val roadAccent = when (city.roadCondition) {
-            "Standing Water" -> theme.warnStatus
-            "Wet" -> theme.rainAccent
+            "Icy", "Standing Water" -> theme.warnStatus
+            "Snowy", "Wet" -> theme.rainAccent
             "Damp" -> Color.parseColor("#2563EB")
             else -> theme.dryStatus
         }
@@ -1829,6 +1852,8 @@ class OneUiCarSurfaceRenderer(
             else -> AppStrings.wiperSpeed("Off")
         }
         val roadStatus = when {
+            day.condition == WeatherCondition.SNOW -> AppStrings.tr("Snowy Roads", "Zaśnieżona droga")
+            day.lowC <= 0 && day.rainTotalMm >= 0.3 -> AppStrings.tr("Icy Risk", "Ryzyko oblodzenia")
             day.rainTotalMm >= 20.0 -> AppStrings.tr("Standing Water", "Kałuże na jezdni")
             day.rainTotalMm >= 4.0 -> AppStrings.tr("Wet Roads", "Mokra nawierzchnia")
             day.rainTotalMm >= 0.3 -> AppStrings.tr("Damp Roads", "Wilgotna droga")
@@ -2564,6 +2589,28 @@ class OneUiCarSurfaceRenderer(
                 val dx = cx + ox * r
                 val dy = cy + r * 0.46f
                 canvas.drawLine(dx, dy, dx - r * 0.14f, dy + r * 0.34f, dropPaint)
+            }
+        }
+
+        if (condition == WeatherCondition.SNOW) {
+            val flakePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (onLightSurface) "#0284C7" else "#E0F2FE")
+                strokeWidth = (size * 0.052f).coerceAtLeast(1.5f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            val fr = r * 0.145f
+            val centers = listOf(
+                Pair(cx - r * 0.34f, cy + r * 0.58f),
+                Pair(cx, cy + r * 0.72f),
+                Pair(cx + r * 0.34f, cy + r * 0.58f),
+            )
+            centers.forEach { (fx, fy) ->
+                for (arm in 0 until 3) {
+                    val angle = arm * PI / 3.0
+                    val dx = cos(angle).toFloat() * fr
+                    val dy = sin(angle).toFloat() * fr
+                    canvas.drawLine(fx - dx, fy - dy, fx + dx, fy + dy, flakePaint)
+                }
             }
         }
 

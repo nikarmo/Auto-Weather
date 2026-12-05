@@ -74,9 +74,18 @@ function mapWmoCode(code: number): { condition: WeatherCondition; label: string 
   else if (code === 45 || code === 48) { condition = 'fog'; fallback = 'Fog & Mist'; }
   else if (code >= 51 && code <= 57) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
   else if (code === 61 || code === 63 || code === 80 || code === 81) { condition = 'rain'; fallback = 'Steady Rain'; }
-  else if (code === 65 || code === 66 || code === 67 || code === 82) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
-  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-    return { condition: 'drizzle', label: tr('Wintry Mix', 'Opady mieszane') };
+  else if (code === 66 || code === 67) {
+    return { condition: 'heavy-rain', label: tr('Freezing Rain', 'Marznący deszcz') };
+  }
+  else if (code === 65 || code === 82) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
+  else if (code === 71) {
+    return { condition: 'snow', label: tr('Light Snow', 'Lekki śnieg') };
+  }
+  else if (code === 73 || code === 77 || code === 85) {
+    return { condition: 'snow', label: tr('Snowfall', 'Opady śniegu') };
+  }
+  else if (code === 75 || code === 86) {
+    return { condition: 'snow', label: tr('Heavy Snow', 'Silny śnieg') };
   } else if (code >= 95) { condition = 'thunderstorm'; fallback = 'Thunderstorm'; }
   return { condition, label: translateCondition(condition, fallback) };
 }
@@ -92,7 +101,7 @@ function mapOwmCode(id: number, rawDesc?: string): { condition: WeatherCondition
   else if (id === 500 || id === 501 || id === 520 || id === 521) { condition = 'rain'; fallback = 'Rain Showers'; }
   else if (id >= 502 && id < 600) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
   else if (id >= 600 && id < 700) {
-    return { condition: 'drizzle', label: pretty || tr('Snow / Mix', 'Śnieg / deszcz') };
+    return { condition: 'snow', label: pretty || tr('Snowfall', 'Opady śniegu') };
   }
   else if (id >= 700 && id < 800) { condition = 'fog'; fallback = 'Fog & Haze'; }
   else if (id === 800) { condition = 'clear'; fallback = 'Clear Skies'; }
@@ -100,19 +109,68 @@ function mapOwmCode(id: number, rawDesc?: string): { condition: WeatherCondition
   return { condition, label: pretty || translateCondition(condition, fallback) };
 }
 
-function deriveRoadCondition(rainMmH: number, peak60m: number): RoadCondition {
+function mapGoogleWeatherType(
+  rawType?: string,
+  rawDesc?: string
+): { condition: WeatherCondition; label: string } {
+  const type = (rawType || '').toUpperCase();
+  const pretty = rawDesc ? rawDesc.charAt(0).toUpperCase() + rawDesc.slice(1) : '';
+  let condition: WeatherCondition = 'cloudy';
+  let fallback = 'Overcast';
+
+  if (type.includes('THUNDER') || type.includes('HAIL')) {
+    condition = 'thunderstorm';
+    fallback = 'Thunderstorm';
+  } else if (type.includes('SNOW') || type.includes('SLEET') || type.includes('BLIZZARD') || type.includes('FLURR')) {
+    condition = 'snow';
+    fallback = 'Snowfall';
+  } else if (type.includes('HEAVY_RAIN') || type.includes('MODERATE_TO_HEAVY_RAIN') || type.includes('PERIODICALLY_HEAVY')) {
+    condition = 'heavy-rain';
+    fallback = 'Heavy Rain';
+  } else if (type.includes('LIGHT_RAIN') || type.includes('DRIZZLE') || type.includes('CHANCE_OF_SHOWERS')) {
+    condition = 'drizzle';
+    fallback = 'Light Rain';
+  } else if (type.includes('RAIN') || type.includes('SHOWER')) {
+    condition = 'rain';
+    fallback = 'Rain Showers';
+  } else if (type.includes('FOG') || type.includes('MIST') || type.includes('HAZE')) {
+    condition = 'fog';
+    fallback = 'Fog & Mist';
+  } else if (type === 'CLEAR' || type === 'MOSTLY_CLEAR') {
+    condition = 'clear';
+    fallback = 'Clear Skies';
+  } else if (type === 'PARTLY_CLOUDY' || type === 'MOSTLY_CLOUDY') {
+    condition = 'partly-cloudy';
+    fallback = 'Partly Cloudy';
+  }
+
+  return { condition, label: pretty || translateCondition(condition, fallback) };
+}
+
+function deriveRoadCondition(
+  rainMmH: number,
+  peak60m: number,
+  tempC = 10,
+  condition: WeatherCondition = 'cloudy'
+): RoadCondition {
   const eff = Math.max(rainMmH, peak60m * 0.75);
+  if (condition === 'snow') return 'Snowy';
+  if (tempC <= 0 && eff >= 0.15) return 'Icy';
   if (eff >= 7.0) return 'Standing Water';
   if (eff >= 1.8) return 'Wet';
   if (eff >= 0.15) return 'Damp';
   return 'Dry';
 }
 
-function deriveRainHeadline(nowcast: RainMinutePoint[], cityName: string): {
+function deriveRainHeadline(
+  nowcast: RainMinutePoint[],
+  cityName: string,
+  isSnow = false
+): {
   headline: string;
   subtext: string;
 } {
-  return deriveLocalizedRainHeadline(nowcast, cityName);
+  return deriveLocalizedRainHeadline(nowcast, cityName, isSnow);
 }
 
 function deriveDrivingAdvisory(
@@ -355,8 +413,8 @@ function normalizeOpenMeteo(
     };
   });
 
-  const roadCondition = deriveRoadCondition(currentRainMmH, peak60m);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const roadCondition = deriveRoadCondition(currentRainMmH, peak60m, tempC, wmo.condition);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition === 'snow');
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
 
   return {
@@ -417,7 +475,8 @@ function normalizeOpenWeatherOneCall(
   const pressureHpa = Math.round(Number(cur.pressure ?? 1013));
   const uvIndex = Math.round(Number(cur.uvi ?? 1));
   const rainObj = cur.rain as { '1h'?: number } | undefined;
-  const curRain1h = Number(rainObj?.['1h'] ?? 0);
+  const snowObj = cur.snow as { '1h'?: number } | undefined;
+  const curRain1h = Number(rainObj?.['1h'] ?? 0) + Number(snowObj?.['1h'] ?? 0);
 
   // True 1-minute rain array -> 13 points (0..60m in 5-min steps)
   const minutely = (raw.minutely as Array<{ dt: number; precipitation: number }>) || [];
@@ -452,12 +511,13 @@ function normalizeOpenWeatherOneCall(
     const wArr = (h.weather as Array<{ id: number; description?: string }>) || [];
     const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
     const rObj = h.rain as { '1h'?: number } | undefined;
+    const sObj = h.snow as { '1h'?: number } | undefined;
     return {
       time: i === 0 ? 'Now' : `${hh}:00`,
       tempC: Math.round(Number(h.temp ?? tempC)),
       condition: wc.condition,
       rainChance: Math.round(Number(h.pop ?? 0) * 100),
-      rainMm: Number(Number(rObj?.['1h'] ?? 0).toFixed(1)),
+      rainMm: Number((Number(rObj?.['1h'] ?? 0) + Number(sObj?.['1h'] ?? 0)).toFixed(1)),
       windKmh: Math.round(Number(h.wind_speed ?? 3) * 3.6),
     };
   });
@@ -480,7 +540,7 @@ function normalizeOpenWeatherOneCall(
     const wArr = (d.weather as Array<{ id: number; description?: string }>) || [];
     const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
     const tObj = (d.temp || {}) as { min?: number; max?: number };
-    const rainTotalMm = Number(Number(d.rain ?? 0).toFixed(1));
+    const rainTotalMm = Number((Number(d.rain ?? 0) + Number(d.snow ?? 0)).toFixed(1));
     const rainChance = Math.round(Number(d.pop ?? 0) * 100);
 
     // If we have hourly coverage for this day (days 1-2 in One Call 3.0), build real slots
@@ -496,10 +556,11 @@ function normalizeOpenWeatherOneCall(
           return hrNum >= targetH && hrNum < targetH + 3;
         }) ?? dayHours[0];
         const rObj = match.rain as { '1h'?: number } | undefined;
+        const sObj = match.snow as { '1h'?: number } | undefined;
         const lbl = `${String(targetH).padStart(2, '0')}:00`;
         rSlots.push({
           hourLabel: lbl,
-          mmPerHour: Number(Number(rObj?.['1h'] ?? 0).toFixed(2)),
+          mmPerHour: Number((Number(rObj?.['1h'] ?? 0) + Number(sObj?.['1h'] ?? 0)).toFixed(2)),
           rainChance: Math.round(Number(match.pop ?? 0) * 100),
         });
         tSlots.push({
@@ -528,8 +589,8 @@ function normalizeOpenWeatherOneCall(
     };
   });
 
-  const roadCondition = deriveRoadCondition(curRain1h, peak60m);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, owmCond.condition);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition === 'snow');
   const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
   const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
 
@@ -590,10 +651,15 @@ function normalizeOpenWeather25(
   const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
   const pressureHpa = Math.round(Number(main.pressure ?? 1013));
   const rainObj = cur.rain as { '1h'?: number } | undefined;
-  const curRain1h = Number(rainObj?.['1h'] ?? 0);
+  const snowObj = cur.snow as { '1h'?: number } | undefined;
+  const curRain1h = Number(rainObj?.['1h'] ?? 0) + Number(snowObj?.['1h'] ?? 0);
 
   const list = (fc.list as Array<Record<string, unknown>>) || [];
-  const firstFcRain = Number(((list[0]?.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) / 3);
+  const firstFcRain = Number(
+    (Number((list[0]?.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) +
+      Number((list[0]?.snow as { '3h'?: number } | undefined)?.['3h'] ?? 0)) /
+      3
+  );
 
   const nowcast60m: RainMinutePoint[] = [];
   for (let i = 0; i <= 12; i++) {
@@ -619,7 +685,9 @@ function normalizeOpenWeather25(
     const w = (item.wind || {}) as Record<string, number>;
     const wArr = (item.weather as Array<{ id: number; description?: string }>) || [];
     const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
-    const r3h = Number((item.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0);
+    const r3h =
+      Number((item.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) +
+      Number((item.snow as { '3h'?: number } | undefined)?.['3h'] ?? 0);
     return {
       time: i === 0 ? 'Now' : `${hh}:00`,
       tempC: Math.round(Number(m.temp ?? tempC)),
@@ -649,7 +717,13 @@ function normalizeOpenWeather25(
       const highC = Math.round(Math.max(...temps));
       const rainTotalMm = Number(
         entries
-          .reduce((s, e) => s + Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0), 0)
+          .reduce(
+            (s, e) =>
+              s +
+              Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) +
+              Number((e.snow as { '3h'?: number } | undefined)?.['3h'] ?? 0),
+            0
+          )
           .toFixed(1)
       );
       const rainChance = Math.round(Math.max(...entries.map((e) => Number(e.pop ?? 0))) * 100);
@@ -666,7 +740,9 @@ function normalizeOpenWeather25(
         dayRainSlots = entries.slice(0, 8).map((e) => {
           const dt = new Date((Number(e.dt ?? 0) + tzOffsetSec) * 1000);
           const lbl = `${String(dt.getUTCHours()).padStart(2, '0')}:00`;
-          const r3h = Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0);
+          const r3h =
+            Number((e.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) +
+            Number((e.snow as { '3h'?: number } | undefined)?.['3h'] ?? 0);
           return {
             hourLabel: lbl,
             mmPerHour: Number((r3h / 3).toFixed(2)),
@@ -701,8 +777,8 @@ function normalizeOpenWeather25(
       };
     });
 
-  const roadCondition = deriveRoadCondition(curRain1h, peak60m);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name);
+  const roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, owmCond.condition);
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition === 'snow');
   const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
   const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
 
@@ -743,6 +819,316 @@ function normalizeOpenWeather25(
 }
 
 // ---------------------------------------------------------------------------
+// Google Maps Platform Weather API Normalizer
+// ---------------------------------------------------------------------------
+function normalizeGoogleWeather(
+  raw: {
+    current?: Record<string, unknown>;
+    hours?: Record<string, unknown>;
+    days?: Record<string, unknown>;
+  },
+  baseCity: WeatherCityData
+): WeatherCityData {
+  const cur = (raw.current || {}) as Record<string, unknown>;
+  const hoursRoot = (raw.hours || {}) as Record<string, unknown>;
+  const daysRoot = (raw.days || {}) as Record<string, unknown>;
+
+  const curCondObj = (cur.weatherCondition || {}) as {
+    type?: string;
+    description?: { text?: string };
+  };
+  const gCond = mapGoogleWeatherType(curCondObj.type, curCondObj.description?.text);
+
+  const tempC = Math.round(
+    Number((cur.temperature as { degrees?: number } | undefined)?.degrees ?? baseCity.current.tempC)
+  );
+  const feelsLikeC = Math.round(
+    Number((cur.feelsLikeTemperature as { degrees?: number } | undefined)?.degrees ?? tempC)
+  );
+  const humidity = Math.round(Number(cur.relativeHumidity ?? 70));
+  const dewPointC = Math.round(
+    Number(
+      (cur.dewPoint as { degrees?: number } | undefined)?.degrees ??
+        computeDewPointC(tempC, humidity)
+    )
+  );
+
+  const windObj = (cur.wind || {}) as {
+    direction?: { degrees?: number };
+    speed?: { value?: number };
+    gust?: { value?: number };
+  };
+  const windKmh = Math.round(Number(windObj.speed?.value ?? 12));
+  const windGustKmh = Math.round(
+    Number(windObj.gust?.value ?? Math.max(windKmh + 8, windKmh * 1.35))
+  );
+  const windDeg = Math.round(Number(windObj.direction?.degrees ?? 225));
+  const visibilityKm = Number(
+    Number((cur.visibility as { distance?: number } | undefined)?.distance ?? 10).toFixed(1)
+  );
+  const pressureHpa = Math.round(
+    Number(
+      (cur.airPressure as { meanSeaLevelMillibars?: number } | undefined)?.meanSeaLevelMillibars ??
+        1013
+    )
+  );
+  const uvIndex = Math.round(Number(cur.uvIndex ?? 1));
+
+  const curPrecip = (cur.precipitation || {}) as {
+    probability?: { percent?: number; type?: string };
+    qpf?: { quantity?: number };
+    snowQpf?: { quantity?: number };
+  };
+  const curRain1h = Number(
+    Math.max(
+      Number(curPrecip.qpf?.quantity ?? 0),
+      Number(curPrecip.snowQpf?.quantity ?? 0)
+    ).toFixed(2)
+  );
+  const curProb = Math.round(Number(curPrecip.probability?.percent ?? 0));
+
+  const forecastHours = Array.isArray(hoursRoot.forecastHours)
+    ? (hoursRoot.forecastHours as Array<Record<string, unknown>>)
+    : [];
+
+  const nextHrPrecip = (forecastHours[0]?.precipitation || {}) as {
+    probability?: { percent?: number };
+    qpf?: { quantity?: number };
+    snowQpf?: { quantity?: number };
+  };
+  const nextHrRate = Math.max(
+    Number(nextHrPrecip.qpf?.quantity ?? curRain1h),
+    Number(nextHrPrecip.snowQpf?.quantity ?? 0)
+  );
+  const nextHrProb = Math.round(Number(nextHrPrecip.probability?.percent ?? curProb));
+
+  const nowcast60m: RainMinutePoint[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const rate = Number((curRain1h * (1 - t * 0.65) + nextHrRate * (t * 0.65)).toFixed(2));
+    const prob = Math.round(curProb * (1 - t) + nextHrProb * t);
+    nowcast60m.push({
+      minuteOffset: i * 5,
+      label: i === 0 ? 'Now' : `+${i * 5}m`,
+      mmPerHour: rate,
+      probability: rate >= 0.1 ? Math.max(prob, Math.min(98, Math.round(45 + rate * 10))) : prob,
+      intensity: classifyRainIntensity(rate),
+    });
+  }
+  const peak60m = Math.max(...nowcast60m.map((p) => p.mmPerHour), 0);
+
+  const hourly: HourlyForecastItem[] = forecastHours.slice(0, 12).map((h, i) => {
+    const ddt = (h.displayDateTime || {}) as { hours?: number };
+    const hh = String(Number(ddt.hours ?? i)).padStart(2, '0');
+    const hc = (h.weatherCondition || {}) as { type?: string; description?: { text?: string } };
+    const mapped = mapGoogleWeatherType(hc.type, hc.description?.text);
+    const hp = (h.precipitation || {}) as {
+      probability?: { percent?: number };
+      qpf?: { quantity?: number };
+      snowQpf?: { quantity?: number };
+    };
+    const hw = (h.wind || {}) as { speed?: { value?: number } };
+    const mm = Math.max(Number(hp.qpf?.quantity ?? 0), Number(hp.snowQpf?.quantity ?? 0));
+    return {
+      time: i === 0 ? 'Now' : `${hh}:00`,
+      tempC: Math.round(Number((h.temperature as { degrees?: number } | undefined)?.degrees ?? tempC)),
+      condition: mapped.condition,
+      rainChance: Math.round(Number(hp.probability?.percent ?? 0)),
+      rainMm: Number(mm.toFixed(1)),
+      windKmh: Math.round(Number(hw.speed?.value ?? windKmh)),
+    };
+  });
+
+  // Group hourly points by local YYYY-MM-DD for Day Rain / Day Temp slots
+  const hourlyByDate = new Map<string, Array<Record<string, unknown>>>();
+  forecastHours.forEach((h) => {
+    const ddt = (h.displayDateTime || {}) as { year?: number; month?: number; day?: number };
+    if (ddt.year && ddt.month && ddt.day) {
+      const dKey = `${ddt.year}-${String(ddt.month).padStart(2, '0')}-${String(ddt.day).padStart(2, '0')}`;
+      const list = hourlyByDate.get(dKey);
+      if (list) list.push(h);
+      else hourlyByDate.set(dKey, [h]);
+    }
+  });
+
+  const forecastDays = Array.isArray(daysRoot.forecastDays)
+    ? (daysRoot.forecastDays as Array<Record<string, unknown>>)
+    : [];
+
+  const daily: DailyForecastItem[] = forecastDays.slice(0, 7).map((d, idx) => {
+    const dd = (d.displayDate || {}) as { year?: number; month?: number; day?: number };
+    const dKey =
+      dd.year && dd.month && dd.day
+        ? `${dd.year}-${String(dd.month).padStart(2, '0')}-${String(dd.day).padStart(2, '0')}`
+        : new Date(Date.now() + idx * 86400000).toISOString().slice(0, 10);
+    const { day, date } = formatDayShort(dKey, idx);
+
+    const dayPart = (d.daytimeForecast || {}) as Record<string, unknown>;
+    const nightPart = (d.nighttimeForecast || {}) as Record<string, unknown>;
+    const primaryPart = Object.keys(dayPart).length > 0 ? dayPart : nightPart;
+
+    const dc = (primaryPart.weatherCondition || {}) as {
+      type?: string;
+      description?: { text?: string };
+    };
+    const mapped = mapGoogleWeatherType(dc.type, dc.description?.text);
+
+    const dayPrecip = (dayPart.precipitation || {}) as {
+      probability?: { percent?: number };
+      qpf?: { quantity?: number };
+      snowQpf?: { quantity?: number };
+    };
+    const nightPrecip = (nightPart.precipitation || {}) as {
+      probability?: { percent?: number };
+      qpf?: { quantity?: number };
+      snowQpf?: { quantity?: number };
+    };
+    const rainChance = Math.round(
+      Math.max(
+        Number(dayPrecip.probability?.percent ?? 0),
+        Number(nightPrecip.probability?.percent ?? 0)
+      )
+    );
+    const rainTotalMm = Number(
+      (
+        Math.max(Number(dayPrecip.qpf?.quantity ?? 0), Number(dayPrecip.snowQpf?.quantity ?? 0)) +
+        Math.max(Number(nightPrecip.qpf?.quantity ?? 0), Number(nightPrecip.snowQpf?.quantity ?? 0))
+      ).toFixed(1)
+    );
+
+    const dayWind = Number(
+      ((dayPart.wind as { speed?: { value?: number } } | undefined)?.speed?.value) ?? 0
+    );
+    const nightWind = Number(
+      ((nightPart.wind as { speed?: { value?: number } } | undefined)?.speed?.value) ?? 0
+    );
+
+    const dayHours = hourlyByDate.get(dKey);
+    let dayRainSlots: DayRainSlot[] | undefined;
+    let dayTempSlots: DayTempSlot[] | undefined;
+    if (dayHours && dayHours.length >= 10) {
+      const rSlots: DayRainSlot[] = [];
+      const tSlots: DayTempSlot[] = [];
+      for (const targetH of [0, 3, 6, 9, 12, 15, 18, 21]) {
+        const match =
+          dayHours.find((h) => {
+            const hrNum = Number((h.displayDateTime as { hours?: number } | undefined)?.hours ?? -1);
+            return hrNum >= targetH && hrNum < targetH + 3;
+          }) ?? dayHours[0];
+        const mp = (match.precipitation || {}) as {
+          probability?: { percent?: number };
+          qpf?: { quantity?: number };
+          snowQpf?: { quantity?: number };
+        };
+        const lbl = `${String(targetH).padStart(2, '0')}:00`;
+        const mm = Math.max(Number(mp.qpf?.quantity ?? 0), Number(mp.snowQpf?.quantity ?? 0));
+        rSlots.push({
+          hourLabel: lbl,
+          mmPerHour: Number(mm.toFixed(2)),
+          rainChance: Math.round(Number(mp.probability?.percent ?? 0)),
+        });
+        const tVal = Math.round(
+          Number((match.temperature as { degrees?: number } | undefined)?.degrees ?? tempC)
+        );
+        const fVal = Math.round(
+          Number((match.feelsLikeTemperature as { degrees?: number } | undefined)?.degrees ?? tVal)
+        );
+        tSlots.push({
+          hourLabel: lbl,
+          tempC: tVal,
+          feelsLikeC: fVal,
+        });
+      }
+      dayRainSlots = rSlots;
+      dayTempSlots = tSlots;
+    }
+
+    return {
+      day,
+      date,
+      condition: mapped.condition,
+      conditionLabel: mapped.label,
+      lowC: Math.round(
+        Number((d.minTemperature as { degrees?: number } | undefined)?.degrees ?? tempC - 3)
+      ),
+      highC: Math.round(
+        Number((d.maxTemperature as { degrees?: number } | undefined)?.degrees ?? tempC + 3)
+      ),
+      rainChance,
+      rainTotalMm,
+      rainWindow: dayRainSlots
+        ? computeRainWindow(dayRainSlots)
+        : rainTotalMm > 0.2
+        ? tr('Showers likely', 'Możliwe opady')
+        : tr('Dry all day', 'Sucho cały dzień'),
+      windKmh: Math.round(Math.max(dayWind, nightWind, windKmh)),
+      dayRainSlots,
+      dayTempSlots,
+    };
+  });
+
+  const roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, gCond.condition);
+  const { headline, subtext } = deriveRainHeadline(
+    nowcast60m,
+    baseCity.name,
+    gCond.condition === 'snow'
+  );
+
+  let localTimeLabel = baseCity.localTimeLabel;
+  const tzId = (cur.timeZone as { id?: string } | undefined)?.id;
+  if (typeof cur.currentTime === 'string') {
+    try {
+      const dt = new Date(cur.currentTime);
+      if (!Number.isNaN(dt.getTime())) {
+        localTimeLabel = dt.toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          ...(tzId ? { timeZone: tzId } : {}),
+        });
+      }
+    } catch {
+      // keep fallback label
+    }
+  }
+
+  return {
+    ...baseCity,
+    localTimeLabel,
+    dataSource: 'google-weather',
+    apiVersion: 'Google Maps Weather',
+    lastUpdatedIso: new Date().toISOString(),
+    current: {
+      tempC,
+      feelsLikeC,
+      highC: daily[0]?.highC ?? tempC + 2,
+      lowC: daily[0]?.lowC ?? tempC - 2,
+      condition: gCond.condition,
+      conditionLabel: gCond.label,
+      humidity,
+      dewPointC,
+      windKmh,
+      windGustKmh,
+      windDirection: degToCompass(windDeg),
+      windDeg,
+      visibilityKm,
+      pressureHpa,
+      uvIndex,
+      rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
+      rainSummaryHeadline: headline,
+      rainSummarySubtext: subtext,
+      roadCondition,
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+    },
+    nowcast60m,
+    hourly: hourly.length > 0 ? hourly : baseCity.hourly,
+    daily: daily.length > 0 ? daily : baseCity.daily,
+    radarCells: buildRadarCellsFromRain(curRain1h, peak60m, windDeg, baseCity),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Public API Client Functions
 // ---------------------------------------------------------------------------
 
@@ -756,11 +1142,13 @@ export async function fetchProviderAvailability(): Promise<ProviderAvailability>
       openMeteoConfigured?: boolean;
       rainViewerConfigured?: boolean;
       openWeatherConfigured?: boolean;
+      googleWeatherConfigured?: boolean;
     };
     return {
       openMeteoConfigured: data.openMeteoConfigured ?? true,
       rainViewerConfigured: data.rainViewerConfigured ?? true,
       openWeatherConfigured: Boolean(data.openWeatherConfigured),
+      googleWeatherConfigured: Boolean(data.googleWeatherConfigured),
       hasBackendProxy: true,
     };
   } catch {
@@ -768,6 +1156,7 @@ export async function fetchProviderAvailability(): Promise<ProviderAvailability>
       openMeteoConfigured: true,
       rainViewerConfigured: true,
       openWeatherConfigured: false,
+      googleWeatherConfigured: false,
       hasBackendProxy: false,
     };
   }
@@ -835,8 +1224,11 @@ function applyImgwStationOverlay(
   const liveHumidity =
     station.humidity !== null ? Math.max(1, Math.min(100, Math.round(station.humidity))) : base.current.humidity;
 
+  const isSnowy = liveTemp <= 0 || base.current.condition === 'snow';
   const updatedCondition: WeatherCondition =
-    liveRainMmH >= 6.0
+    liveRainMmH >= 0.2 && isSnowy
+      ? 'snow'
+      : liveRainMmH >= 6.0
       ? 'heavy-rain'
       : liveRainMmH >= 1.2
       ? 'rain'
@@ -845,7 +1237,11 @@ function applyImgwStationOverlay(
       : base.current.condition;
 
   const updatedRoad: RoadCondition =
-    liveRainMmH >= 5.5
+    updatedCondition === 'snow'
+      ? 'Snowy'
+      : liveRainMmH >= 0.2 && liveTemp <= 0
+      ? 'Icy'
+      : liveRainMmH >= 5.5
       ? 'Standing Water'
       : liveRainMmH >= 1.5
       ? 'Wet'
@@ -944,6 +1340,21 @@ export async function fetchLiveWeatherForCity(
         };
       }
 
+      if (provider === 'google-weather' && json.payload) {
+        return {
+          city: normalizeGoogleWeather(
+            json.payload as {
+              current?: Record<string, unknown>;
+              hours?: Record<string, unknown>;
+              days?: Record<string, unknown>;
+            },
+            city
+          ),
+          provider: 'google-weather',
+          apiVersion: 'Google Maps Weather',
+        };
+      }
+
       if (provider === 'openweathermap' && json.payload) {
         if (json.apiVersion === 'onecall-3.0') {
           return {
@@ -973,6 +1384,13 @@ export async function fetchLiveWeatherForCity(
     throw new WeatherProviderError(
       'OPENWEATHER_API_KEY_MISSING',
       'OpenWeatherMap requires the backend proxy with OPENWEATHER_API_KEY configured.'
+    );
+  }
+
+  if (provider === 'google-weather') {
+    throw new WeatherProviderError(
+      'GOOGLE_WEATHER_API_KEY_MISSING',
+      'Google Maps Weather requires the backend proxy with GOOGLE_MAPS_API_KEY configured.'
     );
   }
 

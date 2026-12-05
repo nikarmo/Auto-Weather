@@ -67,6 +67,8 @@ function getHeroSkyClasses(condition: WeatherCondition): string {
       return 'from-[#1B3A63] via-[#214B7D] to-[#162D4E] text-white';
     case 'drizzle':
       return 'from-[#28486B] via-[#315880] to-[#1D3550] text-white';
+    case 'snow':
+      return 'from-[#274263] via-[#3A5D85] to-[#1E324B] text-white';
     case 'clear':
       return 'from-[#1E63B8] via-[#2A7AD4] to-[#1A4E94] text-white';
     case 'partly-cloudy':
@@ -97,6 +99,7 @@ export function DashboardView({
 }: DashboardViewProps) {
   const { current } = city;
   const showRainStreaks = isRainyCondition(current.condition);
+  const showSnowFlakes = current.condition === 'snow';
   const nextRainHours = city.hourly.slice(0, 6);
 
   return (
@@ -121,6 +124,25 @@ export function DashboardView({
                     {
                       left: streak.left,
                       '--dur': streak.dur,
+                      '--delay': streak.delay,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Subtle falling snow dots when snowing */}
+          {showSnowFlakes && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              {RAIN_STREAKS.map((streak, i) => (
+                <span
+                  key={i}
+                  className="rain-streak absolute top-0 w-2 h-2 rounded-full bg-sky-100/70"
+                  style={
+                    {
+                      left: streak.left,
+                      '--dur': `${2.4 + (i % 3) * 0.5}s`,
                       '--delay': streak.delay,
                     } as React.CSSProperties
                   }

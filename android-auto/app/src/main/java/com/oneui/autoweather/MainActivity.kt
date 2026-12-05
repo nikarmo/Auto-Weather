@@ -130,6 +130,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val forceGpsOnStart by MockWeatherRepository.forceGpsOnStart.collectAsState()
     val gpsRefreshIntervalMin by MockWeatherRepository.gpsRefreshIntervalMin.collectAsState()
     val customOwmApiKey by MockWeatherRepository.customOpenWeatherApiKey.collectAsState()
+    val customGoogleWeatherApiKey by MockWeatherRepository.customGoogleWeatherApiKey.collectAsState()
 
     var activeTab by remember { mutableStateOf(MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
@@ -470,6 +471,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     forceGpsOnStart = forceGpsOnStart,
                     gpsRefreshIntervalMin = gpsRefreshIntervalMin,
                     customOwmApiKey = customOwmApiKey,
+                    customGoogleWeatherApiKey = customGoogleWeatherApiKey,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
@@ -477,6 +479,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     onToggleForceGpsOnStart = { MockWeatherRepository.setForceGpsOnStart(it) },
                     onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
+                    onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
                     onSelectCity = { cityId ->
                         stopVoice()
                         MockWeatherRepository.selectCity(cityId)

@@ -90,6 +90,7 @@ fun MobileNowTab(
         city.condition == WeatherCondition.RAIN ||
         city.condition == WeatherCondition.HEAVY_RAIN ||
         city.condition == WeatherCondition.THUNDERSTORM
+    val isSnowy = city.condition == WeatherCondition.SNOW
 
     Column(
         modifier = Modifier
@@ -117,6 +118,26 @@ fun MobileNowTab(
                             end = Offset(sx - 10f, sy + 42f),
                             strokeWidth = 2.2f,
                             cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            } else if (isSnowy) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val flakes = listOf(
+                        Triple(0.12f, 0.18f, 3.8f),
+                        Triple(0.26f, 0.56f, 2.8f),
+                        Triple(0.39f, 0.28f, 4.2f),
+                        Triple(0.54f, 0.68f, 3.2f),
+                        Triple(0.67f, 0.20f, 3.6f),
+                        Triple(0.79f, 0.48f, 2.8f),
+                        Triple(0.89f, 0.26f, 4.0f),
+                        Triple(0.93f, 0.72f, 3.0f),
+                    )
+                    flakes.forEach { (fx, fy, fr) ->
+                        drawCircle(
+                            color = Color(0x70E0F2FE),
+                            radius = fr,
+                            center = Offset(size.width * fx, size.height * fy),
                         )
                     }
                 }

@@ -75,10 +75,13 @@ object LiveWeatherApiClient {
         "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
     )
 
+    private const val GOOGLE_MAPS_SOLUTION_ID = "gmp_mcp_codeassist_v1_aistudio"
+
     fun fetchCityWeather(
         baseCity: WeatherCityData,
         provider: WeatherProvider,
         owmApiKey: String,
+        googleWeatherApiKey: String = "",
     ): WeatherCityData {
         return when (provider) {
             WeatherProvider.OPEN_METEO -> fetchOpenMeteo(baseCity)
@@ -93,6 +96,17 @@ object LiveWeatherApiClient {
                     )
                 }
                 fetchOpenWeatherMap(baseCity, owmApiKey.trim())
+            }
+            WeatherProvider.GOOGLE_WEATHER -> {
+                if (googleWeatherApiKey.isBlank()) {
+                    throw IllegalStateException(
+                        AppStrings.tr(
+                            "Google Maps Weather API key is not set. Add it in Places → Settings.",
+                            "Brak klucza API Google Maps Weather. Dodaj go w zakładce Miejsca.",
+                        )
+                    )
+                }
+                fetchGoogleWeather(baseCity, googleWeatherApiKey.trim())
             }
         }
     }
@@ -118,7 +132,7 @@ object LiveWeatherApiClient {
         var imgwIncaLayer: String? = null
         var frameLabel = AppStrings.tr("Live", "Na żywo")
 
-        if (provider == WeatherProvider.OPEN_METEO) {
+        if (provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER) {
             val manifest = runCatching { fetchRainViewerLatestFrame() }.getOrNull()
             if (manifest != null) {
                 rvFrameUrlPrefix = manifest.first
@@ -178,7 +192,8 @@ object LiveWeatherApiClient {
                 }
 
                 val radarUrl = when {
-                    provider == WeatherProvider.OPEN_METEO && rvFrameUrlPrefix != null ->
+                    (provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER) &&
+                        rvFrameUrlPrefix != null ->
                         "$rvFrameUrlPrefix/256/$zoom/$tx/$ty/2/1_1.png"
                     provider == WeatherProvider.IMGW && imgwIncaLayer != null ->
                         "https://tilesources-a.imgw.pl/tiles/$imgwIncaLayer/$zoom/$tx/$ty.png"
@@ -389,13 +404,17 @@ object LiveWeatherApiClient {
         val liveWindDir = nearest.windDirDeg?.let { degToCompass(it.toDouble()) } ?: baseForecast.windDirection
         val liveHumidity = nearest.humidity?.coerceIn(1, 100) ?: baseForecast.humidity
 
+        val isSnowy = liveTemp <= 0 || baseForecast.condition == WeatherCondition.SNOW
         val updatedCondition = when {
+            liveRainMmH >= 0.2 && isSnowy -> WeatherCondition.SNOW
             liveRainMmH >= 6.0 -> WeatherCondition.HEAVY_RAIN
             liveRainMmH >= 1.2 -> WeatherCondition.RAIN
             liveRainMmH >= 0.2 -> WeatherCondition.DRIZZLE
             else -> baseForecast.condition
         }
         val updatedRoad = when {
+            updatedCondition == WeatherCondition.SNOW -> "Snowy"
+            liveRainMmH >= 0.2 && liveTemp <= 0 -> "Icy"
             liveRainMmH >= 5.5 -> "Standing Water"
             liveRainMmH >= 1.5 -> "Wet"
             liveRainMmH >= 0.2 -> "Damp"
@@ -618,8 +637,8 @@ object LiveWeatherApiClient {
             )
         }
 
-        val road = deriveRoadCondition(currentRain, peak60m)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name)
+        val road = deriveRoadCondition(currentRain, peak60m, tempC, condition)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
 
         return baseCity.copy(
             tempC = tempC,
@@ -707,7 +726,8 @@ object LiveWeatherApiClient {
         val windGustKmh = (cur.optDouble("wind_gust", windMs * 1.35) * 3.6).roundToInt()
         val windDeg = cur.optDouble("wind_deg", 225.0)
         val visibilityKm = (cur.optDouble("visibility", 10000.0) / 1000.0).coerceIn(0.2, 30.0)
-        val curRain1h = cur.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0
+        val curRain1h = (cur.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0) +
+            (cur.optJSONObject("snow")?.optDouble("1h", 0.0) ?: 0.0)
 
         val minutely = root.optJSONArray("minutely") ?: JSONArray()
         val nowcast60m = (0 until 12).map { i ->
@@ -745,7 +765,8 @@ object LiveWeatherApiClient {
                     tempC = h.optDouble("temp", tempC.toDouble()).roundToInt(),
                     condition = hc,
                     rainChance = (h.optDouble("pop", 0.0) * 100).roundToInt(),
-                    rainMm = h.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0,
+                    rainMm = (h.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0) +
+                        (h.optJSONObject("snow")?.optDouble("1h", 0.0) ?: 0.0),
                     windKmh = (h.optDouble("wind_speed", windMs) * 3.6).roundToInt(),
                 )
             )
@@ -760,7 +781,7 @@ object LiveWeatherApiClient {
             val dw = d.optJSONArray("weather")?.optJSONObject(0)
             val (dc, dLabel) = mapOwmCode(dw?.optInt("id", 803) ?: 803, dw?.optString("description"))
             val tObj = d.optJSONObject("temp") ?: JSONObject()
-            val rainTotal = max(0.0, d.optDouble("rain", 0.0))
+            val rainTotal = max(0.0, d.optDouble("rain", 0.0) + d.optDouble("snow", 0.0))
             val rainChance = (d.optDouble("pop", 0.0) * 100).roundToInt()
             daily.add(
                 DailyForecastItem(
@@ -778,8 +799,8 @@ object LiveWeatherApiClient {
             )
         }
 
-        val road = deriveRoadCondition(curRain1h, peak60m)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name)
+        val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
 
         return baseCity.copy(
             tempC = tempC,
@@ -824,11 +845,13 @@ object LiveWeatherApiClient {
         val windGustKmh = (wind.optDouble("gust", windMs * 1.35) * 3.6).roundToInt()
         val windDeg = wind.optDouble("deg", 225.0)
         val visibilityKm = (cur.optDouble("visibility", 10000.0) / 1000.0).coerceIn(0.2, 30.0)
-        val curRain1h = cur.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0
+        val curRain1h = (cur.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0) +
+            (cur.optJSONObject("snow")?.optDouble("1h", 0.0) ?: 0.0)
         val tzOffset = cur.optLong("timezone", 0L)
 
         val list = fc.optJSONArray("list") ?: JSONArray()
-        val firstFcRain = (list.optJSONObject(0)?.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) / 3.0
+        val firstFcRain = ((list.optJSONObject(0)?.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
+            (list.optJSONObject(0)?.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)) / 3.0
         val firstPop = ((list.optJSONObject(0)?.optDouble("pop", 0.0) ?: 0.0) * 60).roundToInt()
 
         val nowcast60m = (0 until 12).map { i ->
@@ -854,7 +877,8 @@ object LiveWeatherApiClient {
                 val m = item.optJSONObject("main") ?: JSONObject()
                 val iw = item.optJSONArray("weather")?.optJSONObject(0)
                 val (hc, _) = mapOwmCode(iw?.optInt("id", 803) ?: 803, null)
-                val r3h = item.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0
+                val r3h = (item.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
+                    (item.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
                 val wMs = item.optJSONObject("wind")?.optDouble("speed", windMs) ?: windMs
                 hourly.add(
                     HourlyForecastItem(
@@ -874,7 +898,10 @@ object LiveWeatherApiClient {
             val temps = entries.map { it.optJSONObject("main")?.optDouble("temp", tempC.toDouble()) ?: tempC.toDouble() }
             val lowC = (temps.minOrNull() ?: (tempC - 3.0)).roundToInt()
             val highC = (temps.maxOrNull() ?: (tempC + 3.0)).roundToInt()
-            val rainTotal = entries.sumOf { it.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0 }
+            val rainTotal = entries.sumOf {
+                (it.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
+                    (it.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
+            }
             val rainChance = ((entries.maxOfOrNull { it.optDouble("pop", 0.0) } ?: 0.0) * 100).roundToInt()
             val peakWind = ((entries.maxOfOrNull { it.optJSONObject("wind")?.optDouble("speed", windMs) ?: windMs } ?: windMs) * 3.6).roundToInt()
             val mid = entries[entries.size / 2]
@@ -884,7 +911,8 @@ object LiveWeatherApiClient {
             val rSlots = if (entries.size >= 6) {
                 entries.take(8).map { e ->
                     val lbl = hhFmt.format(Date((e.optLong("dt", 0L) + tzOffset) * 1000L))
-                    val r3h = e.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0
+                    val r3h = (e.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
+                        (e.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
                     DayRainSlot(lbl, r3h / 3.0, (e.optDouble("pop", 0.0) * 100).roundToInt())
                 }
             } else null
@@ -916,8 +944,8 @@ object LiveWeatherApiClient {
             )
         }
 
-        val road = deriveRoadCondition(curRain1h, peak60m)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name)
+        val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
 
         return baseCity.copy(
             tempC = tempC,
@@ -1148,16 +1176,285 @@ object LiveWeatherApiClient {
     }
 
     // -------------------------------------------------------------------------
+    // Google Maps Platform Weather API (currentConditions + 24h hourly + 7d daily)
+    // -------------------------------------------------------------------------
+    private fun fetchGoogleWeather(baseCity: WeatherCityData, apiKey: String): WeatherCityData {
+        val latStr = String.format(Locale.US, "%.4f", baseCity.lat)
+        val lngStr = String.format(Locale.US, "%.4f", baseCity.lng)
+        val encKey = URLEncoder.encode(apiKey, "UTF-8")
+        val lang = AppStrings.apiLangCode()
+        val headers = mapOf("X-Goog-Maps-Solution-ID" to GOOGLE_MAPS_SOLUTION_ID)
+
+        val (curCode, curBody) = httpGetText(
+            "https://weather.googleapis.com/v1/currentConditions:lookup?key=$encKey&location.latitude=$latStr&location.longitude=$lngStr&unitsSystem=METRIC&languageCode=$lang",
+            extraHeaders = headers,
+        )
+        if (curCode == 401 || curCode == 403) {
+            throw IllegalStateException(
+                AppStrings.tr(
+                    "Google Maps Weather rejected the API key. Check Weather API enablement & restrictions.",
+                    "Google Maps Weather odrzucił klucz API. Sprawdź włączenie Weather API i ograniczenia klucza.",
+                )
+            )
+        }
+        if (curCode == 429) {
+            throw IllegalStateException(
+                AppStrings.tr(
+                    "Unable to load Google Maps Weather data. Please check your network or API quota.",
+                    "Nie udało się pobrać danych Google Maps Weather. Sprawdź sieć lub limit API.",
+                )
+            )
+        }
+        if (curCode !in 200..299) {
+            throw IllegalStateException("Google Maps Weather error ($curCode)")
+        }
+
+        val (hrCode, hrBody) = httpGetText(
+            "https://weather.googleapis.com/v1/forecast/hours:lookup?key=$encKey&location.latitude=$latStr&location.longitude=$lngStr&unitsSystem=METRIC&hours=24&pageSize=24&languageCode=$lang",
+            extraHeaders = headers,
+        )
+        val (dyCode, dyBody) = httpGetText(
+            "https://weather.googleapis.com/v1/forecast/days:lookup?key=$encKey&location.latitude=$latStr&location.longitude=$lngStr&unitsSystem=METRIC&days=7&pageSize=7&languageCode=$lang",
+            extraHeaders = headers,
+        )
+
+        val cur = JSONObject(curBody)
+        val hoursRoot = if (hrCode in 200..299) JSONObject(hrBody) else JSONObject()
+        val daysRoot = if (dyCode in 200..299) JSONObject(dyBody) else JSONObject()
+
+        val curCondObj = cur.optJSONObject("weatherCondition")
+        val (cond, condLabel) = mapGoogleWeatherType(
+            curCondObj?.optString("type", ""),
+            curCondObj?.optJSONObject("description")?.optString("text", ""),
+        )
+
+        val tempC = cur.optJSONObject("temperature")?.optDouble("degrees", baseCity.tempC.toDouble())?.roundToInt()
+            ?: baseCity.tempC
+        val feelsLikeC = cur.optJSONObject("feelsLikeTemperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt()
+            ?: tempC
+        val humidity = cur.optInt("relativeHumidity", baseCity.humidity).coerceIn(1, 100)
+        val dewPointC = cur.optJSONObject("dewPoint")?.optDouble("degrees", Double.NaN)
+            ?.takeIf { it.isFinite() }?.roundToInt()
+            ?: computeDewPointC(tempC, humidity)
+
+        val windObj = cur.optJSONObject("wind")
+        val windKmh = windObj?.optJSONObject("speed")?.optDouble("value", baseCity.windKmh.toDouble())?.roundToInt()
+            ?: baseCity.windKmh
+        val windGustKmh = windObj?.optJSONObject("gust")?.optDouble("value", max(windKmh + 8.0, windKmh * 1.35))?.roundToInt()
+            ?: max(windKmh + 8, (windKmh * 1.35).roundToInt())
+        val windDeg = windObj?.optJSONObject("direction")?.optDouble("degrees", 225.0) ?: 225.0
+        val visibilityKm = ((cur.optJSONObject("visibility")?.optDouble("distance", 10.0) ?: 10.0) * 10.0).roundToInt() / 10.0
+        val pressureHpa = cur.optJSONObject("airPressure")?.optDouble("meanSeaLevelMillibars", 1013.0)?.roundToInt() ?: 1013
+
+        val curPrecip = cur.optJSONObject("precipitation")
+        val curRainQpf = curPrecip?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0
+        val curSnowQpf = curPrecip?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0
+        val curRain1h = max(curRainQpf, curSnowQpf).coerceAtLeast(0.0)
+        val curProb = curPrecip?.optJSONObject("probability")?.optInt("percent", 0) ?: 0
+
+        val forecastHours = hoursRoot.optJSONArray("forecastHours") ?: JSONArray()
+        val firstHrPrecip = forecastHours.optJSONObject(0)?.optJSONObject("precipitation")
+        val nextHrRate = max(
+            firstHrPrecip?.optJSONObject("qpf")?.optDouble("quantity", curRain1h) ?: curRain1h,
+            firstHrPrecip?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+        ).coerceAtLeast(0.0)
+        val nextHrProb = firstHrPrecip?.optJSONObject("probability")?.optInt("percent", curProb) ?: curProb
+
+        val nowcast60m = (0..11).map { i ->
+            val t = i / 11.0
+            val rate = ((curRain1h * (1.0 - t * 0.65) + nextHrRate * (t * 0.65)) * 100.0).roundToInt() / 100.0
+            val interpProb = (curProb * (1.0 - t) + nextHrProb * t).roundToInt().coerceIn(0, 100)
+            val prob = if (rate >= 0.1) max(interpProb, min(98, (45.0 + rate * 10.0).roundToInt())) else interpProb
+            buildRainMinutePoint(i * 5, rate, prob)
+        }
+        val peak60m = nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
+
+        val hourlyList = mutableListOf<HourlyForecastItem>()
+        val hoursByDate = mutableMapOf<String, MutableList<JSONObject>>()
+        for (i in 0 until forecastHours.length()) {
+            val h = forecastHours.optJSONObject(i) ?: continue
+            val ddt = h.optJSONObject("displayDateTime")
+            val y = ddt?.optInt("year", 0) ?: 0
+            val m = ddt?.optInt("month", 0) ?: 0
+            val d = ddt?.optInt("day", 0) ?: 0
+            if (y > 0 && m > 0 && d > 0) {
+                val key = String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+                hoursByDate.getOrPut(key) { mutableListOf() }.add(h)
+            }
+            if (hourlyList.size < 12) {
+                val hrNum = ddt?.optInt("hours", i) ?: i
+                val timeLabel = if (i == 0) AppStrings.nowLabel() else String.format(Locale.US, "%02d:00", hrNum)
+                val hc = h.optJSONObject("weatherCondition")
+                val (hCond, _) = mapGoogleWeatherType(
+                    hc?.optString("type", ""),
+                    hc?.optJSONObject("description")?.optString("text", ""),
+                )
+                val hp = h.optJSONObject("precipitation")
+                val hMm = max(
+                    hp?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                    hp?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                )
+                hourlyList.add(
+                    HourlyForecastItem(
+                        time = timeLabel,
+                        tempC = h.optJSONObject("temperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt() ?: tempC,
+                        condition = hCond,
+                        rainChance = hp?.optJSONObject("probability")?.optInt("percent", 0) ?: 0,
+                        rainMm = (hMm * 10.0).roundToInt() / 10.0,
+                        windKmh = h.optJSONObject("wind")?.optJSONObject("speed")?.optDouble("value", windKmh.toDouble())?.roundToInt()
+                            ?: windKmh,
+                    )
+                )
+            }
+        }
+
+        val forecastDays = daysRoot.optJSONArray("forecastDays") ?: JSONArray()
+        val dailyList = mutableListOf<DailyForecastItem>()
+        val targetHours = listOf(0, 3, 6, 9, 12, 15, 18, 21)
+        for (i in 0 until min(7, forecastDays.length())) {
+            val dObj = forecastDays.optJSONObject(i) ?: continue
+            val dd = dObj.optJSONObject("displayDate")
+            val y = dd?.optInt("year", 0) ?: 0
+            val m = dd?.optInt("month", 0) ?: 0
+            val dayNum = dd?.optInt("day", 0) ?: 0
+            val dKey = if (y > 0 && m > 0 && dayNum > 0) {
+                String.format(Locale.US, "%04d-%02d-%02d", y, m, dayNum)
+            } else {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() + i * 86_400_000L))
+            }
+            val (dayLabel, dateLabel) = formatDayShort(dKey, i)
+
+            val dayPart = dObj.optJSONObject("daytimeForecast")
+            val nightPart = dObj.optJSONObject("nighttimeForecast")
+            val primaryPart = dayPart ?: nightPart
+            val dc = primaryPart?.optJSONObject("weatherCondition")
+            val (dCond, dCondLabel) = mapGoogleWeatherType(
+                dc?.optString("type", ""),
+                dc?.optJSONObject("description")?.optString("text", ""),
+            )
+
+            val dp = dayPart?.optJSONObject("precipitation")
+            val np = nightPart?.optJSONObject("precipitation")
+            val dProb = max(
+                dp?.optJSONObject("probability")?.optInt("percent", 0) ?: 0,
+                np?.optJSONObject("probability")?.optInt("percent", 0) ?: 0,
+            )
+            val dTotalMm = (
+                max(
+                    dp?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                    dp?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                ) + max(
+                    np?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                    np?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                )
+            ).let { (it * 10.0).roundToInt() / 10.0 }
+
+            val dWind = max(
+                dayPart?.optJSONObject("wind")?.optJSONObject("speed")?.optDouble("value", 0.0)?.roundToInt() ?: 0,
+                nightPart?.optJSONObject("wind")?.optJSONObject("speed")?.optDouble("value", 0.0)?.roundToInt() ?: 0,
+            ).let { if (it > 0) it else windKmh }
+
+            val dayHours = hoursByDate[dKey]
+            var dayRainSlots: List<DayRainSlot>? = null
+            var dayTempSlots: List<DayTempSlot>? = null
+            if (dayHours != null && dayHours.size >= 10) {
+                val rSlots = mutableListOf<DayRainSlot>()
+                val tSlots = mutableListOf<DayTempSlot>()
+                for (targetH in targetHours) {
+                    val match = dayHours.firstOrNull { h ->
+                        val hVal = h.optJSONObject("displayDateTime")?.optInt("hours", -1) ?: -1
+                        hVal in targetH until (targetH + 3)
+                    } ?: dayHours.first()
+                    val lbl = String.format(Locale.US, "%02d:00", targetH)
+                    val mp = match.optJSONObject("precipitation")
+                    val mm = max(
+                        mp?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                        mp?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                    )
+                    rSlots.add(
+                        DayRainSlot(
+                            hourLabel = lbl,
+                            mmPerHour = (mm * 100.0).roundToInt() / 100.0,
+                            rainChance = mp?.optJSONObject("probability")?.optInt("percent", 0) ?: 0,
+                        )
+                    )
+                    val tVal = match.optJSONObject("temperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt() ?: tempC
+                    val fVal = match.optJSONObject("feelsLikeTemperature")?.optDouble("degrees", tVal.toDouble())?.roundToInt() ?: tVal
+                    tSlots.add(DayTempSlot(hourLabel = lbl, tempC = tVal, feelsLikeC = fVal))
+                }
+                dayRainSlots = rSlots
+                dayTempSlots = tSlots
+            }
+
+            dailyList.add(
+                DailyForecastItem(
+                    day = dayLabel,
+                    date = dateLabel,
+                    condition = dCond,
+                    conditionLabel = dCondLabel,
+                    lowC = dObj.optJSONObject("minTemperature")?.optDouble("degrees", (tempC - 3).toDouble())?.roundToInt()
+                        ?: (tempC - 3),
+                    highC = dObj.optJSONObject("maxTemperature")?.optDouble("degrees", (tempC + 3).toDouble())?.roundToInt()
+                        ?: (tempC + 3),
+                    rainChance = dProb,
+                    rainTotalMm = dTotalMm,
+                    rainWindow = dayRainSlots?.let { computeRainWindow(it) }
+                        ?: if (dTotalMm > 0.2) AppStrings.tr("Showers likely", "Możliwe opady")
+                        else AppStrings.tr("Dry all day", "Sucho cały dzień"),
+                    dayRainSlots = dayRainSlots,
+                    dayTempSlots = dayTempSlots,
+                    windKmh = dWind,
+                )
+            )
+        }
+
+        val roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, cond)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, cond == WeatherCondition.SNOW)
+        val highC = dailyList.firstOrNull()?.highC ?: (tempC + 2)
+        val lowC = dailyList.firstOrNull()?.lowC ?: (tempC - 2)
+
+        return baseCity.copy(
+            tempC = tempC,
+            feelsLikeC = feelsLikeC,
+            highC = highC,
+            lowC = lowC,
+            condition = cond,
+            conditionLabel = condLabel,
+            rainRateMmH = (max(curRain1h, nowcast60m.firstOrNull()?.mmPerHour ?: 0.0) * 10.0).roundToInt() / 10.0,
+            rainSummaryHeadline = headline,
+            rainSummarySubtext = subtext,
+            roadCondition = roadCondition,
+            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
+            drivingAdvisory = deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+            visibilityKm = visibilityKm,
+            windKmh = windKmh,
+            windGustKmh = windGustKmh,
+            windDirection = degToCompass(windDeg),
+            humidity = humidity,
+            dewPointC = dewPointC,
+            nowcast60m = nowcast60m,
+            hourly = hourlyList.ifEmpty { baseCity.hourly },
+            daily = dailyList.ifEmpty { baseCity.daily },
+            dataSourceLabel = "Google Maps Weather",
+            pressureHpa = pressureHpa,
+        )
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
-    private fun httpGetText(urlString: String): Pair<Int, String> {
+    private fun httpGetText(
+        urlString: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Pair<Int, String> {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Language", AppStrings.apiLangCode())
-            setRequestProperty("User-Agent", "OneUiAutoWeather/1.2")
+            setRequestProperty("User-Agent", "OneUiAutoWeather/1.4")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
             val code = conn.responseCode
@@ -1217,8 +1514,11 @@ object LiveWeatherApiClient {
         code == 45 || code == 48 -> WeatherCondition.FOG to AppStrings.tr("Fog & Mist", "Mgła i zamglenia")
         code in 51..57 -> WeatherCondition.DRIZZLE to AppStrings.tr("Light Drizzle", "Lekka mżawka")
         code == 61 || code == 63 || code == 80 || code == 81 -> WeatherCondition.RAIN to AppStrings.tr("Steady Rain", "Opady deszczu")
-        code == 65 || code == 66 || code == 67 || code == 82 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Heavy Rain", "Silny deszcz")
-        code in 71..77 || code == 85 || code == 86 -> WeatherCondition.DRIZZLE to AppStrings.tr("Wintry Mix", "Opady mieszane")
+        code == 66 || code == 67 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Freezing Rain", "Marznący deszcz")
+        code == 65 || code == 82 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Heavy Rain", "Silny deszcz")
+        code == 71 -> WeatherCondition.SNOW to AppStrings.tr("Light Snow", "Lekki śnieg")
+        code == 73 || code == 77 || code == 85 -> WeatherCondition.SNOW to AppStrings.tr("Snowfall", "Opady śniegu")
+        code == 75 || code == 86 -> WeatherCondition.SNOW to AppStrings.tr("Heavy Snow", "Silny śnieg")
         code >= 95 -> WeatherCondition.THUNDERSTORM to AppStrings.tr("Thunderstorm", "Burza")
         else -> WeatherCondition.CLOUDY to AppStrings.tr("Cloudy", "Pochmurno")
     }
@@ -1232,10 +1532,32 @@ object LiveWeatherApiClient {
             id in 300..399 -> WeatherCondition.DRIZZLE
             id == 500 || id == 501 || id == 520 || id == 521 -> WeatherCondition.RAIN
             id in 502..599 -> WeatherCondition.HEAVY_RAIN
-            id in 600..699 -> WeatherCondition.DRIZZLE
+            id in 600..699 -> WeatherCondition.SNOW
             id in 700..799 -> WeatherCondition.FOG
             id == 800 -> WeatherCondition.CLEAR
             id == 801 || id == 802 -> WeatherCondition.PARTLY_CLOUDY
+            else -> WeatherCondition.CLOUDY
+        }
+        return cond to label.ifEmpty { AppStrings.conditionLabel(cond) }
+    }
+
+    private fun mapGoogleWeatherType(rawType: String?, rawDesc: String?): Pair<WeatherCondition, String> {
+        val type = rawType?.trim()?.uppercase(Locale.US).orEmpty()
+        val label = rawDesc?.trim()?.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(AppStrings.locale()) else it.toString()
+        }.orEmpty()
+        val cond = when {
+            type.contains("THUNDER") || type.contains("HAIL") -> WeatherCondition.THUNDERSTORM
+            type.contains("SNOW") || type.contains("SLEET") || type.contains("BLIZZARD") || type.contains("FLURR") ->
+                WeatherCondition.SNOW
+            type.contains("HEAVY_RAIN") || type.contains("MODERATE_TO_HEAVY_RAIN") || type.contains("PERIODICALLY_HEAVY") ->
+                WeatherCondition.HEAVY_RAIN
+            type.contains("LIGHT_RAIN") || type.contains("DRIZZLE") || type.contains("CHANCE_OF_SHOWERS") ->
+                WeatherCondition.DRIZZLE
+            type.contains("RAIN") || type.contains("SHOWER") -> WeatherCondition.RAIN
+            type.contains("FOG") || type.contains("MIST") || type.contains("HAZE") -> WeatherCondition.FOG
+            type == "CLEAR" || type == "MOSTLY_CLEAR" -> WeatherCondition.CLEAR
+            type == "PARTLY_CLOUDY" || type == "MOSTLY_CLOUDY" -> WeatherCondition.PARTLY_CLOUDY
             else -> WeatherCondition.CLOUDY
         }
         return cond to label.ifEmpty { AppStrings.conditionLabel(cond) }
@@ -1265,9 +1587,16 @@ object LiveWeatherApiClient {
         else -> "High"
     }
 
-    private fun deriveRoadCondition(curRate: Double, peak60m: Double): String {
+    private fun deriveRoadCondition(
+        curRate: Double,
+        peak60m: Double,
+        tempC: Int = 10,
+        condition: WeatherCondition = WeatherCondition.CLOUDY,
+    ): String {
         val eff = max(curRate, peak60m * 0.75)
         return when {
+            condition == WeatherCondition.SNOW -> "Snowy"
+            tempC <= 0 && eff >= 0.15 -> "Icy"
             eff >= 7.0 -> "Standing Water"
             eff >= 1.8 -> "Wet"
             eff >= 0.15 -> "Damp"
@@ -1275,7 +1604,11 @@ object LiveWeatherApiClient {
         }
     }
 
-    private fun deriveRainHeadline(nowcast: List<RainMinutePoint>, cityName: String): Pair<String, String> {
+    private fun deriveRainHeadline(
+        nowcast: List<RainMinutePoint>,
+        cityName: String,
+        isSnow: Boolean = false,
+    ): Pair<String, String> {
         val cur = nowcast.firstOrNull()?.mmPerHour ?: 0.0
         val peakPt = nowcast.maxByOrNull { it.mmPerHour }
         val peak = peakPt?.mmPerHour ?: 0.0
@@ -1288,6 +1621,7 @@ object LiveWeatherApiClient {
             startMin = startMin,
             endMin = endMin,
             cityName = cityName,
+            isSnow = isSnow,
         )
     }
 

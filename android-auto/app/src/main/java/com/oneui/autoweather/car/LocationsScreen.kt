@@ -218,7 +218,12 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         // ListTemplate ActionStrip allows at most 2 actions with at most 1 titled button
-        val providerActionLabel = if (provider == WeatherProvider.OPEN_METEO) "Meteo" else "OWM"
+        val providerActionLabel = when (provider) {
+            WeatherProvider.OPEN_METEO -> "Meteo"
+            WeatherProvider.IMGW -> "IMGW"
+            WeatherProvider.OPEN_WEATHER_MAP -> "OWM"
+            WeatherProvider.GOOGLE_WEATHER -> "Google"
+        }
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()

@@ -34,6 +34,7 @@ object MockWeatherRepository {
     private const val KEY_FORCE_GPS_ON_START = "force_gps_on_start"
     private const val KEY_GPS_REFRESH_INTERVAL_MIN = "gps_refresh_interval_min"
     private const val KEY_OPENWEATHER_API_KEY = "openweather_api_key"
+    private const val KEY_GOOGLE_WEATHER_API_KEY = "google_weather_api_key"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
@@ -368,6 +369,9 @@ object MockWeatherRepository {
     private val _customOpenWeatherApiKey = MutableStateFlow("")
     val customOpenWeatherApiKey: StateFlow<String> = _customOpenWeatherApiKey.asStateFlow()
 
+    private val _customGoogleWeatherApiKey = MutableStateFlow("")
+    val customGoogleWeatherApiKey: StateFlow<String> = _customGoogleWeatherApiKey.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun init(context: Context) {
@@ -390,6 +394,7 @@ object MockWeatherRepository {
             val savedInterval = sp.getInt(KEY_GPS_REFRESH_INTERVAL_MIN, 10)
             _gpsRefreshIntervalMin.value = if (savedInterval in GPS_REFRESH_INTERVAL_OPTIONS) savedInterval else 10
             _customOpenWeatherApiKey.value = sp.getString(KEY_OPENWEATHER_API_KEY, "")?.trim().orEmpty()
+            _customGoogleWeatherApiKey.value = sp.getString(KEY_GOOGLE_WEATHER_API_KEY, "")?.trim().orEmpty()
 
             restoreSavedPlaces(sp)
 
@@ -494,6 +499,27 @@ object MockWeatherRepository {
         _statusMessage.value = null
         notifyListeners()
         if (_provider.value == WeatherProvider.OPEN_WEATHER_MAP) {
+            refreshActiveCity()
+            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+        }
+    }
+
+    fun getEffectiveGoogleWeatherApiKey(): String {
+        val custom = _customGoogleWeatherApiKey.value.trim()
+        return if (custom.isNotEmpty()) custom else BuildConfig.GOOGLE_MAPS_API_KEY.trim()
+    }
+
+    fun hasBuildConfigGoogleWeatherKey(): Boolean = BuildConfig.GOOGLE_MAPS_API_KEY.isNotBlank()
+
+    fun isGoogleWeatherKeyConfigured(): Boolean = getEffectiveGoogleWeatherApiKey().isNotBlank()
+
+    fun setGoogleWeatherApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        _customGoogleWeatherApiKey.value = cleaned
+        prefs?.edit()?.putString(KEY_GOOGLE_WEATHER_API_KEY, cleaned)?.apply()
+        _statusMessage.value = null
+        notifyListeners()
+        if (_provider.value == WeatherProvider.GOOGLE_WEATHER) {
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
         }
@@ -781,6 +807,7 @@ object MockWeatherRepository {
                     baseCity = target,
                     provider = activeProvider,
                     owmApiKey = getEffectiveOpenWeatherApiKey(),
+                    googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
                 )
                 _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
                 if (_selectedCity.value.id == updated.id) {
@@ -909,6 +936,7 @@ object MockWeatherRepository {
                     baseCity = targetCity,
                     provider = activeProvider,
                     owmApiKey = getEffectiveOpenWeatherApiKey(),
+                    googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
                 )
                 val updatedList = _cities.value.map { if (it.id == updated.id) updated else it }
                 _cities.value = updatedList

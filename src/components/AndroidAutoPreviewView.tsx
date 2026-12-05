@@ -254,6 +254,29 @@ function drawWeatherGlyph(
     });
   }
 
+  if (condition === 'snow') {
+    ctx.strokeStyle = onLightSurface ? '#0284C7' : '#E0F2FE';
+    ctx.lineWidth = Math.max(1.5, size * 0.052);
+    ctx.lineCap = 'round';
+    const fr = r * 0.145;
+    const centers: Array<[number, number]> = [
+      [cx - r * 0.34, cy + r * 0.58],
+      [cx, cy + r * 0.72],
+      [cx + r * 0.34, cy + r * 0.58],
+    ];
+    centers.forEach(([fx, fy]) => {
+      for (let arm = 0; arm < 3; arm++) {
+        const angle = (arm * Math.PI) / 3;
+        const dx = Math.cos(angle) * fr;
+        const dy = Math.sin(angle) * fr;
+        ctx.beginPath();
+        ctx.moveTo(fx - dx, fy - dy);
+        ctx.lineTo(fx + dx, fy + dy);
+        ctx.stroke();
+      }
+    });
+  }
+
   if (condition === 'thunderstorm') {
     ctx.fillStyle = '#F59E0B';
     ctx.beginPath();
@@ -808,6 +831,8 @@ export function AndroidAutoPreviewView({
                               ? 'imgw'
                               : provider === 'imgw'
                               ? 'openweathermap'
+                              : provider === 'openweathermap'
+                              ? 'google-weather'
                               : 'open-meteo'
                           )
                         }
@@ -821,7 +846,9 @@ export function AndroidAutoPreviewView({
                           ? 'Open-Meteo'
                           : provider === 'imgw'
                           ? 'IMGW-PIB'
-                          : 'OpenWeather'}
+                          : provider === 'openweathermap'
+                          ? 'OpenWeather'
+                          : 'Google'}
                       </button>
                       <button
                         type="button"
@@ -1177,6 +1204,7 @@ function drawHero(
     'heavy-rain': ['#162B4D', '#1E3A66', '#101E35'],
     rain: ['#1C4070', '#22518A', '#152E52'],
     drizzle: ['#27496E', '#2F5A87', '#1C3552'],
+    snow: ['#253F5E', '#365880', '#1B2E45'],
     clear: ['#1E63B8', '#2B7BD6', '#184A8C'],
     'partly-cloudy': ['#1E63B8', '#2B7BD6', '#184A8C'],
     cloudy: ['#2E435C', '#3A5270', '#203045'],
@@ -1187,6 +1215,7 @@ function drawHero(
     'heavy-rain': ['#1E4B8A', '#2563B5', '#193A6B'],
     rain: ['#2563C2', '#347CE0', '#1E4E99'],
     drizzle: ['#316AA6', '#4284C9', '#28578A'],
+    snow: ['#385E8A', '#4C7BB0', '#2B4A6E'],
     clear: ['#2675E0', '#3B95F7', '#1D5BB3'],
     'partly-cloudy': ['#2675E0', '#3B95F7', '#1D5BB3'],
     cloudy: ['#476282', '#587699', '#374F6B'],
@@ -1207,6 +1236,7 @@ function drawHero(
     current.condition === 'heavy-rain' ||
     current.condition === 'drizzle' ||
     current.condition === 'thunderstorm';
+  const isSnowy = current.condition === 'snow';
   if (isRainy) {
     ctx.save();
     drawRoundRect(ctx, x, y, w, h, r);
@@ -1224,6 +1254,24 @@ function drawHero(
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx - 4.5, sy + 18);
       ctx.stroke();
+    }
+    ctx.restore();
+  } else if (isSnowy) {
+    ctx.save();
+    drawRoundRect(ctx, x, y, w, h, r);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.48)';
+    const count = 11;
+    for (let i = 0; i < count; i++) {
+      const speed = 0.45 + (i % 3) * 0.18;
+      const progress = ((tick * speed + i * 0.29) % 1.18) - 0.09;
+      const sway = Math.sin(tick * 2.1 + i * 1.3) * 7;
+      const sx = x + ((i + 0.5) / count) * w + sway;
+      const sy = y + progress * h;
+      const flakeR = 2.2 + (i % 3) * 0.7;
+      ctx.beginPath();
+      ctx.arc(sx, sy, flakeR, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -1429,9 +1477,9 @@ function drawDrivingGrid(
   const sr = clamp(r * 0.85, 11, Math.min(tileW, tileH) * 0.25);
 
   const roadColor =
-    current.roadCondition === 'Standing Water'
+    current.roadCondition === 'Icy' || current.roadCondition === 'Standing Water'
       ? palette.warnStatus
-      : current.roadCondition === 'Wet'
+      : current.roadCondition === 'Snowy' || current.roadCondition === 'Wet'
       ? palette.rainAccent
       : current.roadCondition === 'Damp'
       ? '#2563EB'
@@ -1715,7 +1763,7 @@ function drawRadarCanvas(
       : `${offsetMin} min`);
 
   const sourceTag =
-    provider === 'open-meteo'
+    provider === 'open-meteo' || provider === 'google-weather'
       ? 'RainViewer'
       : provider === 'imgw'
       ? 'IMGW RainGRS'
@@ -2400,7 +2448,11 @@ function drawDayRainCanvas(
       : 'Off'
   );
   const roadStatus =
-    day.rainTotalMm >= 20
+    day.condition === 'snow'
+      ? tr('Snowy Roads', 'Zaśnieżona droga')
+      : day.lowC <= 0 && day.rainTotalMm >= 0.3
+      ? tr('Icy Risk', 'Ryzyko oblodzenia')
+      : day.rainTotalMm >= 20
       ? tr('Standing Water', 'Kałuże')
       : day.rainTotalMm >= 4
       ? tr('Wet Roads', 'Mokra droga')

@@ -5,12 +5,13 @@ export type WeatherCondition =
   | 'drizzle'
   | 'rain'
   | 'heavy-rain'
+  | 'snow'
   | 'thunderstorm'
   | 'fog';
 
 export type RainIntensity = 'none' | 'light' | 'moderate' | 'heavy';
 
-export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water';
+export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water' | 'Snowy' | 'Icy';
 
 export type WiperSpeed = 'Off' | 'Intermittent' | 'Normal' | 'High';
 
@@ -18,12 +19,13 @@ export type AutoView = 'dashboard' | 'radar' | 'forecast' | 'locations' | 'aa-pr
 
 export type UnitSystem = 'metric' | 'imperial';
 
-export type WeatherProvider = 'open-meteo' | 'imgw' | 'openweathermap';
+export type WeatherProvider = 'open-meteo' | 'imgw' | 'openweathermap' | 'google-weather';
 
 export interface ProviderAvailability {
   openMeteoConfigured: boolean;
   rainViewerConfigured: boolean;
   openWeatherConfigured: boolean;
+  googleWeatherConfigured: boolean;
   hasBackendProxy: boolean;
 }
 

@@ -20,6 +20,13 @@ val rawOwmKey = (
 ).trim()
 val safeOwmKey = rawOwmKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
+val rawGoogleMapsKey = (
+    System.getenv("GOOGLE_MAPS_API_KEY")
+        ?: localProps.getProperty("GOOGLE_MAPS_API_KEY")
+        ?: ""
+).trim()
+val safeGoogleMapsKey = rawGoogleMapsKey.replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "com.oneui.autoweather"
     compileSdk = 35
@@ -28,10 +35,11 @@ android {
         applicationId = "com.oneui.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.3.10"
+        versionCode = 23
+        versionName = "1.4.1"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
+        buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
     }
 
     buildTypes {

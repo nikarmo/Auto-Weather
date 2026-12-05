@@ -44,6 +44,8 @@ export function translateCondition(condition: WeatherCondition, fallbackEn = '')
         return 'Steady Rain';
       case 'heavy-rain':
         return 'Heavy Rain';
+      case 'snow':
+        return 'Snowfall';
       case 'thunderstorm':
         return 'Thunderstorm';
       case 'fog':
@@ -63,6 +65,8 @@ export function translateCondition(condition: WeatherCondition, fallbackEn = '')
       return 'Opady deszczu';
     case 'heavy-rain':
       return 'Silny deszcz';
+    case 'snow':
+      return 'Opady śniegu';
     case 'thunderstorm':
       return 'Burza';
     case 'fog':
@@ -81,6 +85,10 @@ export function translateRoadCondition(road: RoadCondition | string): string {
       return 'Mokra';
     case 'Standing Water':
       return 'Kałuże';
+    case 'Snowy':
+      return 'Zaśnieżona';
+    case 'Icy':
+      return 'Oblodzona';
     default:
       return road;
   }
@@ -191,8 +199,24 @@ export function translateRainHeadline(headline: string): string {
   if (!isPolishLocale()) return headline;
   const lower = headline.toLowerCase();
   if (lower === 'no rain expected this hour') return 'Brak deszczu w tej godzinie';
+  if (lower === 'no snow expected this hour') return 'Brak śniegu w tej godzinie';
+  if (lower === 'light snow flurries possible') return 'Możliwy przelotny śnieg';
   if (lower === 'steady rain for the next hour') return 'Ciągły deszcz przez godzinę';
   if (lower === 'heavy rain for the next hour') return 'Silny deszcz przez godzinę';
+  if (lower === 'steady snow for the next hour') return 'Ciągły śnieg przez godzinę';
+  if (lower === 'heavy snow for the next hour') return 'Silny śnieg przez godzinę';
+  if (lower.startsWith('snow starting in ')) {
+    const mins = headline.slice('Snow starting in '.length).replace(/\s*min$/i, '');
+    return `Śnieg za ${mins} min`;
+  }
+  if (lower.startsWith('light snow ending in ')) {
+    const mins = headline.slice('Light snow ending in '.length).replace(/\s*min$/i, '');
+    return `Koniec śniegu za ${mins} min`;
+  }
+  if (lower.startsWith('snow ending in ')) {
+    const mins = headline.slice('Snow ending in '.length).replace(/\s*min$/i, '');
+    return `Koniec śniegu za ${mins} min`;
+  }
   if (lower.startsWith('rain starting in ')) {
     const mins = headline.slice('Rain starting in '.length).replace(/\s*min$/i, '');
     return `Deszcz za ${mins} min`;
@@ -237,7 +261,8 @@ export function translatePlaceType(raw?: string): string {
 
 export function deriveLocalizedRainHeadline(
   nowcast: RainMinutePoint[],
-  cityName: string
+  cityName: string,
+  isSnow = false
 ): { headline: string; subtext: string } {
   const current = nowcast[0]?.mmPerHour ?? 0;
   const peakPoint = nowcast.reduce(
@@ -247,6 +272,15 @@ export function deriveLocalizedRainHeadline(
   const peak = peakPoint?.mmPerHour ?? 0;
 
   if (peak < 0.15) {
+    if (isSnow) {
+      return {
+        headline: tr('Light snow flurries possible', 'Możliwy przelotny śnieg'),
+        subtext: tr(
+          `Cold conditions across ${cityName}; watch for slick patches.`,
+          `Zimowe warunki w ${cityName}; uwaga na śliskie odcinki.`
+        ),
+      };
+    }
     return {
       headline: tr('No rain expected this hour', 'Brak deszczu w tej godzinie'),
       subtext: tr(
@@ -260,7 +294,9 @@ export function deriveLocalizedRainHeadline(
     const startPt = nowcast.find((p) => p.mmPerHour >= 0.15);
     const startMin = startPt?.minuteOffset ?? 15;
     return {
-      headline: tr(`Rain starting in ${startMin} min`, `Deszcz za ${startMin} min`),
+      headline: isSnow
+        ? tr(`Snow starting in ${startMin} min`, `Śnieg za ${startMin} min`)
+        : tr(`Rain starting in ${startMin} min`, `Deszcz za ${startMin} min`),
       subtext: tr(
         `Precipitation peaking at ${peak.toFixed(1)} mm/h around +${peakPoint.minuteOffset}m.`,
         `Maks. opady około ${peak.toFixed(1)} mm/h w okolicach +${peakPoint.minuteOffset}m.`
@@ -270,6 +306,17 @@ export function deriveLocalizedRainHeadline(
 
   const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.15);
   if (endPt) {
+    if (isSnow) {
+      return {
+        headline: isPolishLocale()
+          ? `Koniec śniegu za ${endPt.minuteOffset} min`
+          : `${current >= 1.5 ? 'Snow' : 'Light snow'} ending in ${endPt.minuteOffset} min`,
+        subtext: tr(
+          `Tapering from ${current.toFixed(1)} mm/h; easing after +${endPt.minuteOffset}m.`,
+          `Opady słabną z ${current.toFixed(1)} mm/h; spokojniej po +${endPt.minuteOffset}m.`
+        ),
+      };
+    }
     return {
       headline: isPolishLocale()
         ? `${current >= 2.2 ? 'Koniec deszczu' : 'Koniec mżawki'} za ${endPt.minuteOffset} min`
@@ -277,6 +324,19 @@ export function deriveLocalizedRainHeadline(
       subtext: tr(
         `Tapering from ${current.toFixed(1)} mm/h; drier pavement expected after +${endPt.minuteOffset}m.`,
         `Słabnie z ${current.toFixed(1)} mm/h; suchsze drogi po +${endPt.minuteOffset}m.`
+      ),
+    };
+  }
+
+  if (isSnow) {
+    return {
+      headline:
+        peak >= 3.5
+          ? tr('Heavy snow for the next hour', 'Silny śnieg przez godzinę')
+          : tr('Steady snow for the next hour', 'Ciągły śnieg przez godzinę'),
+      subtext: tr(
+        `Continuous snowfall peaking around ${peak.toFixed(1)} mm/h across ${cityName}.`,
+        `Ciągłe opady śniegu do ${peak.toFixed(1)} mm/h w ${cityName}.`
       ),
     };
   }
@@ -299,6 +359,18 @@ export function deriveLocalizedDrivingAdvisory(
   gustKmh: number,
   tempC: number
 ): string {
+  if (road === 'Icy') {
+    return tr(
+      'Icy road surface; watch for black ice on bridges and reduce speed.',
+      'Oblodzona nawierzchnia; uwaga na gołoledź na mostach, zwolnij.'
+    );
+  }
+  if (road === 'Snowy') {
+    return tr(
+      'Snow-covered roads; reduce speed and allow longer braking distance.',
+      'Zaśnieżona nawierzchnia; zwolnij i zachowaj duży odstęp przy hamowaniu.'
+    );
+  }
   if (tempC <= 1 && road !== 'Dry') {
     return tr(
       'Near-freezing wet roads; watch for black ice on bridges and overpasses.',

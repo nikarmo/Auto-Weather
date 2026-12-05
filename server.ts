@@ -26,6 +26,12 @@ const NOMINATIM_REVERSE_BASE = 'https://nominatim.openstreetmap.org/reverse';
 const IMGW_METEO_URL = 'https://danepubliczne.imgw.pl/api/data/meteo';
 const IMGW_TMS_XML_URL = 'https://tilesources-a.imgw.pl/vector/tms.xml';
 const IMGW_GRS_BASE_URL = 'https://modele.imgw.pl/wp-content/uploads/production/GRS';
+const GOOGLE_WEATHER_CURRENT_BASE = 'https://weather.googleapis.com/v1/currentConditions:lookup';
+const GOOGLE_WEATHER_HOURS_BASE = 'https://weather.googleapis.com/v1/forecast/hours:lookup';
+const GOOGLE_WEATHER_DAYS_BASE = 'https://weather.googleapis.com/v1/forecast/days:lookup';
+const GOOGLE_MAPS_SOLUTION_HEADER = {
+  'X-Goog-Maps-Solution-ID': 'gmp_mcp_codeassist_v1_aistudio',
+};
 
 interface ImgwStationRecord {
   name: string;
@@ -204,6 +210,10 @@ function getOwmApiKey(): string {
   return (process.env.OPENWEATHER_API_KEY || '').trim();
 }
 
+function getGoogleMapsApiKey(): string {
+  return (process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+}
+
 function parseFiniteCoord(raw: unknown, min: number, max: number): number | null {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null;
   const num = Number(raw);
@@ -256,14 +266,17 @@ async function startServer() {
       openMeteoConfigured: true,
       rainViewerConfigured: true,
       openWeatherConfigured: getOwmApiKey().length > 0,
+      googleWeatherConfigured: getGoogleMapsApiKey().length > 0,
     });
   });
 
-  // 2. Live Weather proxy (Open-Meteo, IMGW-PIB, or OpenWeatherMap)
+  // 2. Live Weather proxy (Open-Meteo, IMGW-PIB, OpenWeatherMap, or Google Maps Weather API)
   app.get('/api/weather', async (req: Request, res: Response) => {
     const provider =
       req.query.provider === 'openweathermap'
         ? 'openweathermap'
+        : req.query.provider === 'google-weather'
+        ? 'google-weather'
         : req.query.provider === 'imgw'
         ? 'imgw'
         : 'open-meteo';
@@ -338,6 +351,94 @@ async function startServer() {
           apiVersion: provider === 'imgw' ? 'imgw-pib-v1' : 'v1',
           payload: upstream.data,
           imgwStation,
+        });
+        return;
+      }
+
+      if (provider === 'google-weather') {
+        const gmKey = getGoogleMapsApiKey();
+        if (!gmKey) {
+          res.status(503).json({
+            error: 'GOOGLE_WEATHER_API_KEY_MISSING',
+            message: 'Configure GOOGLE_MAPS_API_KEY in Settings -> Secrets to enable Google Maps Weather.',
+          });
+          return;
+        }
+
+        const curUrl = new URL(GOOGLE_WEATHER_CURRENT_BASE);
+        curUrl.searchParams.set('key', gmKey);
+        curUrl.searchParams.set('location.latitude', lat.toFixed(4));
+        curUrl.searchParams.set('location.longitude', lng.toFixed(4));
+        curUrl.searchParams.set('unitsSystem', 'METRIC');
+        curUrl.searchParams.set('languageCode', lang);
+
+        const hrUrl = new URL(GOOGLE_WEATHER_HOURS_BASE);
+        hrUrl.searchParams.set('key', gmKey);
+        hrUrl.searchParams.set('location.latitude', lat.toFixed(4));
+        hrUrl.searchParams.set('location.longitude', lng.toFixed(4));
+        hrUrl.searchParams.set('unitsSystem', 'METRIC');
+        hrUrl.searchParams.set('hours', '24');
+        hrUrl.searchParams.set('pageSize', '24');
+        hrUrl.searchParams.set('languageCode', lang);
+
+        const dyUrl = new URL(GOOGLE_WEATHER_DAYS_BASE);
+        dyUrl.searchParams.set('key', gmKey);
+        dyUrl.searchParams.set('location.latitude', lat.toFixed(4));
+        dyUrl.searchParams.set('location.longitude', lng.toFixed(4));
+        dyUrl.searchParams.set('unitsSystem', 'METRIC');
+        dyUrl.searchParams.set('days', '7');
+        dyUrl.searchParams.set('pageSize', '7');
+        dyUrl.searchParams.set('languageCode', lang);
+
+        const [curRes, hrRes, dyRes] = await Promise.all([
+          fetchJsonWithTimeout(curUrl.toString(), 10000, GOOGLE_MAPS_SOLUTION_HEADER),
+          fetchJsonWithTimeout(hrUrl.toString(), 10000, GOOGLE_MAPS_SOLUTION_HEADER),
+          fetchJsonWithTimeout(dyUrl.toString(), 10000, GOOGLE_MAPS_SOLUTION_HEADER),
+        ]);
+
+        if (curRes.status === 429 || hrRes.status === 429 || dyRes.status === 429) {
+          res.status(429).json({
+            error: 'GOOGLE_WEATHER_QUOTA_EXCEEDED',
+            message: 'Unable to load Google Maps Weather data. Please check your network or API quota.',
+          });
+          return;
+        }
+        if (
+          curRes.status === 401 ||
+          curRes.status === 403 ||
+          hrRes.status === 401 ||
+          hrRes.status === 403 ||
+          dyRes.status === 401 ||
+          dyRes.status === 403
+        ) {
+          res.status(403).json({
+            error: 'GOOGLE_WEATHER_API_KEY_INVALID',
+            message:
+              'Google Maps Weather API rejected the configured key. Verify the Weather API is enabled on your project.',
+          });
+          return;
+        }
+        if (
+          curRes.status < 200 ||
+          curRes.status >= 300 ||
+          hrRes.status < 200 ||
+          hrRes.status >= 300 ||
+          dyRes.status < 200 ||
+          dyRes.status >= 300
+        ) {
+          res.status(502).json({ error: 'Google Maps Weather API service unavailable.' });
+          return;
+        }
+
+        res.setHeader('Cache-Control', 'public, max-age=180');
+        res.json({
+          provider: 'google-weather',
+          apiVersion: 'google-weather-v1',
+          payload: {
+            current: curRes.data,
+            hours: hrRes.data,
+            days: dyRes.data,
+          },
         });
         return;
       }

@@ -111,6 +111,7 @@ fun heroGradientForCondition(condition: WeatherCondition): List<Color> = when (c
     WeatherCondition.HEAVY_RAIN -> listOf(Color(0xFF172844), Color(0xFF1D3557), Color(0xFF111E33))
     WeatherCondition.RAIN -> listOf(Color(0xFF1B3A63), Color(0xFF214B7D), Color(0xFF162D4E))
     WeatherCondition.DRIZZLE -> listOf(Color(0xFF28486B), Color(0xFF315880), Color(0xFF1D3550))
+    WeatherCondition.SNOW -> listOf(Color(0xFF274263), Color(0xFF3A5D85), Color(0xFF1E324B))
     WeatherCondition.CLEAR -> listOf(Color(0xFF1E63B8), Color(0xFF2A7AD4), Color(0xFF1A4E94))
     WeatherCondition.PARTLY_CLOUDY -> listOf(Color(0xFF245B9E), Color(0xFF2E6DB5), Color(0xFF1E467A))
     else -> listOf(Color(0xFF334863), Color(0xFF3E5573), Color(0xFF24344A))
@@ -216,6 +217,31 @@ fun WeatherGlyphIcon(
                         start = Offset(dx, dy),
                         end = Offset(dx - r * 0.14f, dy + r * 0.34f),
                         strokeWidth = dropWidth,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+
+        if (condition == WeatherCondition.SNOW) {
+            val flakeColor = if (onLightSurface) Color(0xFF0284C7) else Color(0xFFE0F2FE)
+            val flakeStroke = (w * 0.055f).coerceAtLeast(1.5f)
+            val flakeRadius = r * 0.14f
+            val flakes = listOf(
+                Offset(cx - r * 0.34f, cy + r * 0.58f),
+                Offset(cx, cy + r * 0.72f),
+                Offset(cx + r * 0.34f, cy + r * 0.58f),
+            )
+            flakes.forEach { center ->
+                for (arm in 0 until 3) {
+                    val angle = arm * PI / 3.0
+                    val dx = cos(angle).toFloat() * flakeRadius
+                    val dy = sin(angle).toFloat() * flakeRadius
+                    drawLine(
+                        color = flakeColor,
+                        start = Offset(center.x - dx, center.y - dy),
+                        end = Offset(center.x + dx, center.y + dy),
+                        strokeWidth = flakeStroke,
                         cap = StrokeCap.Round,
                     )
                 }

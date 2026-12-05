@@ -102,7 +102,7 @@ export default function App() {
   const [provider, setProvider] = useState<WeatherProvider>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PROVIDER);
-      if (saved === 'openweathermap' || saved === 'imgw') return saved;
+      if (saved === 'openweathermap' || saved === 'imgw' || saved === 'google-weather') return saved;
       return 'open-meteo';
     } catch {
       return 'open-meteo';
@@ -112,6 +112,7 @@ export default function App() {
     openMeteoConfigured: true,
     rainViewerConfigured: true,
     openWeatherConfigured: false,
+    googleWeatherConfigured: false,
     hasBackendProxy: false,
   });
   const [rainViewerManifest, setRainViewerManifest] = useState<RainViewerManifest | null>(null);
@@ -174,7 +175,7 @@ export default function App() {
       try {
         const result = await fetchLiveWeatherForCity(target, targetProvider);
         setCities((prev) => prev.map((c) => (c.id === cityId ? result.city : c)));
-        if (targetProvider === 'open-meteo') {
+        if (targetProvider === 'open-meteo' || targetProvider === 'google-weather') {
           fetchRainViewerManifest().then((manifest) => {
             if (manifest) setRainViewerManifest(manifest);
           });
@@ -189,6 +190,13 @@ export default function App() {
             tr(
               'OpenWeatherMap requires OPENWEATHER_API_KEY in Settings → Secrets. Switch to Open-Meteo + RainViewer for instant key-free live weather.',
               'OpenWeatherMap wymaga klucza OPENWEATHER_API_KEY w ustawieniach. Przełącz na Open-Meteo + RainViewer, aby korzystać bez klucza.'
+            )
+          );
+        } else if (err instanceof WeatherProviderError && err.code === 'GOOGLE_WEATHER_API_KEY_MISSING') {
+          setProviderNotice(
+            tr(
+              'Google Maps Weather requires GOOGLE_MAPS_API_KEY in Settings → Secrets. Switch to Open-Meteo for instant key-free live weather.',
+              'Google Maps Weather wymaga klucza GOOGLE_MAPS_API_KEY w ustawieniach. Przełącz na Open-Meteo, aby korzystać bez klucza.'
             )
           );
         } else if (err instanceof WeatherProviderError) {
@@ -632,6 +640,17 @@ export default function App() {
               >
                 OpenWeather
               </button>
+              <button
+                type="button"
+                onClick={() => setProvider('google-weather')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  provider === 'google-weather'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Google
+              </button>
             </div>
 
             <button
@@ -723,7 +742,7 @@ export default function App() {
               <span className="truncate">{providerNotice}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {provider === 'openweathermap' && (
+              {(provider === 'openweathermap' || provider === 'google-weather') && (
                 <button
                   type="button"
                   onClick={() => setProvider('open-meteo')}

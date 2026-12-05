@@ -487,7 +487,7 @@ export function RainRadarCanvas({
                 ? showImgwGrsVideo
                   ? tr('IMGW-PIB · RainGRS 10m', 'IMGW-PIB · RainGRS 10m')
                   : tr('IMGW-PIB · INCA / RainGRS', 'IMGW-PIB · INCA / RainGRS')
-                : provider === 'open-meteo'
+                : provider === 'open-meteo' || provider === 'google-weather'
                 ? tr('RainViewer Live Radar', 'Radar na żywo RainViewer')
                 : openWeatherConfigured
                 ? tr('OpenWeatherMap Radar', 'Radar OpenWeatherMap')

@@ -9,6 +9,7 @@ enum class WeatherCondition {
     DRIZZLE,
     RAIN,
     HEAVY_RAIN,
+    SNOW,
     THUNDERSTORM,
     FOG,
 }
@@ -37,6 +38,11 @@ enum class WeatherProvider(
         shortLabel = "OpenWeather",
         displayName = "OpenWeatherMap",
         radarLabel = "OpenWeather",
+    ),
+    GOOGLE_WEATHER(
+        shortLabel = "Google",
+        displayName = "Google Maps Weather",
+        radarLabel = "RainViewer",
     ),
 }
 
