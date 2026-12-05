@@ -69,7 +69,7 @@ interface AndroidAutoPreviewViewProps {
 type AAScreen = 'canvas' | 'locations';
 type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
 type AALayoutMode = 'fullscreen' | 'coolwalk-split';
-type AAScreenPreset = '1024x600' | '800x480' | 'auto';
+type AAScreenPreset = '1280x480' | '1024x600' | '800x480' | 'auto';
 
 interface CarUiPalette {
   isDark: boolean;
@@ -491,10 +491,11 @@ export function AndroidAutoPreviewView({
             <span>{isDark ? tr('Night Mode', 'Tryb nocny') : tr('Day Mode', 'Tryb dzienny')}</span>
           </button>
 
-          {/* 7-Inch Head-Unit Resolution Preset Switcher */}
+          {/* Head-Unit Resolution Preset Switcher */}
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             {(
               [
+                { id: '1280x480', label: '1280×480' },
                 { id: '1024x600', label: '1024×600' },
                 { id: '800x480', label: '800×480' },
                 { id: 'auto', label: 'Auto' },
@@ -545,11 +546,13 @@ export function AndroidAutoPreviewView({
         </div>
       </section>
 
-      {/* Realistic Android Auto 7-Inch / Widescreen Head-Unit Simulator Frame */}
+      {/* Realistic Android Auto 7-Inch / Ultrawide 1280×480 Head-Unit Simulator Frame */}
       <div className="w-full overflow-x-auto pb-1">
         <div
           className={`mx-auto rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl transition-[max-width] duration-200 ${
-            screenPreset === '800x480'
+            screenPreset === '1280x480'
+              ? 'w-[1312px]'
+              : screenPreset === '800x480'
               ? 'w-full max-w-[832px]'
               : screenPreset === '1024x600'
               ? 'w-full max-w-[1056px]'
@@ -558,7 +561,7 @@ export function AndroidAutoPreviewView({
         >
           <div
             className={`w-full rounded-[24px] bg-[#080B10] overflow-hidden flex transition-[height] duration-200 ${
-              screenPreset === '800x480'
+              screenPreset === '800x480' || screenPreset === '1280x480'
                 ? 'h-[480px]'
                 : screenPreset === '1024x600'
                 ? 'h-[560px] sm:h-[600px]'
@@ -568,7 +571,7 @@ export function AndroidAutoPreviewView({
             {/* Authentic Android Auto Left Taskbar Dock (always dark per Android Auto Coolwalk spec) */}
             <div
               className={`${
-                screenPreset === '800x480' ? 'w-[54px]' : 'w-[62px]'
+                screenPreset === '800x480' || screenPreset === '1280x480' ? 'w-[54px]' : 'w-[62px]'
               } shrink-0 bg-[#07090E] border-r border-white/[0.06] py-3.5 flex flex-col items-center justify-between select-none`}
             >
               <div className="flex flex-col items-center gap-1">
@@ -632,7 +635,11 @@ export function AndroidAutoPreviewView({
 
                   {/* Simulated Android Auto Floating 4-Button NavigationTemplate ActionStrip */}
                   <div
-                    className={`absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-[18px] backdrop-blur-md border shadow-lg ${stripShell}`}
+                    className={`absolute z-20 flex items-center rounded-[16px] backdrop-blur-md border shadow-lg ${
+                      screenPreset === '800x480' || screenPreset === '1280x480'
+                        ? 'right-2.5 top-2 gap-1 px-1.5 py-1'
+                        : 'right-3.5 top-3.5 gap-1.5 px-2 py-1.5 rounded-[18px]'
+                    } ${stripShell}`}
                   >
                     {canvasMode === 'day-rain' || canvasMode === 'day-temp' ? (
                       <>
@@ -967,8 +974,8 @@ export function AndroidAutoPreviewView({
       {/* Quick Hint Line */}
       <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
         {tr(
-          'Tip: Switch between 1024×600 and 800×480 (7" displays) or toggle Day/Night and Coolwalk Split to preview how the native APK adapts typography, spacing, and charts across car screen densities.',
-          'Wskazówka: Przełączaj między 1024×600 a 800×480 (ekrany 7") oraz trybem Dzień/Noc i podziałem Coolwalk, aby zobaczyć jak natywna aplikacja dopasowuje czcionki i wykresy.'
+          'Tip: Switch between 1280×480 (ultrawide), 1024×600, and 800×480 displays or toggle Day/Night and Coolwalk Split to preview how the native APK adapts its layout, typography, and charts across car head units.',
+          'Wskazówka: Przełączaj między 1280×480 (ultraszeroki), 1024×600 i 800×480 oraz trybem Dzień/Noc i podziałem Coolwalk, aby zobaczyć jak natywna aplikacja dopasowuje układ, czcionki i wykresy.'
         )}
       </p>
     </div>
@@ -978,8 +985,10 @@ export function AndroidAutoPreviewView({
 interface CarMetrics {
   geomScale: number;
   textScale: number;
+  aspectRatio: number;
   isCompact: boolean;
   isUltraCompact: boolean;
+  isUltraWide: boolean;
   contentTop: number;
   actionStripWidth: number;
   u: (value: number) => number;
@@ -993,14 +1002,17 @@ function clamp(v: number, minVal: number, maxVal: number): number {
 function createCarMetrics(w: number, h: number): CarMetrics {
   const geomScale = clamp(Math.min(w / 860, h / 520), 0.66, 1.38);
   const textScale = clamp(geomScale * 0.6 + 0.4, 0.84, 1.34);
+  const aspectRatio = w / Math.max(1, h);
   const u = (v: number) => v * geomScale;
   const sp = (v: number, minPx = 11) => Math.max(minPx, v * textScale);
   return {
     geomScale,
     textScale,
+    aspectRatio,
     isCompact: w < 760 || h < 490,
     isUltraCompact: w < 560 || h < 420,
-    contentTop: clamp(u(54), 48, 62),
+    isUltraWide: w >= 900 && aspectRatio >= 2.15,
+    contentTop: h <= 490 ? clamp(u(52), 48, 56) : clamp(u(54), 48, 62),
     actionStripWidth: clamp(u(228), 184, 260),
     u,
     sp,
@@ -1098,20 +1110,35 @@ function drawOneUiBento(
   const totalH = Math.max(160, bottom - top);
   const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
+  const isUltraWideBento = totalW >= 880 && totalW / totalH >= 2.2;
   const isWide = totalW >= totalH * 1.05 && totalW >= 540;
 
-  if (isWide) {
+  if (isUltraWideBento) {
+    // 3-Column Ultrawide Bento tailored for 1280x480 head units
+    const availW = totalW - gap * 2;
+    const col1W = availW * 0.305;
+    const col2W = availW * 0.385;
+    const col3W = availW - col1W - col2W;
+    const col2Left = left + col1W + gap;
+    const col3Left = col2Left + col2W + gap;
+    const midTopH = (totalH - gap) * 0.51;
+
+    drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true);
+    drawNowcast(ctx, col2Left, top, col2W, midTopH, corner, city, units, palette, m);
+    drawHourly(ctx, col2Left, top + midTopH + gap, col2W, totalH - midTopH - gap, corner, city, units, palette, m, false);
+    drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m);
+  } else if (isWide) {
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
 
-    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m);
+    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false);
     drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette, m);
     drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m);
-    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m);
+    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m, true);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
-    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m);
+    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false);
     drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette, m);
     drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m);
   }
@@ -1128,7 +1155,8 @@ function drawHero(
   units: UnitSystem,
   tick: number,
   palette: CarUiPalette,
-  m: CarMetrics
+  m: CarMetrics,
+  showAdvisory = false
 ) {
   const { current } = city;
   const stopsDark: Record<WeatherCondition, [string, string, string]> = {
@@ -1187,11 +1215,12 @@ function drawHero(
     ctx.restore();
   }
 
-  const p = clamp(m.u(14), 9, h * 0.1);
+  const p = clamp(m.u(14), 10, Math.min(w, h) * 0.08);
   const innerW = Math.max(80, w - p * 2);
-  const titleSize = clamp(h * 0.125, m.sp(15, 14), m.sp(22, 18));
-  const subSize = clamp(h * 0.08, m.sp(11.5, 11), m.sp(14, 12));
-  const tempSize = clamp(h * 0.34, m.sp(34, 30), m.sp(60, 48));
+  const isTallHero = showAdvisory || h > w * 0.85;
+  const titleSize = clamp(h * (isTallHero ? 0.068 : 0.125), m.sp(15, 14), m.sp(22, 18));
+  const subSize = clamp(h * (isTallHero ? 0.044 : 0.08), m.sp(11.5, 11), m.sp(14.5, 12.5));
+  const tempSize = clamp(h * (isTallHero ? 0.2 : 0.34), m.sp(34, 30), m.sp(60, 48));
 
   const rateText = formatRainRate(current.rainRateMmH, units);
   ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
@@ -1205,26 +1234,77 @@ function drawHero(
   ctx.textAlign = 'right';
   drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 600, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
 
-  const iconSize = clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
+  const iconSize = isTallHero
+    ? clamp(Math.min(h * 0.26, w * 0.3), 44, m.u(96))
+    : clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
   const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
   ctx.fillStyle = 'rgba(239, 246, 255, 0.9)';
   ctx.textAlign = 'left';
-  drawFittedText(ctx, city.routeCorridor, x + p, y + p + titleSize + subSize * 1.28, 400, subSize, '"Plus Jakarta Sans", sans-serif', leftMetaMaxW, m.sp(10.5, 10.5));
-
-  const bottomLineY = y + h - p * 0.68;
-  const tempY = bottomLineY - subSize * 1.48;
-  ctx.fillStyle = '#FFFFFF';
-  drawFittedText(ctx, formatTemp(current.tempC, units), x + p, tempY, 500, tempSize, '"Outfit", sans-serif', Math.max(70, innerW - iconSize * 1.05), m.sp(26, 24));
+  drawFittedText(ctx, city.routeCorridor, x + p, y + p + titleSize + subSize * 1.28, 400, subSize, '"Plus Jakarta Sans", sans-serif', isTallHero ? innerW : leftMetaMaxW, m.sp(10.5, 10.5));
 
   const condLbl = translateCondition(current.condition, current.conditionLabel);
-  const detailLine =
-    innerW < 270
-      ? `${condLbl} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`
-      : `${condLbl} · ${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
-  ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
-  drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
-  drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, y + h * 0.52, iconSize, current.condition, false);
+  if (isTallHero) {
+    const midY = y + h * 0.5;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    drawFittedText(
+      ctx,
+      formatTemp(current.tempC, units),
+      x + p,
+      midY + tempSize * 0.3,
+      500,
+      tempSize,
+      '"Outfit", sans-serif',
+      Math.max(70, innerW - iconSize * 1.05),
+      m.sp(28, 26)
+    );
+    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, midY - 2, iconSize, current.condition, false);
+
+    const advBoxH = showAdvisory ? clamp(m.u(36), 30, 44) : 0;
+    const infoBottomY = y + h - p - (showAdvisory ? advBoxH + m.u(10) : 0);
+    const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
+    ctx.fillStyle = '#FFFFFF';
+    drawFittedText(ctx, condLbl, x + p, infoBottomY - subSize * 1.45, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
+    drawFittedText(ctx, rangeLine, x + p, infoBottomY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
+
+    if (showAdvisory) {
+      const advY = y + h - p - advBoxH;
+      drawRoundRect(ctx, x + p, advY, innerW, advBoxH, clamp(m.u(10), 8, 14));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+      ctx.fill();
+      const advPadX = Math.max(7, m.u(9));
+      const advFontSize = m.sp(11.8, 11);
+      ctx.fillStyle = '#FDE68A';
+      ctx.textAlign = 'left';
+      drawFittedText(
+        ctx,
+        current.drivingAdvisory,
+        x + p + advPadX,
+        advY + advBoxH * 0.5 + advFontSize * 0.34,
+        600,
+        advFontSize,
+        '"Plus Jakarta Sans", sans-serif',
+        Math.max(40, innerW - advPadX * 2),
+        m.sp(10.5, 10)
+      );
+    }
+  } else {
+    const bottomLineY = y + h - p * 0.68;
+    const tempY = bottomLineY - subSize * 1.48;
+    ctx.fillStyle = '#FFFFFF';
+    drawFittedText(ctx, formatTemp(current.tempC, units), x + p, tempY, 500, tempSize, '"Outfit", sans-serif', Math.max(70, innerW - iconSize * 1.05), m.sp(26, 24));
+
+    const detailLine =
+      innerW < 270
+        ? `${condLbl} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`
+        : `${condLbl} · ${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
+    ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
+    drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
+
+    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, y + h * 0.52, iconSize, current.condition, false);
+  }
 }
 
 function drawNowcast(
@@ -1364,11 +1444,11 @@ function drawDrivingGrid(
     const ty = y + row * (tileH + gap);
     drawSurfaceCard(ctx, tx, ty, tileW, tileH, sr, palette);
 
-    const p = clamp(m.u(10), 7, tileH * 0.13);
+    const p = clamp(m.u(11), 8, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - p * 2);
-    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13.5, 12));
-    const valSize = clamp(tileH * 0.27, m.sp(15, 14), m.sp(23, 19));
-    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(13, 11.5));
+    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(14, 12));
+    const valSize = clamp(tileH * 0.27, m.sp(15, 14), m.sp(25, 20));
+    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(13.5, 11.5));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.textSecondary;
@@ -1392,7 +1472,8 @@ function drawHourly(
   city: WeatherCityData,
   units: UnitSystem,
   palette: CarUiPalette,
-  m: CarMetrics
+  m: CarMetrics,
+  showAdvisory = true
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
@@ -1418,7 +1499,7 @@ function drawHourly(
   const slotGap = clamp(m.u(6.5), 5, 9);
   const slotW = Math.max(36, (innerW - slotGap * (slots.length - 1)) / Math.max(1, slots.length));
   const slotTop = headerY + clamp(m.u(10), 8, 14);
-  const slotBottom = Math.max(slotTop + 44, y + h - p - metaSize * 1.65);
+  const slotBottom = Math.max(slotTop + 44, y + h - p - (showAdvisory ? metaSize * 1.65 : 0));
   const slotH = Math.max(44, slotBottom - slotTop);
   const slotR = clamp(m.u(13), 10, 16);
 
@@ -1448,9 +1529,11 @@ function drawHourly(
     drawFittedText(ctx, `${slot.rainChance}%`, cx, slotBottom - 5, 600, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 9.5);
   });
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = palette.advisoryText;
-  drawFittedText(ctx, city.current.drivingAdvisory, left, y + h - p * 0.6, 600, metaSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  if (showAdvisory) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.advisoryText;
+    drawFittedText(ctx, city.current.drivingAdvisory, left, y + h - p * 0.6, 600, metaSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  }
 }
 
 function drawRadarCanvas(
@@ -1579,11 +1662,14 @@ function drawRadarCanvas(
   ctx.fillStyle = '#2563EB';
   ctx.fill();
 
-  // Floating One UI Radar HUD
+  // Floating One UI Radar HUD (centered compact pill on ultrawide 1280x480)
   const hudPad = clamp(m.u(12), 8, 16);
-  const hudH = clamp(m.u(48), 42, 56);
+  const hudH = clamp(m.u(46), 40, 56);
   const hudCorner = clamp(m.u(16), 12, 20);
-  drawRoundRect(ctx, hudPad, h - hudPad - hudH, w - hudPad * 2, hudH, hudCorner);
+  const fullHudW = Math.max(160, w - hudPad * 2);
+  const hudW = m.isUltraWide ? Math.min(fullHudW, clamp(m.u(820), 660, 860)) : fullHudW;
+  const hudLeft = (w - hudW) * 0.5;
+  drawRoundRect(ctx, hudLeft, h - hudPad - hudH, hudW, hudH, hudCorner);
   ctx.fillStyle = palette.hudBg;
   ctx.fill();
   ctx.strokeStyle = palette.hudStroke;
@@ -1600,7 +1686,7 @@ function drawRadarCanvas(
 
   const sourceTag = provider === 'open-meteo' ? 'RainViewer' : 'OpenWeather';
   const hudInnerPad = clamp(m.u(14), 10, 18);
-  const hudInnerW = Math.max(100, w - hudPad * 2 - hudInnerPad * 2);
+  const hudInnerW = Math.max(100, hudW - hudInnerPad * 2);
   const titleSize = m.sp(14, 12.5);
   const subSize = m.sp(13, 11.5);
   const leftText = `${sourceTag} · ${city.name} (${translateRainHeadline(city.current.rainSummaryHeadline)})`;
@@ -1613,11 +1699,11 @@ function drawRadarCanvas(
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  drawFittedText(ctx, leftText, hudPad + hudInnerPad, textY, 600, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
+  drawFittedText(ctx, leftText, hudLeft + hudInnerPad, textY, 600, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  drawFittedText(ctx, rightText, w - hudPad - hudInnerPad, textY, 600, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
+  drawFittedText(ctx, rightText, hudLeft + hudW - hudInnerPad, textY, 600, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawRainOutlookDashboard 1:1 on HTML5 Canvas */
@@ -1663,9 +1749,10 @@ function drawRainOutlookCanvas(
     drawFittedText(ctx, city.routeCorridor, left + 4 + titleW + 12, headerY, 400, subSize, '"Plus Jakarta Sans", sans-serif', subAvailW, m.sp(10.5, 10));
   }
 
+  const isUltraWideOutlook = totalW >= 880 && totalW / totalH >= 2.2;
   const isWide = totalW >= totalH * 1.12 && totalW >= 540;
   if (isWide) {
-    const leftColW = (totalW - gap) * 0.58;
+    const leftColW = (totalW - gap) * (isUltraWideOutlook ? 0.52 : 0.58);
     const rightTopH = (totalH - gap) * 0.56;
 
     drawSevenDayTempCard(ctx, left, top, leftColW, totalH, corner, city, units, 7, palette, m);
@@ -2148,20 +2235,25 @@ function drawDayRainCanvas(
     drawFittedText(ctx, `${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.15, 600, chipRainSize, '"JetBrains Mono", monospace', chipW - 6, 9.5);
   });
 
-  // 2) Full-Width Hourly Rain Bar Chart Card
+  // 2) Full-Width or Ultrawide Side-by-Side Hourly Rain Bar Chart Card
   const remainTop = top + stripH + gap;
   const remainH = Math.max(120, bottom - remainTop);
-  const isWideTiles = totalW >= 540 && totalW >= totalH * 1.1;
-  const chartHCard = (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
+  const isSideBySide = totalW >= 880 && totalW / totalH >= 2.2;
+  const isWideTiles = !isSideBySide && totalW >= 540 && totalW >= totalH * 1.1;
+  const chartX = left;
   const chartY = remainTop;
-  const metricsY = chartY + chartHCard + gap;
-  const metricsH = bottom - metricsY;
+  const chartWCard = isSideBySide ? (totalW - gap) * 0.65 : totalW;
+  const chartHCard = isSideBySide ? remainH : (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
+  const metricsX = isSideBySide ? chartX + chartWCard + gap : left;
+  const metricsY = isSideBySide ? remainTop : chartY + chartHCard + gap;
+  const metricsW = isSideBySide ? right - metricsX : totalW;
+  const metricsH = isSideBySide ? remainH : bottom - metricsY;
 
-  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
+  drawSurfaceCard(ctx, chartX, chartY, chartWCard, chartHCard, corner, palette);
 
   const p = clamp(m.u(12), 8, chartHCard * 0.09);
-  const cLeft = left + p;
-  const cRight = right - p;
+  const cLeft = chartX + p;
+  const cRight = chartX + chartWCard - p;
   const chartInnerW = Math.max(100, cRight - cLeft);
   const peakSlot = timeline.reduce(
     (best, s) => (s.mmPerHour > best.mmPerHour ? s : best),
@@ -2255,11 +2347,11 @@ function drawDayRainCanvas(
     drawFittedText(ctx, `${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.28, 600, rateTopSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
   });
 
-  // 3) Bottom 4 Dedicated Rain Metric Tiles
+  // 3) 4 Dedicated Rain Metric Tiles (2x2 on ultrawide right column or 4x1 bottom row)
   const cols = isWideTiles ? 4 : 2;
   const rows = isWideTiles ? 1 : 2;
   const mGap = gap * 0.85;
-  const tileW = Math.max(60, (totalW - mGap * (cols - 1)) / cols);
+  const tileW = Math.max(60, (metricsW - mGap * (cols - 1)) / cols);
   const tileH = Math.max(48, (metricsH - mGap * (rows - 1)) / rows);
   const subR = clamp(corner * 0.85, 12, Math.min(tileW, tileH) * 0.25);
 
@@ -2323,7 +2415,7 @@ function drawDayRainCanvas(
   tiles.forEach((tile, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const tx = left + col * (tileW + mGap);
+    const tx = metricsX + col * (tileW + mGap);
     const ty = metricsY + row * (tileH + mGap);
 
     if (tile.hero) {
@@ -2337,7 +2429,7 @@ function drawDayRainCanvas(
       drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
-    const tp = clamp(m.u(10), 7, tileH * 0.13);
+    const tp = clamp(m.u(10), 7, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - tp * 2);
     const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13, 12));
     const valSize = clamp(tileH * 0.25, m.sp(14.5, 13.5), m.sp(21, 18));
@@ -2472,20 +2564,25 @@ function drawDayTempCanvas(
     );
   });
 
-  // 2) Full-Width 24-Hour Smooth Temperature Curve Card
+  // 2) Full-Width or Ultrawide Side-by-Side 24-Hour Smooth Temperature Curve Card
   const remainTop = top + stripH + gap;
   const remainH = Math.max(120, bottom - remainTop);
-  const isWideTiles = totalW >= 540 && totalW >= totalH * 1.1;
-  const chartHCard = (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
+  const isSideBySide = totalW >= 880 && totalW / totalH >= 2.2;
+  const isWideTiles = !isSideBySide && totalW >= 540 && totalW >= totalH * 1.1;
+  const chartX = left;
   const chartY = remainTop;
-  const metricsY = chartY + chartHCard + gap;
-  const metricsH = bottom - metricsY;
+  const chartWCard = isSideBySide ? (totalW - gap) * 0.65 : totalW;
+  const chartHCard = isSideBySide ? remainH : (remainH - gap) * (isWideTiles ? 0.61 : 0.54);
+  const metricsX = isSideBySide ? chartX + chartWCard + gap : left;
+  const metricsY = isSideBySide ? remainTop : chartY + chartHCard + gap;
+  const metricsW = isSideBySide ? right - metricsX : totalW;
+  const metricsH = isSideBySide ? remainH : bottom - metricsY;
 
-  drawSurfaceCard(ctx, left, chartY, totalW, chartHCard, corner, palette);
+  drawSurfaceCard(ctx, chartX, chartY, chartWCard, chartHCard, corner, palette);
 
   const p = clamp(m.u(12), 8, chartHCard * 0.09);
-  const cLeft = left + p;
-  const cRight = right - p;
+  const cLeft = chartX + p;
+  const cRight = chartX + chartWCard - p;
   const chartInnerW = Math.max(100, cRight - cLeft);
 
   const feelsMin = Math.min(...timeline.map((s) => s.feelsLikeC));
@@ -2615,11 +2712,11 @@ function drawDayTempCanvas(
     drawFittedText(ctx, flText, px, plotBottom + metaSize * 2.28, 500, feelsValSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
   });
 
-  // 3) Bottom 4 Dedicated Temperature Metric Tiles
+  // 3) 4 Dedicated Temperature Metric Tiles (2x2 on ultrawide right column or 4x1 bottom row)
   const cols = isWideTiles ? 4 : 2;
   const rows = isWideTiles ? 1 : 2;
   const mGap = gap * 0.85;
-  const tileW = Math.max(60, (totalW - mGap * (cols - 1)) / cols);
+  const tileW = Math.max(60, (metricsW - mGap * (cols - 1)) / cols);
   const tileH = Math.max(48, (metricsH - mGap * (rows - 1)) / rows);
   const subR = clamp(corner * 0.85, 12, Math.min(tileW, tileH) * 0.25);
 
@@ -2666,7 +2763,7 @@ function drawDayTempCanvas(
   tiles.forEach((tile, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const tx = left + col * (tileW + mGap);
+    const tx = metricsX + col * (tileW + mGap);
     const ty = metricsY + row * (tileH + mGap);
 
     if (tile.hero) {
@@ -2680,7 +2777,7 @@ function drawDayTempCanvas(
       drawSurfaceCard(ctx, tx, ty, tileW, tileH, subR, palette);
     }
 
-    const tp = clamp(m.u(10), 7, tileH * 0.13);
+    const tp = clamp(m.u(10), 7, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - tp * 2);
     const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(13, 12));
     const valSize = clamp(tileH * 0.25, m.sp(14.5, 13.5), m.sp(21, 18));
