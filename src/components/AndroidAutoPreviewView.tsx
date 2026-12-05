@@ -392,7 +392,7 @@ export function AndroidAutoPreviewView({
     const pad = Math.max(8, Math.min(m.u(11), Math.min(rect.width, rect.height) * 0.036));
     const top = m.contentTop;
     const totalH = Math.max(160, rect.height - pad - top);
-    const stripH = Math.max(44, Math.min(m.u(56), totalH * 0.175));
+    const stripH = Math.max(42, Math.min(m.u(53), totalH * 0.17));
     if (clickY >= top && clickY <= top + stripH && clickX >= pad && clickX <= rect.width - pad) {
       const stripW = rect.width - pad * 2;
       const idx = Math.floor(((clickX - pad) / stripW) * activeCity.daily.length);
@@ -1001,10 +1001,10 @@ function clamp(v: number, minVal: number, maxVal: number): number {
 
 function createCarMetrics(w: number, h: number): CarMetrics {
   const geomScale = clamp(Math.min(w / 780, h / 470), 0.72, 2.2);
-  const textScale = clamp((geomScale * 0.62 + 0.38) * 1.18, 1.18, 2.6);
+  const textScale = clamp((geomScale * 0.62 + 0.38) * 1.08, 1.08, 2.35);
   const aspectRatio = w / Math.max(1, h);
   const u = (v: number) => v * geomScale;
-  const sp = (v: number, minPx = 15) => Math.max(minPx, v * textScale);
+  const sp = (v: number, minPx = 14) => Math.max(minPx, v * textScale);
   return {
     geomScale,
     textScale,
@@ -2206,12 +2206,12 @@ function drawDayRainCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip
-  const stripH = clamp(m.u(56), 44, totalH * 0.175);
+  const stripH = clamp(m.u(53), 42, totalH * 0.17);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);
-  const chipLabelSize = clamp(stripH * 0.43, m.sp(13, 12.5), m.sp(16, 14.5));
-  const chipRainSize = clamp(stripH * 0.33, m.sp(11.5, 11), m.sp(13.5, 12));
+  const chipLabelSize = clamp(stripH * 0.40, m.sp(12.2, 11.8), m.sp(14.8, 13.2));
+  const chipRainSize = clamp(stripH * 0.31, m.sp(11, 10.5), m.sp(12.5, 11.2));
 
   days.forEach((d, idx) => {
     const cx = left + idx * (chipW + chipGap);
@@ -2431,9 +2431,9 @@ function drawDayRainCanvas(
 
     const tp = clamp(m.u(10), 7, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - tp * 2);
-    const lblSize = clamp(tileH * 0.21, m.sp(12.5, 12), m.sp(15.5, 14));
-    const valSize = clamp(tileH * 0.34, m.sp(17.5, 16), m.sp(26, 22));
-    const detSize = clamp(tileH * 0.185, m.sp(12, 11.5), m.sp(14.5, 13));
+    const lblSize = clamp(tileH * 0.185, m.sp(11.8, 11.2), m.sp(14.2, 13));
+    const valSize = clamp(tileH * 0.295, m.sp(16, 14.8), m.sp(23.5, 20));
+    const detSize = clamp(tileH * 0.168, m.sp(11.2, 10.8), m.sp(13.5, 12.2));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#BFDBFE' : palette.textSecondary;
@@ -2525,12 +2525,12 @@ function drawDayTempCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip with High / Low
-  const stripH = clamp(m.u(56), 44, totalH * 0.175);
+  const stripH = clamp(m.u(53), 42, totalH * 0.17);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);
-  const chipLabelSize = clamp(stripH * 0.43, m.sp(13, 12.5), m.sp(16, 14.5));
-  const chipTempSize = clamp(stripH * 0.33, m.sp(11.5, 11), m.sp(13.5, 12));
+  const chipLabelSize = clamp(stripH * 0.40, m.sp(12.2, 11.8), m.sp(14.8, 13.2));
+  const chipTempSize = clamp(stripH * 0.31, m.sp(11, 10.5), m.sp(12.5, 11.2));
 
   days.forEach((d, idx) => {
     const cx = left + idx * (chipW + chipGap);
@@ -2779,9 +2779,9 @@ function drawDayTempCanvas(
 
     const tp = clamp(m.u(10), 7, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - tp * 2);
-    const lblSize = clamp(tileH * 0.21, m.sp(12.5, 12), m.sp(15.5, 14));
-    const valSize = clamp(tileH * 0.34, m.sp(17.5, 16), m.sp(26, 22));
-    const detSize = clamp(tileH * 0.185, m.sp(12, 11.5), m.sp(14.5, 13));
+    const lblSize = clamp(tileH * 0.185, m.sp(11.8, 11.2), m.sp(14.2, 13));
+    const valSize = clamp(tileH * 0.295, m.sp(16, 14.8), m.sp(23.5, 20));
+    const detSize = clamp(tileH * 0.168, m.sp(11.2, 10.8), m.sp(13.5, 12.2));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textSecondary;
