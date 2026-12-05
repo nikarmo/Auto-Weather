@@ -386,7 +386,7 @@ object LiveWeatherApiClient {
         val liveRainMmH = nearest.rain10MinMm?.let { (it * 6.0).coerceAtLeast(0.0) } ?: baseForecast.rainRateMmH
         val liveWindKmh = nearest.windMs?.let { (it * 3.6).roundToInt() } ?: baseForecast.windKmh
         val liveGustKmh = nearest.gustMs?.let { (it * 3.6).roundToInt() }?.coerceAtLeast(liveWindKmh) ?: baseForecast.windGustKmh
-        val liveWindDir = nearest.windDirDeg?.let { compassDir(it) } ?: baseForecast.windDirection
+        val liveWindDir = nearest.windDirDeg?.let { degToCompass(it.toDouble()) } ?: baseForecast.windDirection
         val liveHumidity = nearest.humidity?.coerceIn(1, 100) ?: baseForecast.humidity
 
         val updatedCondition = when {
