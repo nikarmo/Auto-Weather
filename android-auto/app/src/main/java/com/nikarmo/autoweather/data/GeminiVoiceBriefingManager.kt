@@ -348,7 +348,7 @@ object GeminiVoiceBriefingManager {
         units: UnitSystem,
         apiKey: String,
     ): String? {
-        val isPolish = AppStrings.isPolish()
+        val isPolish = AppStrings.isPolish
         val tempUnit = if (units == UnitSystem.IMPERIAL) "Fahrenheit" else "Celsius"
         val speedUnit = if (units == UnitSystem.IMPERIAL) "mph" else "km/h"
         val displayTemp = if (units == UnitSystem.IMPERIAL) ((city.tempC * 9.0 / 5.0) + 32.0).roundToInt() else city.tempC
@@ -364,7 +364,7 @@ object GeminiVoiceBriefingManager {
             nowcastArray.put(
                 JSONObject()
                     .put("min", slot.minuteOffset)
-                    .put("mmH", (slot.rateMmH * 10.0).roundToInt() / 10.0)
+                    .put("mmH", (slot.mmPerHour * 10.0).roundToInt() / 10.0)
                     .put("prob", slot.probability)
             )
         }
@@ -373,11 +373,11 @@ object GeminiVoiceBriefingManager {
         city.hourly.take(6).forEach { slot ->
             hoursArray.put(
                 JSONObject()
-                    .put("time", slot.timeLabel)
+                    .put("time", slot.time)
                     .put("tempC", slot.tempC)
                     .put("condition", slot.condition.name.lowercase(Locale.US))
-                    .put("precipProb", slot.precipProb)
-                    .put("mmH", (slot.precipMmH * 10.0).roundToInt() / 10.0)
+                    .put("precipProb", slot.rainChance)
+                    .put("mmH", (slot.rainMm * 10.0).roundToInt() / 10.0)
             )
         }
 
