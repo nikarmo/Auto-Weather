@@ -461,34 +461,40 @@ fun MobilePlacesTab(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WeatherProvider.entries.chunked(2).forEach { rowProviders ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowProviders.forEach { option ->
-                            val selected = option == provider
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) palette.accentBlue else palette.slotBg)
-                                    .clickable { MockWeatherRepository.setProvider(option) }
-                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = option.shortLabel,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MockWeatherRepository.SELECTABLE_PROVIDERS.forEach { option ->
+                        val selected = option == provider
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) palette.accentBlue else palette.slotBg)
+                                .clickable { MockWeatherRepository.setProvider(option) }
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = option.shortLabel,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
+                Text(
+                    text = AppStrings.tr(
+                        "IMGW-PIB meteorological warnings are always enabled automatically in Poland.",
+                        "Ostrzeżenia meteorologiczne IMGW-PIB są zawsze włączone automatycznie w Polsce.",
+                    ),
+                    fontSize = 11.sp,
+                    color = palette.textSecondary,
+                )
             }
 
             // OpenWeatherMap API Key (saved locally & shared with Android Auto)

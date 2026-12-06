@@ -109,6 +109,20 @@ data class PlaceSearchResult(
     val placeType: String = "City",
 )
 
+data class ImgwWarning(
+    val id: String,
+    val event: String,
+    val level: Int,
+    val probability: Int,
+    val validFrom: String,
+    val validTo: String,
+    val validFromShort: String,
+    val validToShort: String,
+    val description: String,
+    val comment: String = "",
+    val office: String = "",
+)
+
 data class WeatherCityData(
     val id: String,
     val name: String,
@@ -140,6 +154,7 @@ data class WeatherCityData(
     val dataSourceLabel: String = "Cached",
     val isCurrentLocation: Boolean = false,
     val pressureHpa: Int = 1013,
+    val imgwWarnings: List<ImgwWarning> = emptyList(),
 )
 
 object WeatherFormatters {

@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.CarCanvasMode
+import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
@@ -642,7 +643,7 @@ class OneUiCarSurfaceRenderer(
             val hourlyRect = RectF(col2Left, nowcastRect.bottom + gap, col2Right, bottom)
             val drivingRect = RectF(col3Left, top, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = true)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = true, compactImgwSubtitle = false)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = false)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.85f, city, units, theme, m)
@@ -655,7 +656,7 @@ class OneUiCarSurfaceRenderer(
             val drivingRect = RectF(left, heroRect.bottom + gap, left + leftColW, bottom)
             val hourlyRect = RectF(heroRect.right + gap, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = false)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = true)
@@ -666,7 +667,7 @@ class OneUiCarSurfaceRenderer(
             val nowcastRect = RectF(left, heroRect.bottom + gap, right, heroRect.bottom + gap + h2)
             val drivingRect = RectF(left, nowcastRect.bottom + gap, right, bottom)
 
-            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false)
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme, m)
         }
@@ -681,6 +682,7 @@ class OneUiCarSurfaceRenderer(
         theme: CarUiTheme,
         m: CarMetrics,
         showAdvisory: Boolean = false,
+        compactImgwSubtitle: Boolean = false,
     ) {
         val (skyStart, skyMid, skyEnd) = if (theme.isDark) {
             when (city.condition) {
@@ -858,7 +860,29 @@ class OneUiCarSurfaceRenderer(
 
         val iconSize = (if (isTallHero) min(h * 0.26f, rect.width() * 0.30f) else min(h * 0.42f, rect.width() * 0.26f)).coerceAtLeast(36f)
         val textColW = (innerW - iconSize - m.u(8f)).coerceAtLeast(innerW * 0.56f)
-        drawFittedText(canvas, city.routeCorridor, tx, topY + subPaint.textSize * 1.28f, subPaint, innerW, m.sp(12.5f, 11.5f))
+        val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
+
+        if (topImgwWarning != null && compactImgwSubtitle && !isTallHero) {
+            val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
+            val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
+                " · ${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort}"
+            } else {
+                ""
+            }
+            val warnSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = when (topImgwWarning.level) {
+                    3 -> Color.parseColor("#FCA5A5")
+                    2 -> Color.parseColor("#FDBA74")
+                    else -> Color.parseColor("#FDE68A")
+                }
+                textSize = subPaint.textSize
+                typeface = boldTypeface
+            }
+            val compactWarn = "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$untilText$extraTag"
+            drawFittedText(canvas, compactWarn, tx, topY + subPaint.textSize * 1.28f, warnSubPaint, innerW, m.sp(12.5f, 11.5f))
+        } else {
+            drawFittedText(canvas, city.routeCorridor, tx, topY + subPaint.textSize * 1.28f, subPaint, innerW, m.sp(12.5f, 11.5f))
+        }
 
         val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
         val highLbl = AppStrings.tr("H", "Max")
@@ -901,17 +925,33 @@ class OneUiCarSurfaceRenderer(
 
             if (showAdvisory) {
                 val advRect = RectF(tx, rect.bottom - p - advBoxH, rect.right - p, rect.bottom - p)
+                val advCorner = m.u(10f).coerceIn(8f, 18f)
                 val advBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(48, 15, 23, 42) }
-                canvas.drawRoundRect(advRect, m.u(10f).coerceIn(8f, 18f), m.u(10f).coerceIn(8f, 18f), advBg)
+                canvas.drawRoundRect(advRect, advCorner, advCorner, advBg)
                 val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#FDE68A")
+                    color = when (topImgwWarning?.level) {
+                        3 -> Color.parseColor("#FCA5A5")
+                        2 -> Color.parseColor("#FDBA74")
+                        else -> Color.parseColor("#FDE68A")
+                    }
                     textSize = m.sp(15f, 13f)
                     typeface = boldTypeface
+                }
+                val advText = if (topImgwWarning != null) {
+                    val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
+                    val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
+                        " (${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort})"
+                    } else {
+                        ""
+                    }
+                    "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$extraTag$untilText · ${city.drivingAdvisory}"
+                } else {
+                    city.drivingAdvisory
                 }
                 val advPadX = m.u(9f).coerceAtLeast(7f)
                 drawFittedText(
                     canvas,
-                    city.drivingAdvisory,
+                    advText,
                     advRect.left + advPadX,
                     advRect.centerY() + advPaint.textSize * 0.34f,
                     advPaint,
@@ -1249,13 +1289,29 @@ class OneUiCarSurfaceRenderer(
         }
 
         if (showAdvisory) {
+            val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
             val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.advisoryText
+                color = when (topImgwWarning?.level) {
+                    3 -> if (theme.isDark) Color.parseColor("#FCA5A5") else Color.parseColor("#B91C1C")
+                    2 -> if (theme.isDark) Color.parseColor("#FDBA74") else Color.parseColor("#C2410C")
+                    else -> theme.advisoryText
+                }
                 textSize = (h * 0.135f).coerceIn(m.sp(16f, 14.5f), m.sp(21f, 17f))
                 typeface = boldTypeface
             }
+            val combinedAdvisory = if (topImgwWarning != null) {
+                val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
+                val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
+                    " (${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort})"
+                } else {
+                    ""
+                }
+                "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$extraTag$untilText · ${city.drivingAdvisory}"
+            } else {
+                city.drivingAdvisory
+            }
             val advCenterY = (slotBottom + (rect.bottom - p * 0.25f)) * 0.5f
-            drawFittedText(canvas, city.drivingAdvisory, left, advCenterY + advPaint.textSize * 0.34f, advPaint, innerW, m.sp(14f, 13f))
+            drawFittedText(canvas, combinedAdvisory, left, advCenterY + advPaint.textSize * 0.34f, advPaint, innerW, m.sp(14f, 13f))
         }
     }
 

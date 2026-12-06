@@ -106,6 +106,22 @@ export function DashboardView({
   const showSnowFlakes = current.condition === 'snow' || current.condition === 'sleet';
   const showFogBands = current.condition === 'fog';
   const nextRainHours = city.hourly.slice(0, 6);
+  const imgwWarnings = city.imgwWarnings || [];
+  const primaryImgw = imgwWarnings[0] ?? null;
+  const advisoryIconColor = primaryImgw
+    ? primaryImgw.level === 3
+      ? 'text-red-300'
+      : primaryImgw.level === 2
+      ? 'text-orange-300'
+      : 'text-amber-300'
+    : 'text-amber-300';
+  const imgwTextAccent = primaryImgw
+    ? primaryImgw.level === 3
+      ? 'text-red-200'
+      : primaryImgw.level === 2
+      ? 'text-orange-200'
+      : 'text-amber-200'
+    : 'text-amber-200';
 
   return (
     <div className="flex flex-col gap-5">
@@ -229,14 +245,26 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Bottom Driving Road Advisory Line */}
+          {/* Bottom Driving Road Advisory Line (with woven IMGW warning when active) */}
           <div className="relative z-10 pt-4 border-t border-white/15 flex items-start gap-3">
-            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-            <div className="text-sm text-sky-50/90 leading-snug">
-              <span className="font-semibold text-white">
-                {tr('Road', 'Droga')} {translateRoadCondition(current.roadCondition)}:
-              </span>{' '}
-              {current.drivingAdvisory}
+            <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${advisoryIconColor}`} />
+            <div className="text-sm text-sky-50/90 leading-snug space-y-1">
+              <div>
+                <span className="font-semibold text-white">
+                  {tr('Road', 'Droga')} {translateRoadCondition(current.roadCondition)}:
+                </span>{' '}
+                {current.drivingAdvisory}
+              </div>
+              {primaryImgw && (
+                <div className="text-xs text-sky-100/85 leading-snug">
+                  <span className={`font-semibold ${imgwTextAccent}`}>
+                    IMGW {primaryImgw.level}° · {primaryImgw.event}
+                    {imgwWarnings.length > 1 ? ` (+${imgwWarnings.length - 1})` : ''}
+                  </span>
+                  {primaryImgw.validToShort ? ` (${tr('to', 'do')} ${primaryImgw.validToShort})` : ''}
+                  {primaryImgw.description ? ` — ${primaryImgw.description}` : ''}
+                </div>
+              )}
             </div>
           </div>
         </section>

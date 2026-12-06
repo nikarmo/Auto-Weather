@@ -61,10 +61,118 @@ object LiveWeatherApiClient {
         val humidity: Int?,
     )
 
+    private data class RawImgwWarningRecord(
+        val id: String,
+        val event: String,
+        val level: Int,
+        val probability: Int,
+        val validFrom: String,
+        val validTo: String,
+        val validFromShort: String,
+        val validToShort: String,
+        val validFromMs: Long,
+        val validToMs: Long,
+        val description: String,
+        val comment: String,
+        val office: String,
+        val teryt: Set<String>,
+    )
+
+    private data class PolandTerytAnchor(
+        val lat: Double,
+        val lng: Double,
+        val teryt4: String,
+        val voiv2: String,
+        val aliases: List<String>,
+    )
+
+    private val POLAND_TERYT_ANCHORS = listOf(
+        PolandTerytAnchor(52.2297, 21.0122, "1465", "14", listOf("warszawa", "warsaw")),
+        PolandTerytAnchor(50.0647, 19.9450, "1261", "12", listOf("krakow", "cracow")),
+        PolandTerytAnchor(51.1079, 17.0385, "0264", "02", listOf("wroclaw")),
+        PolandTerytAnchor(51.7592, 19.4560, "1061", "10", listOf("lodz")),
+        PolandTerytAnchor(52.4064, 16.9252, "3064", "30", listOf("poznan")),
+        PolandTerytAnchor(54.3520, 18.6466, "2261", "22", listOf("gdansk")),
+        PolandTerytAnchor(54.5189, 18.5305, "2262", "22", listOf("gdynia")),
+        PolandTerytAnchor(54.4416, 18.5601, "2264", "22", listOf("sopot")),
+        PolandTerytAnchor(53.4285, 14.5528, "3262", "32", listOf("szczecin")),
+        PolandTerytAnchor(53.1235, 18.0084, "0461", "04", listOf("bydgoszcz")),
+        PolandTerytAnchor(53.0138, 18.5984, "0463", "04", listOf("torun")),
+        PolandTerytAnchor(51.2465, 22.5684, "0663", "06", listOf("lublin")),
+        PolandTerytAnchor(53.1325, 23.1688, "2061", "20", listOf("bialystok")),
+        PolandTerytAnchor(50.2649, 19.0238, "2469", "24", listOf("katowice")),
+        PolandTerytAnchor(50.2945, 18.6714, "2466", "24", listOf("gliwice")),
+        PolandTerytAnchor(50.3249, 18.7857, "2478", "24", listOf("zabrze")),
+        PolandTerytAnchor(50.3484, 18.9157, "2462", "24", listOf("bytom")),
+        PolandTerytAnchor(50.2863, 19.1041, "2475", "24", listOf("sosnowiec")),
+        PolandTerytAnchor(50.8118, 19.1203, "2464", "24", listOf("czestochowa")),
+        PolandTerytAnchor(49.8224, 19.0444, "2461", "24", listOf("bielsko-biala", "bielsko biala")),
+        PolandTerytAnchor(50.0971, 18.5463, "2473", "24", listOf("rybnik")),
+        PolandTerytAnchor(50.1372, 18.9664, "2477", "24", listOf("tychy")),
+        PolandTerytAnchor(50.0412, 21.9991, "1863", "18", listOf("rzeszow")),
+        PolandTerytAnchor(50.8661, 20.6286, "2661", "26", listOf("kielce")),
+        PolandTerytAnchor(53.7784, 20.4801, "2862", "28", listOf("olsztyn")),
+        PolandTerytAnchor(50.6751, 17.9213, "1661", "16", listOf("opole")),
+        PolandTerytAnchor(52.7325, 15.2369, "0861", "08", listOf("gorzow wielkopolski", "gorzow")),
+        PolandTerytAnchor(51.9356, 15.5062, "0862", "08", listOf("zielona gora")),
+        PolandTerytAnchor(51.4027, 21.1471, "1463", "14", listOf("radom")),
+        PolandTerytAnchor(52.5463, 19.7065, "1462", "14", listOf("plock")),
+        PolandTerytAnchor(52.1676, 22.2902, "1464", "14", listOf("siedlce")),
+        PolandTerytAnchor(53.0844, 21.5754, "1461", "14", listOf("ostroleka")),
+        PolandTerytAnchor(49.2992, 19.9496, "1217", "12", listOf("zakopane")),
+        PolandTerytAnchor(50.0121, 20.9858, "1263", "12", listOf("tarnow")),
+        PolandTerytAnchor(49.6250, 20.6970, "1262", "12", listOf("nowy sacz")),
+        PolandTerytAnchor(54.1943, 16.1715, "3261", "32", listOf("koszalin")),
+        PolandTerytAnchor(53.9105, 14.2471, "3263", "32", listOf("swinoujscie")),
+        PolandTerytAnchor(54.4641, 17.0285, "2263", "22", listOf("slupsk")),
+        PolandTerytAnchor(54.1561, 19.4045, "2861", "28", listOf("elblag")),
+        PolandTerytAnchor(51.7673, 18.0853, "3061", "30", listOf("kalisz")),
+        PolandTerytAnchor(52.2230, 18.2511, "3062", "30", listOf("konin")),
+        PolandTerytAnchor(51.8403, 16.5749, "3063", "30", listOf("leszno")),
+        PolandTerytAnchor(51.2070, 16.1553, "0262", "02", listOf("legnica")),
+        PolandTerytAnchor(50.9044, 15.7194, "0261", "02", listOf("jelenia gora")),
+        PolandTerytAnchor(50.7714, 16.2843, "0265", "02", listOf("walbrzych")),
+        PolandTerytAnchor(52.6483, 19.0677, "0464", "04", listOf("wloclawek")),
+        PolandTerytAnchor(53.4837, 18.7536, "0462", "04", listOf("grudziadz")),
+        PolandTerytAnchor(50.7231, 23.2520, "0664", "06", listOf("zamosc")),
+        PolandTerytAnchor(51.1431, 23.4712, "0662", "06", listOf("chelm")),
+        PolandTerytAnchor(52.0324, 23.1165, "0661", "06", listOf("biala podlaska")),
+        PolandTerytAnchor(49.7839, 22.7678, "1862", "18", listOf("przemysl")),
+        PolandTerytAnchor(49.6887, 21.7706, "1861", "18", listOf("krosno")),
+        PolandTerytAnchor(50.5730, 21.6794, "1864", "18", listOf("tarnobrzeg")),
+        PolandTerytAnchor(53.1781, 22.0590, "2062", "20", listOf("lomza")),
+        PolandTerytAnchor(54.1115, 22.9308, "2063", "20", listOf("suwalki")),
+        PolandTerytAnchor(51.4052, 19.7030, "1062", "10", listOf("piotrkow trybunalski", "piotrkow")),
+        PolandTerytAnchor(51.9548, 20.1584, "1063", "10", listOf("skierniewice")),
+    )
+
+    private val VOIVODESHIP_PREFIXES = listOf(
+        "02" to listOf("dolnoslask", "lower silesia"),
+        "04" to listOf("kujawsko", "kuyavian"),
+        "06" to listOf("lubelsk", "lublin"),
+        "08" to listOf("lubusk", "lubusz"),
+        "10" to listOf("lodzk", "lodz"),
+        "12" to listOf("malopolsk", "lesser poland"),
+        "14" to listOf("mazowieck", "masovia", "mazovia"),
+        "16" to listOf("opolsk", "opole"),
+        "18" to listOf("podkarpack", "subcarpathian"),
+        "20" to listOf("podlask", "podlaskie"),
+        "22" to listOf("pomorsk", "pomeranian"),
+        "24" to listOf("slask", "silesia"),
+        "26" to listOf("swietokrzysk", "holy cross"),
+        "28" to listOf("warminsko", "warmian"),
+        "30" to listOf("wielkopolsk", "greater poland"),
+        "32" to listOf("zachodniopomorsk", "west pomeranian"),
+    )
+
     @Volatile
     private var cachedImgwStations: List<ImgwStationObservation> = emptyList()
     @Volatile
     private var cachedImgwStationsAtMs: Long = 0L
+    @Volatile
+    private var cachedImgwWarnings: List<RawImgwWarningRecord> = emptyList()
+    @Volatile
+    private var cachedImgwWarningsAtMs: Long = 0L
     @Volatile
     private var cachedImgwIncaLayer: Pair<String, String>? = null
     @Volatile
@@ -83,7 +191,7 @@ object LiveWeatherApiClient {
         owmApiKey: String,
         googleWeatherApiKey: String = "",
     ): WeatherCityData {
-        return when (provider) {
+        val fetched = when (provider) {
             WeatherProvider.OPEN_METEO -> fetchOpenMeteo(baseCity)
             WeatherProvider.IMGW -> fetchImgwPib(baseCity)
             WeatherProvider.OPEN_WEATHER_MAP -> {
@@ -109,6 +217,10 @@ object LiveWeatherApiClient {
                 fetchGoogleWeather(baseCity, googleWeatherApiKey.trim())
             }
         }
+        val warnings = runCatching {
+            fetchImgwWarningsForLocation(fetched.lat, fetched.lng, fetched.name, fetched.region)
+        }.getOrDefault(emptyList())
+        return fetched.copy(imgwWarnings = warnings)
     }
 
     /**
@@ -369,6 +481,191 @@ object LiveWeatherApiClient {
             cachedImgwStationsAtMs = nowMs
         }
         return cachedImgwStations
+    }
+
+    private fun isInsidePoland(lat: Double, lng: Double): Boolean =
+        lat in 48.9..55.0 && lng in 14.0..24.3
+
+    private fun foldPolishAscii(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw.lowercase(Locale("pl", "PL")).trim()) {
+            sb.append(
+                when (ch) {
+                    'ą' -> 'a'
+                    'ć' -> 'c'
+                    'ę' -> 'e'
+                    'ł' -> 'l'
+                    'ń' -> 'n'
+                    'ó' -> 'o'
+                    'ś' -> 's'
+                    'ź', 'ż' -> 'z'
+                    else -> ch
+                }
+            )
+        }
+        return sb.toString()
+    }
+
+    private fun parseImgwWarningTimeMs(raw: String): Long {
+        val clean = raw.trim()
+        if (clean.length < 16) return 0L
+        return runCatching {
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Europe/Warsaw")
+            }
+            fmt.parse(if (clean.length == 16) "$clean:00" else clean.take(19))?.time ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    private fun formatImgwShortTime(raw: String): String {
+        val clean = raw.trim()
+        // "2026-12-07 15:00:00" -> "07.12 15:00"
+        if (clean.length >= 16 && clean[4] == '-' && clean[7] == '-') {
+            val mm = clean.substring(5, 7)
+            val dd = clean.substring(8, 10)
+            val hhmm = clean.substring(11, 16)
+            return "$dd.$mm $hhmm"
+        }
+        return clean.take(16)
+    }
+
+    private fun fetchImgwWarningsCached(): List<RawImgwWarningRecord> {
+        val nowMs = System.currentTimeMillis()
+        if (cachedImgwWarnings.isNotEmpty() && (nowMs - cachedImgwWarningsAtMs) < 300_000L) {
+            return cachedImgwWarnings
+        }
+        val resp = httpGetText("https://danepubliczne.imgw.pl/api/data/warningsmeteo")
+        if (resp.first !in 200..299) return cachedImgwWarnings
+        val arr = runCatching { JSONArray(resp.second) }.getOrNull() ?: return cachedImgwWarnings
+        val parsed = ArrayList<RawImgwWarningRecord>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val event = obj.optString("nazwa_zdarzenia", "").trim().take(80)
+            if (event.isEmpty()) continue
+            val level = (obj.optString("stopien", "1").toIntOrNull() ?: 1).coerceIn(1, 3)
+            val prob = (obj.optString("prawdopodobienstwo", "0").toIntOrNull() ?: 0).coerceIn(0, 100)
+            val validFrom = obj.optString("obowiazuje_od", "").trim().take(32)
+            val validTo = obj.optString("obowiazuje_do", "").trim().take(32)
+            val terytArr = obj.optJSONArray("teryt") ?: continue
+            val terytSet = HashSet<String>(terytArr.length())
+            for (j in 0 until terytArr.length()) {
+                val code = terytArr.optString(j, "").trim()
+                if (code.length == 4 && code.all { it.isDigit() }) {
+                    terytSet.add(code)
+                }
+            }
+            if (terytSet.isEmpty()) continue
+            parsed.add(
+                RawImgwWarningRecord(
+                    id = obj.optString("id", "").trim().ifEmpty { "$event-$validFrom" },
+                    event = event,
+                    level = level,
+                    probability = prob,
+                    validFrom = validFrom,
+                    validTo = validTo,
+                    validFromShort = formatImgwShortTime(validFrom),
+                    validToShort = formatImgwShortTime(validTo),
+                    validFromMs = parseImgwWarningTimeMs(validFrom),
+                    validToMs = parseImgwWarningTimeMs(validTo),
+                    description = obj.optString("tresc", "").trim().take(320),
+                    comment = obj.optString("komentarz", "").trim().take(180),
+                    office = obj.optString("biuro", "").trim().take(120),
+                    teryt = terytSet,
+                )
+            )
+        }
+        cachedImgwWarnings = parsed
+        cachedImgwWarningsAtMs = nowMs
+        return cachedImgwWarnings
+    }
+
+    private fun fetchImgwWarningsForLocation(
+        lat: Double,
+        lng: Double,
+        cityName: String,
+        regionName: String,
+    ): List<ImgwWarning> {
+        if (!isInsidePoland(lat, lng)) return emptyList()
+        val all = fetchImgwWarningsCached()
+        if (all.isEmpty()) return emptyList()
+
+        val nowMs = System.currentTimeMillis()
+        val active = all.filter { it.validToMs == 0L || it.validToMs > nowMs - 600_000L }
+        if (active.isEmpty()) return emptyList()
+
+        val normCity = foldPolishAscii(cityName)
+        val normRegion = foldPolishAscii(regionName)
+
+        var exactTeryt4: String? = null
+        var voiv2: String? = null
+
+        if (normCity.isNotEmpty()) {
+            val byName = POLAND_TERYT_ANCHORS.firstOrNull { anchor ->
+                anchor.aliases.any { alias -> normCity == alias || normCity.contains(alias) }
+            }
+            if (byName != null) {
+                exactTeryt4 = byName.teryt4
+                voiv2 = byName.voiv2
+            }
+        }
+
+        if (voiv2 == null && normRegion.isNotEmpty()) {
+            voiv2 = VOIVODESHIP_PREFIXES.firstOrNull { (_, keywords) ->
+                keywords.any { kw -> normRegion.contains(kw) }
+            }?.first
+        }
+
+        var nearestAnchor = POLAND_TERYT_ANCHORS.first()
+        var bestDistKm = Double.MAX_VALUE
+        for (anchor in POLAND_TERYT_ANCHORS) {
+            val d = haversineKm(lat, lng, anchor.lat, anchor.lng)
+            if (d < bestDistKm) {
+                bestDistKm = d
+                nearestAnchor = anchor
+            }
+        }
+        if (exactTeryt4 == null && bestDistKm <= 26.0) {
+            exactTeryt4 = nearestAnchor.teryt4
+        }
+        if (voiv2 == null) {
+            voiv2 = nearestAnchor.voiv2
+        }
+
+        val matched = active.filter { w ->
+            when {
+                exactTeryt4 != null -> exactTeryt4 in w.teryt
+                voiv2 != null -> w.teryt.any { code -> code.startsWith(voiv2) }
+                else -> false
+            }
+        }.sortedWith(
+            compareByDescending<RawImgwWarningRecord> { it.level }
+                .thenByDescending { if (it.validFromMs <= nowMs) 1 else 0 }
+                .thenByDescending { it.probability }
+        )
+
+        val deduped = ArrayList<ImgwWarning>(4)
+        val seen = HashSet<String>()
+        for (w in matched) {
+            val key = "${w.event.lowercase(Locale("pl", "PL"))}|${w.level}"
+            if (!seen.add(key)) continue
+            deduped.add(
+                ImgwWarning(
+                    id = w.id,
+                    event = w.event,
+                    level = w.level,
+                    probability = w.probability,
+                    validFrom = w.validFrom,
+                    validTo = w.validTo,
+                    validFromShort = w.validFromShort,
+                    validToShort = w.validToShort,
+                    description = w.description,
+                    comment = w.comment,
+                    office = w.office,
+                )
+            )
+            if (deduped.size >= 4) break
+        }
+        return deduped
     }
 
     /**

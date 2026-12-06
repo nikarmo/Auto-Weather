@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.LiveRadarBitmapBundle
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
@@ -280,7 +281,7 @@ fun MobileNowTab(
 
                 HorizontalDivider(color = Color(0x28FFFFFF))
 
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · " +
                             "${AppStrings.tr("Wipers", "Wycieraczki")} ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
@@ -294,6 +295,39 @@ fun MobileNowTab(
                         color = Color(0xE6E2E8F0),
                         lineHeight = 18.sp,
                     )
+                    val topWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
+                    if (topWarning != null) {
+                        val extraTag = if (city.imgwWarnings.size > 1) " (+${city.imgwWarnings.size - 1})" else ""
+                        val untilTag = if (topWarning.validToShort.isNotEmpty()) {
+                            " (${AppStrings.tr("to", "do")} ${topWarning.validToShort})"
+                        } else {
+                            ""
+                        }
+                        val warnTint = when (topWarning.level) {
+                            3 -> Color(0xFFFCA5A5)
+                            2 -> Color(0xFFFDBA74)
+                            else -> Color(0xFFFDE68A)
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "IMGW ${topWarning.level}° · ${topWarning.event}$extraTag$untilTag",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = warnTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (topWarning.description.isNotEmpty()) {
+                            Text(
+                                text = topWarning.description,
+                                fontSize = 12.sp,
+                                color = Color(0xCCE2E8F0),
+                                lineHeight = 16.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }

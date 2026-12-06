@@ -104,7 +104,7 @@ export default function App() {
   const [provider, setProvider] = useState<WeatherProvider>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PROVIDER);
-      if (saved === 'openweathermap' || saved === 'imgw' || saved === 'google-weather') return saved;
+      if (saved === 'openweathermap' || saved === 'google-weather') return saved;
       return 'open-meteo';
     } catch {
       return 'open-meteo';
@@ -370,6 +370,7 @@ export default function App() {
           windGustKmh: activeCity.current.windGustKmh,
           nowcast60m: activeCity.nowcast60m,
           nextHours: activeCity.hourly.slice(0, 6),
+          imgwWarnings: activeCity.imgwWarnings || [],
           units,
           lang: getApiLang(),
         }),
@@ -738,17 +739,6 @@ export default function App() {
                 }`}
               >
                 Open-Meteo
-              </button>
-              <button
-                type="button"
-                onClick={() => setProvider('imgw')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  provider === 'imgw'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                IMGW-PIB
               </button>
               <button
                 type="button"

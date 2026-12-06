@@ -1042,8 +1042,6 @@ export function AndroidAutoPreviewView({
                         onClick={() =>
                           onSelectProvider(
                             provider === 'open-meteo'
-                              ? 'imgw'
-                              : provider === 'imgw'
                               ? 'openweathermap'
                               : provider === 'openweathermap'
                               ? 'google-weather'
@@ -1058,8 +1056,6 @@ export function AndroidAutoPreviewView({
                       >
                         {provider === 'open-meteo'
                           ? 'Open-Meteo'
-                          : provider === 'imgw'
-                          ? 'IMGW-PIB'
                           : provider === 'openweathermap'
                           ? 'OpenWeather'
                           : 'Google'}
@@ -1377,7 +1373,7 @@ function drawOneUiBento(
     const col3Left = col2Left + col2W + gap;
     const midTopH = (totalH - gap) * 0.51;
 
-    drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true);
+    drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true, false);
     drawNowcast(ctx, col2Left, top, col2W, midTopH, corner, city, units, palette, m);
     drawHourly(ctx, col2Left, top + midTopH + gap, col2W, totalH - midTopH - gap, corner, city, units, palette, m, false);
     drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m);
@@ -1385,14 +1381,14 @@ function drawOneUiBento(
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
 
-    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false);
+    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false, false);
     drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette, m);
     drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m);
     drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m, true);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
-    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false);
+    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false, true);
     drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette, m);
     drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m);
   }
@@ -1410,7 +1406,8 @@ function drawHero(
   tick: number,
   palette: CarUiPalette,
   m: CarMetrics,
-  showAdvisory = false
+  showAdvisory = false,
+  compactImgwSubtitle = false
 ) {
   const { current } = city;
   const stopsDark: Record<WeatherCondition, [string, string, string]> = {
@@ -1562,9 +1559,22 @@ function drawHero(
     ? clamp(Math.min(h * 0.26, w * 0.3), 44, m.u(96))
     : clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
   const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
-  ctx.fillStyle = 'rgba(239, 246, 255, 0.9)';
-  ctx.textAlign = 'left';
-  drawFittedText(ctx, city.routeCorridor, x + p, y + p + titleSize + subSize * 1.28, 400, subSize, '"Plus Jakarta Sans", sans-serif', isTallHero ? innerW : leftMetaMaxW, m.sp(10.5, 10.5));
+  const topImgw = city.imgwWarnings?.[0] ?? null;
+  const imgwCount = city.imgwWarnings?.length ?? 0;
+
+  const subRowY = y + p + titleSize + subSize * 1.28;
+  if (topImgw && compactImgwSubtitle && !isTallHero) {
+    const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
+    const untilLabel = topImgw.validToShort ? ` · ${tr('to', 'do')} ${topImgw.validToShort}` : '';
+    const compactText = `IMGW ${topImgw.level}°: ${topImgw.event}${untilLabel}${moreTag}`;
+    ctx.fillStyle = topImgw.level === 3 ? '#FCA5A5' : topImgw.level === 2 ? '#FDBA74' : '#FDE68A';
+    ctx.textAlign = 'left';
+    drawFittedText(ctx, compactText, x + p, subRowY, 600, subSize, '"Plus Jakarta Sans", sans-serif', leftMetaMaxW, m.sp(10.5, 10.5));
+  } else {
+    ctx.fillStyle = 'rgba(239, 246, 255, 0.9)';
+    ctx.textAlign = 'left';
+    drawFittedText(ctx, city.routeCorridor, x + p, subRowY, 400, subSize, '"Plus Jakarta Sans", sans-serif', isTallHero ? innerW : leftMetaMaxW, m.sp(10.5, 10.5));
+  }
 
   const condLbl = translateCondition(current.condition, current.conditionLabel);
 
@@ -1600,11 +1610,22 @@ function drawHero(
       ctx.fill();
       const advPadX = Math.max(7, m.u(9));
       const advFontSize = m.sp(11.8, 11);
-      ctx.fillStyle = '#FDE68A';
+      const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
+      const untilTag = topImgw?.validToShort ? ` (${tr('to', 'do')} ${topImgw.validToShort})` : '';
+      const advText = topImgw
+        ? `IMGW ${topImgw.level}°: ${topImgw.event}${moreTag}${untilTag} · ${current.drivingAdvisory}`
+        : current.drivingAdvisory;
+      ctx.fillStyle = topImgw
+        ? topImgw.level === 3
+          ? '#FCA5A5'
+          : topImgw.level === 2
+          ? '#FDBA74'
+          : '#FDE68A'
+        : '#FDE68A';
       ctx.textAlign = 'left';
       drawFittedText(
         ctx,
-        current.drivingAdvisory,
+        advText,
         x + p + advPadX,
         advY + advBoxH * 0.5 + advFontSize * 0.34,
         600,
@@ -1874,11 +1895,28 @@ function drawHourly(
   });
 
   if (showAdvisory) {
+    const topImgw = city.imgwWarnings?.[0] ?? null;
+    const imgwCount = city.imgwWarnings?.length ?? 0;
     const advSize = clamp(h * 0.095, m.sp(12.5, 12), m.sp(15.5, 13.5));
     const advCenterY = (slotBottom + (y + h - p * 0.25)) * 0.5;
+    const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
+    const untilTag = topImgw?.validToShort ? ` (${tr('to', 'do')} ${topImgw.validToShort})` : '';
+    const combinedAdvisory = topImgw
+      ? `IMGW ${topImgw.level}°: ${topImgw.event}${moreTag}${untilTag} · ${city.current.drivingAdvisory}`
+      : city.current.drivingAdvisory;
     ctx.textAlign = 'left';
-    ctx.fillStyle = palette.advisoryText;
-    drawFittedText(ctx, city.current.drivingAdvisory, left, advCenterY + advSize * 0.34, 600, advSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(11.5, 11));
+    ctx.fillStyle = topImgw
+      ? topImgw.level === 3
+        ? palette.isDark
+          ? '#FCA5A5'
+          : '#B91C1C'
+        : topImgw.level === 2
+        ? palette.isDark
+          ? '#FDBA74'
+          : '#C2410C'
+        : palette.advisoryText
+      : palette.advisoryText;
+    drawFittedText(ctx, combinedAdvisory, left, advCenterY + advSize * 0.34, 600, advSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(11.5, 11));
   }
 }
 

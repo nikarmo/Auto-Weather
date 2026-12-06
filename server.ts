@@ -67,6 +67,7 @@ const OWM_TILE_BASE = 'https://tile.openweathermap.org/map/precipitation_new';
 const NOMINATIM_SEARCH_BASE = 'https://nominatim.openstreetmap.org/search';
 const NOMINATIM_REVERSE_BASE = 'https://nominatim.openstreetmap.org/reverse';
 const IMGW_METEO_URL = 'https://danepubliczne.imgw.pl/api/data/meteo';
+const IMGW_WARNINGS_URL = 'https://danepubliczne.imgw.pl/api/data/warningsmeteo';
 const IMGW_TMS_XML_URL = 'https://tilesources-a.imgw.pl/vector/tms.xml';
 const IMGW_GRS_BASE_URL = 'https://modele.imgw.pl/wp-content/uploads/production/GRS';
 const GOOGLE_WEATHER_CURRENT_BASE = 'https://weather.googleapis.com/v1/currentConditions:lookup';
@@ -88,8 +89,126 @@ interface ImgwStationRecord {
   humidity: number | null;
 }
 
+interface RawImgwWarningRecord {
+  id: string;
+  event: string;
+  level: 1 | 2 | 3;
+  probability: number;
+  validFrom: string;
+  validTo: string;
+  validFromShort: string;
+  validToShort: string;
+  validFromMs: number;
+  validToMs: number;
+  description: string;
+  comment: string;
+  office: string;
+  teryt: string[];
+}
+
+interface PublicImgwWarning {
+  id: string;
+  event: string;
+  level: 1 | 2 | 3;
+  probability: number;
+  validFrom: string;
+  validTo: string;
+  validFromShort: string;
+  validToShort: string;
+  description: string;
+  comment: string;
+  office: string;
+}
+
+const POLAND_TERYT_ANCHORS: ReadonlyArray<{
+  lat: number;
+  lng: number;
+  teryt4: string;
+  voiv2: string;
+  aliases: string[];
+}> = [
+  { lat: 52.2297, lng: 21.0122, teryt4: '1465', voiv2: '14', aliases: ['warszawa', 'warsaw'] },
+  { lat: 50.0647, lng: 19.945, teryt4: '1261', voiv2: '12', aliases: ['krakow', 'cracow'] },
+  { lat: 51.1079, lng: 17.0385, teryt4: '0264', voiv2: '02', aliases: ['wroclaw'] },
+  { lat: 51.7592, lng: 19.456, teryt4: '1061', voiv2: '10', aliases: ['lodz'] },
+  { lat: 52.4064, lng: 16.9252, teryt4: '3064', voiv2: '30', aliases: ['poznan'] },
+  { lat: 54.352, lng: 18.6466, teryt4: '2261', voiv2: '22', aliases: ['gdansk'] },
+  { lat: 54.5189, lng: 18.5305, teryt4: '2262', voiv2: '22', aliases: ['gdynia'] },
+  { lat: 54.4416, lng: 18.5601, teryt4: '2264', voiv2: '22', aliases: ['sopot'] },
+  { lat: 53.4285, lng: 14.5528, teryt4: '3262', voiv2: '32', aliases: ['szczecin'] },
+  { lat: 53.1235, lng: 18.0084, teryt4: '0461', voiv2: '04', aliases: ['bydgoszcz'] },
+  { lat: 53.0138, lng: 18.5984, teryt4: '0463', voiv2: '04', aliases: ['torun'] },
+  { lat: 51.2465, lng: 22.5684, teryt4: '0663', voiv2: '06', aliases: ['lublin'] },
+  { lat: 53.1325, lng: 23.1688, teryt4: '2061', voiv2: '20', aliases: ['bialystok'] },
+  { lat: 50.2649, lng: 19.0238, teryt4: '2469', voiv2: '24', aliases: ['katowice'] },
+  { lat: 50.2945, lng: 18.6714, teryt4: '2466', voiv2: '24', aliases: ['gliwice'] },
+  { lat: 50.3249, lng: 18.7857, teryt4: '2478', voiv2: '24', aliases: ['zabrze'] },
+  { lat: 50.3484, lng: 18.9157, teryt4: '2462', voiv2: '24', aliases: ['bytom'] },
+  { lat: 50.2863, lng: 19.1041, teryt4: '2475', voiv2: '24', aliases: ['sosnowiec'] },
+  { lat: 50.8118, lng: 19.1203, teryt4: '2464', voiv2: '24', aliases: ['czestochowa'] },
+  { lat: 49.8224, lng: 19.0444, teryt4: '2461', voiv2: '24', aliases: ['bielsko-biala', 'bielsko biala'] },
+  { lat: 50.0971, lng: 18.5463, teryt4: '2473', voiv2: '24', aliases: ['rybnik'] },
+  { lat: 50.1372, lng: 18.9664, teryt4: '2477', voiv2: '24', aliases: ['tychy'] },
+  { lat: 50.0412, lng: 21.9991, teryt4: '1863', voiv2: '18', aliases: ['rzeszow'] },
+  { lat: 50.8661, lng: 20.6286, teryt4: '2661', voiv2: '26', aliases: ['kielce'] },
+  { lat: 53.7784, lng: 20.4801, teryt4: '2862', voiv2: '28', aliases: ['olsztyn'] },
+  { lat: 50.6751, lng: 17.9213, teryt4: '1661', voiv2: '16', aliases: ['opole'] },
+  { lat: 52.7325, lng: 15.2369, teryt4: '0861', voiv2: '08', aliases: ['gorzow wielkopolski', 'gorzow'] },
+  { lat: 51.9356, lng: 15.5062, teryt4: '0862', voiv2: '08', aliases: ['zielona gora'] },
+  { lat: 51.4027, lng: 21.1471, teryt4: '1463', voiv2: '14', aliases: ['radom'] },
+  { lat: 52.5463, lng: 19.7065, teryt4: '1462', voiv2: '14', aliases: ['plock'] },
+  { lat: 52.1676, lng: 22.2902, teryt4: '1464', voiv2: '14', aliases: ['siedlce'] },
+  { lat: 53.0844, lng: 21.5754, teryt4: '1461', voiv2: '14', aliases: ['ostroleka'] },
+  { lat: 49.2992, lng: 19.9496, teryt4: '1217', voiv2: '12', aliases: ['zakopane'] },
+  { lat: 50.0121, lng: 20.9858, teryt4: '1263', voiv2: '12', aliases: ['tarnow'] },
+  { lat: 49.625, lng: 20.697, teryt4: '1262', voiv2: '12', aliases: ['nowy sacz'] },
+  { lat: 54.1943, lng: 16.1715, teryt4: '3261', voiv2: '32', aliases: ['koszalin'] },
+  { lat: 53.9105, lng: 14.2471, teryt4: '3263', voiv2: '32', aliases: ['swinoujscie'] },
+  { lat: 54.4641, lng: 17.0285, teryt4: '2263', voiv2: '22', aliases: ['slupsk'] },
+  { lat: 54.1561, lng: 19.4045, teryt4: '2861', voiv2: '28', aliases: ['elblag'] },
+  { lat: 51.7673, lng: 18.0853, teryt4: '3061', voiv2: '30', aliases: ['kalisz'] },
+  { lat: 52.223, lng: 18.2511, teryt4: '3062', voiv2: '30', aliases: ['konin'] },
+  { lat: 51.8403, lng: 16.5749, teryt4: '3063', voiv2: '30', aliases: ['leszno'] },
+  { lat: 51.207, lng: 16.1553, teryt4: '0262', voiv2: '02', aliases: ['legnica'] },
+  { lat: 50.9044, lng: 15.7194, teryt4: '0261', voiv2: '02', aliases: ['jelenia gora'] },
+  { lat: 50.7714, lng: 16.2843, teryt4: '0265', voiv2: '02', aliases: ['walbrzych'] },
+  { lat: 52.6483, lng: 19.0677, teryt4: '0464', voiv2: '04', aliases: ['wloclawek'] },
+  { lat: 53.4837, lng: 18.7536, teryt4: '0462', voiv2: '04', aliases: ['grudziadz'] },
+  { lat: 50.7231, lng: 23.252, teryt4: '0664', voiv2: '06', aliases: ['zamosc'] },
+  { lat: 51.1431, lng: 23.4712, teryt4: '0662', voiv2: '06', aliases: ['chelm'] },
+  { lat: 52.0324, lng: 23.1165, teryt4: '0661', voiv2: '06', aliases: ['biala podlaska'] },
+  { lat: 49.7839, lng: 22.7678, teryt4: '1862', voiv2: '18', aliases: ['przemysl'] },
+  { lat: 49.6887, lng: 21.7706, teryt4: '1861', voiv2: '18', aliases: ['krosno'] },
+  { lat: 50.573, lng: 21.6794, teryt4: '1864', voiv2: '18', aliases: ['tarnobrzeg'] },
+  { lat: 53.1781, lng: 22.059, teryt4: '2062', voiv2: '20', aliases: ['lomza'] },
+  { lat: 54.1115, lng: 22.9308, teryt4: '2063', voiv2: '20', aliases: ['suwalki'] },
+  { lat: 51.4052, lng: 19.703, teryt4: '1062', voiv2: '10', aliases: ['piotrkow trybunalski', 'piotrkow'] },
+  { lat: 51.9548, lng: 20.1584, teryt4: '1063', voiv2: '10', aliases: ['skierniewice'] },
+];
+
+const VOIVODESHIP_PREFIX_MAP: ReadonlyArray<{ voiv2: string; keywords: string[] }> = [
+  { voiv2: '02', keywords: ['dolnoslask', 'lower silesia'] },
+  { voiv2: '04', keywords: ['kujawsko', 'kuyavian'] },
+  { voiv2: '06', keywords: ['lubelsk', 'lublin'] },
+  { voiv2: '08', keywords: ['lubusk', 'lubusz'] },
+  { voiv2: '10', keywords: ['lodzk', 'lodz'] },
+  { voiv2: '12', keywords: ['malopolsk', 'lesser poland'] },
+  { voiv2: '14', keywords: ['mazowieck', 'masovia', 'mazovia'] },
+  { voiv2: '16', keywords: ['opolsk', 'opole'] },
+  { voiv2: '18', keywords: ['podkarpack', 'subcarpathian'] },
+  { voiv2: '20', keywords: ['podlask', 'podlaskie'] },
+  { voiv2: '22', keywords: ['pomorsk', 'pomeranian'] },
+  { voiv2: '24', keywords: ['slask', 'silesia'] },
+  { voiv2: '26', keywords: ['swietokrzysk', 'holy cross'] },
+  { voiv2: '28', keywords: ['warminsko', 'warmian'] },
+  { voiv2: '30', keywords: ['wielkopolsk', 'greater poland'] },
+  { voiv2: '32', keywords: ['zachodniopomorsk', 'west pomeranian'] },
+];
+
 let cachedImgwStations: ImgwStationRecord[] = [];
 let cachedImgwStationsAt = 0;
+let cachedImgwWarnings: RawImgwWarningRecord[] = [];
+let cachedImgwWarningsAt = 0;
 let cachedImgwRadarManifest: {
   incaFrames: Array<{ time: number; layer: string; isNowcast: boolean }>;
   grsFrames: Array<{ time: number; key: string; label: string }>;
@@ -152,6 +271,182 @@ async function getImgwStationsCached(): Promise<ImgwStationRecord[]> {
     }
   }
   return cachedImgwStations;
+}
+
+function foldPolishAscii(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/ł/g, 'l')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function parseImgwTimestampMs(raw: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(raw.trim());
+  if (!m) return 0;
+  // IMGW timestamps are in Europe/Warsaw local time (UTC+1 winter / UTC+2 summer)
+  const month = Number(m[2]);
+  const tzOffsetHours = month >= 4 && month <= 10 ? 2 : 1;
+  return Date.UTC(
+    Number(m[1]),
+    month - 1,
+    Number(m[3]),
+    Number(m[4]) - tzOffsetHours,
+    Number(m[5]),
+    Number(m[6] || '0')
+  );
+}
+
+function formatImgwShortTime(raw: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(raw.trim());
+  if (!m) return raw.slice(0, 16);
+  return `${m[3]}.${m[2]} ${m[4]}:${m[5]}`;
+}
+
+async function getImgwWarningsCached(): Promise<RawImgwWarningRecord[]> {
+  const now = Date.now();
+  if (cachedImgwWarnings.length > 0 && now - cachedImgwWarningsAt < 300_000) {
+    return cachedImgwWarnings;
+  }
+  const upstream = await fetchJsonWithTimeout(IMGW_WARNINGS_URL, 9000);
+  if (upstream.status >= 200 && upstream.status < 300 && Array.isArray(upstream.data)) {
+    const parsed: RawImgwWarningRecord[] = [];
+    for (const item of upstream.data as Array<Record<string, unknown>>) {
+      const event = sanitizeShortText(item.nazwa_zdarzenia, 80);
+      if (!event) continue;
+      const rawLevel = Number(item.stopien);
+      const level: 1 | 2 | 3 = rawLevel >= 3 ? 3 : rawLevel === 2 ? 2 : 1;
+      const probability = Math.max(0, Math.min(100, Math.round(Number(item.prawdopodobienstwo) || 0)));
+      const validFrom = sanitizeShortText(item.obowiazuje_od, 32);
+      const validTo = sanitizeShortText(item.obowiazuje_do, 32);
+      const terytRaw = Array.isArray(item.teryt) ? item.teryt : [];
+      const teryt = terytRaw
+        .map((code) => (typeof code === 'string' ? code.trim() : ''))
+        .filter((code) => /^\d{4}$/.test(code));
+      if (teryt.length === 0) continue;
+      parsed.push({
+        id: sanitizeShortText(item.id, 48) || `${event}-${validFrom}`,
+        event,
+        level,
+        probability,
+        validFrom,
+        validTo,
+        validFromShort: formatImgwShortTime(validFrom),
+        validToShort: formatImgwShortTime(validTo),
+        validFromMs: parseImgwTimestampMs(validFrom),
+        validToMs: parseImgwTimestampMs(validTo),
+        description: sanitizeShortText(item.tresc, 320),
+        comment: sanitizeShortText(item.komentarz, 180),
+        office: sanitizeShortText(item.biuro, 120),
+        teryt,
+      });
+    }
+    cachedImgwWarnings = parsed;
+    cachedImgwWarningsAt = now;
+  }
+  return cachedImgwWarnings;
+}
+
+function isInsidePolandBounds(lat: number, lng: number): boolean {
+  return lat >= 48.9 && lat <= 55.0 && lng >= 14.0 && lng <= 24.3;
+}
+
+function matchImgwWarningsForLocation(
+  warnings: RawImgwWarningRecord[],
+  lat: number,
+  lng: number,
+  cityName = '',
+  regionName = ''
+): PublicImgwWarning[] {
+  if (!isInsidePolandBounds(lat, lng) || warnings.length === 0) return [];
+
+  const now = Date.now();
+  const activeWarnings = warnings.filter((w) => w.validToMs === 0 || w.validToMs > now - 600_000);
+  if (activeWarnings.length === 0) return [];
+
+  const normCity = foldPolishAscii(cityName);
+  const normRegion = foldPolishAscii(regionName);
+
+  let exactTeryt4: string | null = null;
+  let voiv2: string | null = null;
+
+  // 1. Exact city name match
+  if (normCity) {
+    const byName = POLAND_TERYT_ANCHORS.find((a) =>
+      a.aliases.some((alias) => normCity === alias || normCity.includes(alias))
+    );
+    if (byName) {
+      exactTeryt4 = byName.teryt4;
+      voiv2 = byName.voiv2;
+    }
+  }
+
+  // 2. Voivodeship keyword match from region string (e.g. Mazowieckie / Masovian)
+  if (!voiv2 && normRegion) {
+    const byRegion = VOIVODESHIP_PREFIX_MAP.find((v) =>
+      v.keywords.some((kw) => normRegion.includes(kw))
+    );
+    if (byRegion) {
+      voiv2 = byRegion.voiv2;
+    }
+  }
+
+  // 3. Nearest Polish city anchor by GPS coordinates
+  let nearestAnchor = POLAND_TERYT_ANCHORS[0];
+  let bestDistKm = Infinity;
+  for (const anchor of POLAND_TERYT_ANCHORS) {
+    const d = haversineKm(lat, lng, anchor.lat, anchor.lng);
+    if (d < bestDistKm) {
+      bestDistKm = d;
+      nearestAnchor = anchor;
+    }
+  }
+  if (!exactTeryt4 && bestDistKm <= 26) {
+    exactTeryt4 = nearestAnchor.teryt4;
+  }
+  if (!voiv2) {
+    voiv2 = nearestAnchor.voiv2;
+  }
+
+  // Prefer exact 4-digit powiat TERYT match when known; otherwise fall back to voivodeship prefix match
+  const matched = activeWarnings.filter((w) => {
+    if (exactTeryt4 && w.teryt.includes(exactTeryt4)) return true;
+    if (!exactTeryt4 && voiv2 && w.teryt.some((code) => code.startsWith(voiv2!))) return true;
+    return false;
+  });
+
+  // Sort by highest severity level (3 > 2 > 1), currently active before upcoming, then probability
+  matched.sort((a, b) => {
+    if (b.level !== a.level) return b.level - a.level;
+    const aActive = a.validFromMs <= now ? 1 : 0;
+    const bActive = b.validFromMs <= now ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+    return b.probability - a.probability;
+  });
+
+  // Deduplicate identical event+level entries keeping the most immediate one
+  const deduped: PublicImgwWarning[] = [];
+  const seen = new Set<string>();
+  for (const w of matched) {
+    const key = `${w.event.toLowerCase()}|${w.level}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push({
+      id: w.id,
+      event: w.event,
+      level: w.level,
+      probability: w.probability,
+      validFrom: w.validFrom,
+      validTo: w.validTo,
+      validFromShort: w.validFromShort,
+      validToShort: w.validToShort,
+      description: w.description,
+      comment: w.comment,
+      office: w.office,
+    });
+  }
+  return deduped.slice(0, 4);
 }
 
 async function getImgwRadarManifestCached() {
@@ -332,6 +627,15 @@ async function startServer() {
       return;
     }
 
+    const cityName = sanitizeShortText(req.query.city, 64);
+    const regionName = sanitizeShortText(req.query.region, 64);
+
+    const imgwWarningsPromise: Promise<PublicImgwWarning[]> = isInsidePolandBounds(lat, lng)
+      ? getImgwWarningsCached()
+          .then((all) => matchImgwWarningsForLocation(all, lat, lng, cityName, regionName))
+          .catch(() => [])
+      : Promise.resolve([]);
+
     try {
       if (provider === 'open-meteo' || provider === 'imgw') {
         const url = new URL(OPEN_METEO_WEATHER_BASE);
@@ -368,9 +672,10 @@ async function startServer() {
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
         );
 
-        const [upstream, imgwStations] = await Promise.all([
+        const [upstream, imgwStations, imgwWarnings] = await Promise.all([
           fetchJsonWithTimeout(url.toString()),
           provider === 'imgw' ? getImgwStationsCached().catch(() => []) : Promise.resolve([]),
+          imgwWarningsPromise,
         ]);
         if (upstream.status < 200 || upstream.status >= 300) {
           res.status(502).json({ error: 'Open-Meteo service unavailable.' });
@@ -394,6 +699,7 @@ async function startServer() {
           apiVersion: provider === 'imgw' ? 'imgw-pib-v1' : 'v1',
           payload: upstream.data,
           imgwStation,
+          imgwWarnings,
         });
         return;
       }
@@ -473,6 +779,7 @@ async function startServer() {
           return;
         }
 
+        const imgwWarnings = await imgwWarningsPromise;
         res.setHeader('Cache-Control', 'public, max-age=180');
         res.json({
           provider: 'google-weather',
@@ -482,6 +789,7 @@ async function startServer() {
             hours: hrRes.data,
             days: dyRes.data,
           },
+          imgwWarnings,
         });
         return;
       }
@@ -506,8 +814,14 @@ async function startServer() {
 
       const oneCall = await fetchJsonWithTimeout(oneCallUrl.toString());
       if (oneCall.status >= 200 && oneCall.status < 300) {
+        const imgwWarnings = await imgwWarningsPromise;
         res.setHeader('Cache-Control', 'public, max-age=180');
-        res.json({ provider: 'openweathermap', apiVersion: 'onecall-3.0', payload: oneCall.data });
+        res.json({
+          provider: 'openweathermap',
+          apiVersion: 'onecall-3.0',
+          payload: oneCall.data,
+          imgwWarnings,
+        });
         return;
       }
 
@@ -526,9 +840,10 @@ async function startServer() {
       forecastUrl.searchParams.set('lang', lang);
       forecastUrl.searchParams.set('appid', apiKey);
 
-      const [curRes, fcRes] = await Promise.all([
+      const [curRes, fcRes, imgwWarnings] = await Promise.all([
         fetchJsonWithTimeout(currentUrl.toString()),
         fetchJsonWithTimeout(forecastUrl.toString()),
+        imgwWarningsPromise,
       ]);
 
       if (curRes.status === 401 || fcRes.status === 401) {
@@ -551,9 +866,35 @@ async function startServer() {
           current: curRes.data,
           forecast: fcRes.data,
         },
+        imgwWarnings,
       });
     } catch {
       res.status(502).json({ error: 'Unable to fetch weather data from upstream provider.' });
+    }
+  });
+
+  // 2b. Official IMGW-PIB live meteorological warnings proxy (filtered by Poland location / TERYT)
+  app.get('/api/imgw/warnings', async (req: Request, res: Response) => {
+    const lat = parseFiniteCoord(req.query.lat, -90, 90);
+    const lng = parseFiniteCoord(req.query.lng, -180, 180);
+    if (lat === null || lng === null) {
+      res.status(400).json({ error: 'Invalid latitude or longitude.' });
+      return;
+    }
+    const cityName = sanitizeShortText(req.query.city, 64);
+    const regionName = sanitizeShortText(req.query.region, 64);
+    try {
+      if (!isInsidePolandBounds(lat, lng)) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json({ warnings: [] });
+        return;
+      }
+      const all = await getImgwWarningsCached();
+      const warnings = matchImgwWarningsForLocation(all, lat, lng, cityName, regionName);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json({ warnings });
+    } catch {
+      res.status(502).json({ error: 'Unable to fetch IMGW meteorological warnings.', warnings: [] });
     }
   });
 
@@ -960,6 +1301,19 @@ async function startServer() {
     const displayVis =
       units === 'imperial' ? `${(visibilityKm * 0.621371).toFixed(1)} miles` : `${visibilityKm.toFixed(1)} km`;
 
+    const imgwWarningsArr = Array.isArray(body.imgwWarnings)
+      ? body.imgwWarnings.slice(0, 3).map((entry) => {
+          const item = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+          return {
+            event: sanitizeShortText(item.event, 80),
+            level: Math.max(1, Math.min(3, Math.round(sanitizeFiniteNumber(item.level, 1)))),
+            probability: Math.max(0, Math.min(100, Math.round(sanitizeFiniteNumber(item.probability, 0)))),
+            validTo: sanitizeShortText(item.validToShort || item.validTo, 32),
+            description: sanitizeShortText(item.description, 220),
+          };
+        })
+      : [];
+
     const languageDirective =
       lang === 'pl'
         ? 'Speak naturally in Polish (polski). Use natural Polish phrasing for temperatures, rain timing, and road safety.'
@@ -968,8 +1322,8 @@ async function startServer() {
     const systemInstruction = [
       'You are an in-car Android Auto weather voice copilot.',
       languageDirective,
-      'Produce ONLY the spoken weather and rain briefing in 2 to 3 short, natural sentences (max 55 words).',
-      'Always cover: (1) current temperature and condition, (2) 60-minute rain, snow, sleet, or fog outlook with timing if any is expected, and (3) a quick road/visibility or later-today tip.',
+      'Produce ONLY the spoken weather and rain briefing in 2 to 3 short, natural sentences (max 60 words).',
+      'Always cover: (1) current temperature and condition, (2) 60-minute rain, snow, sleet, or fog outlook with timing if any is expected, and (3) any active IMGW meteorological warning (if present) or a quick road/visibility tip.',
       'Plain spoken prose only: no markdown, no bullet points, no emojis, no introductory greetings like "Hello driver".',
     ].join(' ');
 
@@ -996,6 +1350,7 @@ async function startServer() {
       },
       nowcast60m: nowcastArr,
       nextHours: nextHoursArr,
+      imgwWarnings: imgwWarningsArr,
     });
 
     try {

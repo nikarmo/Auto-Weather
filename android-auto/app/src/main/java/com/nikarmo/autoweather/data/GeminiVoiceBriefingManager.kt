@@ -381,6 +381,18 @@ object GeminiVoiceBriefingManager {
             )
         }
 
+        val warningsArray = JSONArray()
+        city.imgwWarnings.take(3).forEach { w ->
+            warningsArray.put(
+                JSONObject()
+                    .put("event", w.event)
+                    .put("level", w.level)
+                    .put("probability", w.probability)
+                    .put("validTo", w.validToShort)
+                    .put("description", w.description.take(200))
+            )
+        }
+
         val telemetryJson = JSONObject()
             .put("city", city.name)
             .put("tempUnit", tempUnit)
@@ -397,6 +409,7 @@ object GeminiVoiceBriefingManager {
             .put("visibility", displayVis)
             .put("wind", "$displayWind $speedUnit")
             .put("gusts", "$displayGust $speedUnit")
+            .put("imgwWarnings", warningsArray)
             .put("nowcast60m", nowcastArray)
             .put("nextHours", hoursArray)
 
@@ -407,8 +420,8 @@ object GeminiVoiceBriefingManager {
         }
         val systemText =
             "You are an in-car Android Auto weather voice copilot. $langRule " +
-                "Write ONLY a concise spoken weather and precipitation briefing in 2 to 3 short sentences (max 55 words). " +
-                "Cover current temperature and condition, 60-minute rain, snow, sleet, or fog outlook with timing, and a quick road or visibility tip. " +
+                "Write ONLY a concise spoken weather and precipitation briefing in 2 to 3 short sentences (max 60 words). " +
+                "Cover current temperature and condition, 60-minute rain, snow, sleet, or fog outlook with timing, and any active IMGW meteorological warning (degree and hazard) or a quick road tip. " +
                 "Plain spoken text only, no markdown, no bullets, no emojis, no greeting."
 
         val requestBody = JSONObject()

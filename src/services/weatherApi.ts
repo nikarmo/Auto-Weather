@@ -4,6 +4,7 @@ import type {
   DayTempSlot,
   HourlyForecastItem,
   ImgwRadarManifest,
+  ImgwWarning,
   ProviderAvailability,
   RainMinutePoint,
   RainViewerManifest,
@@ -1353,7 +1354,9 @@ export async function fetchLiveWeatherForCity(
   const lang = getApiLang();
   const proxyUrl = `/api/weather?provider=${encodeURIComponent(provider)}&lat=${encodeURIComponent(
     lat.toFixed(4)
-  )}&lng=${encodeURIComponent(lng.toFixed(4))}&lang=${lang}`;
+  )}&lng=${encodeURIComponent(lng.toFixed(4))}&lang=${lang}&city=${encodeURIComponent(
+    city.name
+  )}&region=${encodeURIComponent(city.region || '')}`;
 
   try {
     const res = await fetch(proxyUrl, { headers: { Accept: 'application/json' } });
@@ -1366,6 +1369,7 @@ export async function fetchLiveWeatherForCity(
         apiVersion?: string;
         payload?: Record<string, unknown>;
         imgwStation?: ImgwStationPayload | null;
+        imgwWarnings?: ImgwWarning[];
       };
 
       if (!res.ok) {
@@ -1375,9 +1379,11 @@ export async function fetchLiveWeatherForCity(
         );
       }
 
+      const imgwWarnings = Array.isArray(json.imgwWarnings) ? json.imgwWarnings : [];
+
       if (provider === 'open-meteo' && json.payload) {
         return {
-          city: normalizeOpenMeteo(json.payload, city),
+          city: { ...normalizeOpenMeteo(json.payload, city), imgwWarnings },
           provider: 'open-meteo',
           apiVersion: 'Open-Meteo + RainViewer',
         };
@@ -1386,7 +1392,7 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'imgw' && json.payload) {
         const normalized = normalizeOpenMeteo(json.payload, city);
         return {
-          city: applyImgwStationOverlay(normalized, json.imgwStation),
+          city: { ...applyImgwStationOverlay(normalized, json.imgwStation), imgwWarnings },
           provider: 'imgw',
           apiVersion: 'IMGW-PIB (RainGRS)',
         };
@@ -1394,14 +1400,17 @@ export async function fetchLiveWeatherForCity(
 
       if (provider === 'google-weather' && json.payload) {
         return {
-          city: normalizeGoogleWeather(
-            json.payload as {
-              current?: Record<string, unknown>;
-              hours?: Record<string, unknown>;
-              days?: Record<string, unknown>;
-            },
-            city
-          ),
+          city: {
+            ...normalizeGoogleWeather(
+              json.payload as {
+                current?: Record<string, unknown>;
+                hours?: Record<string, unknown>;
+                days?: Record<string, unknown>;
+              },
+              city
+            ),
+            imgwWarnings,
+          },
           provider: 'google-weather',
           apiVersion: 'Google Maps Weather',
         };
@@ -1410,16 +1419,19 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'openweathermap' && json.payload) {
         if (json.apiVersion === 'onecall-3.0') {
           return {
-            city: normalizeOpenWeatherOneCall(json.payload, city),
+            city: { ...normalizeOpenWeatherOneCall(json.payload, city), imgwWarnings },
             provider: 'openweathermap',
             apiVersion: 'OpenWeatherMap One Call 3.0',
           };
         }
         return {
-          city: normalizeOpenWeather25(
-            json.payload as { current: Record<string, unknown>; forecast: Record<string, unknown> },
-            city
-          ),
+          city: {
+            ...normalizeOpenWeather25(
+              json.payload as { current: Record<string, unknown>; forecast: Record<string, unknown> },
+              city
+            ),
+            imgwWarnings,
+          },
           provider: 'openweathermap',
           apiVersion: 'OpenWeatherMap 2.5',
         };

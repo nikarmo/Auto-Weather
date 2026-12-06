@@ -125,6 +125,20 @@ export interface RadarRoadSegment {
   points: Array<[number, number]>;
 }
 
+export interface ImgwWarning {
+  id: string;
+  event: string;
+  level: 1 | 2 | 3;
+  probability: number;
+  validFrom: string;
+  validTo: string;
+  validFromShort: string;
+  validToShort: string;
+  description: string;
+  comment: string;
+  office: string;
+}
+
 export interface WeatherCityData {
   id: string;
   name: string;
@@ -169,5 +183,6 @@ export interface WeatherCityData {
   radarCells: RadarCell[];
   mapRoads: RadarRoadSegment[];
   waterPolygon?: Array<[number, number]>;
+  imgwWarnings?: ImgwWarning[];
 }
 

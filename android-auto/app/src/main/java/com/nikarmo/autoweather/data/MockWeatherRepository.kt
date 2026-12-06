@@ -393,8 +393,13 @@ object MockWeatherRepository {
             prefs = sp
 
             val savedName = sp.getString(KEY_PROVIDER, WeatherProvider.OPEN_METEO.name)
-            _provider.value = runCatching { WeatherProvider.valueOf(savedName ?: "") }
+            val restoredProvider = runCatching { WeatherProvider.valueOf(savedName ?: "") }
                 .getOrDefault(WeatherProvider.OPEN_METEO)
+            _provider.value = if (restoredProvider in SELECTABLE_PROVIDERS) {
+                restoredProvider
+            } else {
+                WeatherProvider.OPEN_METEO
+            }
 
             val savedUnits = sp.getString(KEY_UNITS, UnitSystem.METRIC.name)
             _units.value = runCatching { UnitSystem.valueOf(savedUnits ?: "") }
@@ -983,10 +988,17 @@ object MockWeatherRepository {
         )
     }
 
+    val SELECTABLE_PROVIDERS: List<WeatherProvider> = listOf(
+        WeatherProvider.OPEN_METEO,
+        WeatherProvider.OPEN_WEATHER_MAP,
+        WeatherProvider.GOOGLE_WEATHER,
+    )
+
     fun setProvider(newProvider: WeatherProvider) {
-        if (_provider.value != newProvider) {
-            _provider.value = newProvider
-            prefs?.edit()?.putString(KEY_PROVIDER, newProvider.name)?.apply()
+        val target = if (newProvider in SELECTABLE_PROVIDERS) newProvider else WeatherProvider.OPEN_METEO
+        if (_provider.value != target) {
+            _provider.value = target
+            prefs?.edit()?.putString(KEY_PROVIDER, target.name)?.apply()
             _statusMessage.value = null
             notifyListeners()
         }
@@ -995,8 +1007,9 @@ object MockWeatherRepository {
     }
 
     fun toggleProvider() {
-        val entries = WeatherProvider.entries
-        val nextIdx = (entries.indexOf(_provider.value) + 1) % entries.size
+        val entries = SELECTABLE_PROVIDERS
+        val idx = entries.indexOf(_provider.value)
+        val nextIdx = if (idx < 0) 0 else (idx + 1) % entries.size
         setProvider(entries[nextIdx])
     }
 
