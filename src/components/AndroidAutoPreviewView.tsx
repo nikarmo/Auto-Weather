@@ -370,10 +370,36 @@ export function AndroidAutoPreviewView({
   const [layoutMode, setLayoutMode] = useState<AALayoutMode>('fullscreen');
   const [screenPreset, setScreenPreset] = useState<AAScreenPreset>('1024x600');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const tickRef = useRef<number>(0);
+  const hideControlsTimerRef = useRef<number | null>(null);
+
+  const wakeControls = () => {
+    setControlsVisible(true);
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+    }
+    if (!isSpeaking && !isGeneratingVoice) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+        hideControlsTimerRef.current = null;
+      }, 6000);
+    }
+  };
+
+  useEffect(() => {
+    wakeControls();
+    return () => {
+      if (hideControlsTimerRef.current !== null) {
+        window.clearTimeout(hideControlsTimerRef.current);
+        hideControlsTimerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aaScreen, canvasMode, isSpeaking, isGeneratingVoice]);
 
   const safeDayIdx =
     activeCity.daily.length > 0 ? selectedDayIdx % activeCity.daily.length : 0;
@@ -737,6 +763,9 @@ export function AndroidAutoPreviewView({
             {/* Main One UI Weather Android Auto Surface Window */}
             <div
               ref={containerRef}
+              onMouseMove={wakeControls}
+              onClick={wakeControls}
+              onTouchStart={wakeControls}
               className={`relative flex-1 min-w-0 h-full rounded-[22px] overflow-hidden border ${
                 isDark
                   ? 'bg-[#090C11] border-white/[0.07]'
@@ -755,7 +784,11 @@ export function AndroidAutoPreviewView({
 
                   {/* Simulated Android Auto Floating 4-Button NavigationTemplate ActionStrip */}
                   <div
-                    className={`absolute z-20 flex items-center rounded-[16px] backdrop-blur-md border shadow-lg ${
+                    className={`absolute z-20 flex items-center rounded-[16px] backdrop-blur-md border shadow-lg transition-opacity duration-300 ${
+                      controlsVisible || isSpeaking || isGeneratingVoice
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none'
+                    } ${
                       screenPreset === '800x480' || screenPreset === '1280x480'
                         ? 'right-2.5 top-2 gap-1 px-1.5 py-1'
                         : 'right-3.5 top-3.5 gap-1.5 px-2 py-1.5 rounded-[18px]'
@@ -889,7 +922,11 @@ export function AndroidAutoPreviewView({
 
                   {/* Simulated Android Auto Vertical MapActionStrip (PAN, Prev, Next, Gemini Voice Briefing) */}
                   <div
-                    className={`absolute z-20 flex flex-col items-center rounded-[16px] backdrop-blur-md border shadow-lg ${
+                    className={`absolute z-20 flex flex-col items-center rounded-[16px] backdrop-blur-md border shadow-lg transition-opacity duration-300 ${
+                      controlsVisible || isSpeaking || isGeneratingVoice
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none'
+                    } ${
                       screenPreset === '800x480' || screenPreset === '1280x480'
                         ? 'right-2.5 bottom-2.5 gap-1 p-1'
                         : 'right-3.5 bottom-3.5 gap-1.5 p-1.5 rounded-[18px]'

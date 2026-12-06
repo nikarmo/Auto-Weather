@@ -237,7 +237,15 @@ class OneUiCarSurfaceRenderer(
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         try {
             if (!visibleArea.isEmpty) {
+                val prevTop = this.visibleArea.top
+                val hadPrev = !this.visibleArea.isEmpty
                 this.visibleArea.set(visibleArea)
+                // When the user nudges a touchpad or taps the screen after idle, Android Auto
+                // reveals the top ActionStrip and pushes visibleArea.top downward. Wake our
+                // auto-hidden side controls in sync with the host.
+                if (hadPrev && visibleArea.top - prevTop >= 24) {
+                    MockWeatherRepository.notifyCarUserInteraction(fromHostWake = true)
+                }
                 scheduleRender()
             }
         } catch (_: Throwable) {
@@ -279,6 +287,7 @@ class OneUiCarSurfaceRenderer(
     @RequiresCarApi(2)
     override fun onScroll(distanceX: Float, distanceY: Float) {
         try {
+            MockWeatherRepository.notifyCarUserInteraction()
             val now = System.currentTimeMillis()
             if (now - lastGestureActionMs < 300L) return
 
@@ -320,6 +329,7 @@ class OneUiCarSurfaceRenderer(
     @RequiresCarApi(2)
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
         try {
+            MockWeatherRepository.notifyCarUserInteraction()
             if (kotlin.math.abs(scaleFactor - 1f) < 0.04f) return
             val now = System.currentTimeMillis()
             if (now - lastGestureActionMs < 260L) return
@@ -343,19 +353,20 @@ class OneUiCarSurfaceRenderer(
     @RequiresCarApi(5)
     override fun onClick(x: Float, y: Float) {
         try {
+            MockWeatherRepository.notifyCarUserInteraction()
             val mode = MockWeatherRepository.canvasMode.value
             if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
             val days = MockWeatherRepository.selectedCity.value.daily
             if (days.isEmpty()) return
 
-            val windowRect = resolveWindowRect()
-            if (windowRect.width() < 64f || windowRect.height() < 64f) return
-            val m = CarMetrics(windowRect, dpi)
-            val pad = m.u(6f).safeCoerceIn(4f, min(windowRect.width(), windowRect.height()) * 0.022f)
-            val left = windowRect.left + pad
-            val right = windowRect.right - pad
-            val top = m.contentTop(windowRect, pad)
-            val totalH = (windowRect.bottom - pad - top).coerceAtLeast(160f)
+            val layoutRect = resolveLayoutRect()
+            if (layoutRect.width() < 64f || layoutRect.height() < 64f) return
+            val m = CarMetrics(layoutRect, dpi)
+            val pad = m.u(3f).safeCoerceIn(2f, 6f)
+            val left = layoutRect.left + pad
+            val right = layoutRect.right - pad
+            val top = m.contentTop(layoutRect, pad)
+            val totalH = (layoutRect.bottom - pad - top).coerceAtLeast(160f)
             val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
 
             if (x in left..right && y in top..(top + stripH + m.u(8f))) {
@@ -386,25 +397,15 @@ class OneUiCarSurfaceRenderer(
         handler.removeCallbacks(frameRunnable)
     }
 
-    private fun resolveWindowRect(): RectF {
-        val w = surfaceWidth.toFloat()
-        val h = surfaceHeight.toFloat()
-        if (w <= 0f || h <= 0f) {
-            return if (visibleArea.width() > 100 && visibleArea.height() > 100) {
-                RectF(visibleArea)
-            } else {
-                RectF(stableArea)
-            }
+    private fun resolveLayoutRect(): RectF {
+        // Always honor Android Auto's visibleArea so widgets immediately adapt to Coolwalk
+        // split-screen alongside apps like Spotify and expand edge-to-edge when maximized
+        // or when transient action strips auto-hide.
+        return when {
+            visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(visibleArea)
+            stableArea.width() > 64 && stableArea.height() > 64 -> RectF(stableArea)
+            else -> RectF(0f, 0f, surfaceWidth.toFloat(), surfaceHeight.toFloat())
         }
-        // Modern Android Auto (Coolwalk) already sizes SurfaceContainer to the app's own window
-        // (excluding the system taskbar and split-screen companion card). Using visibleArea shrinks
-        // the entire canvas by the floating top ActionStrip and right MapActionStrip, leaving large
-        // empty borders. Only honor a legacy bottom system bar inset (>= 48px) if present.
-        val legacyBottomBar = !visibleArea.isEmpty &&
-            visibleArea.bottom in 101 until surfaceHeight &&
-            (surfaceHeight - visibleArea.bottom) in 48..(surfaceHeight / 3)
-        val effectiveBottom = if (legacyBottomBar) visibleArea.bottom.toFloat() else h
-        return RectF(0f, 0f, w, effectiveBottom)
     }
 
     /**
@@ -427,10 +428,15 @@ class OneUiCarSurfaceRenderer(
         fun sp(value: Float, minPx: Float = 14f): Float = (value * textScale).coerceAtLeast(minPx)
 
         fun contentTop(safe: RectF, pad: Float): Float {
-            val headerBand = if (safe.height() <= 490f) {
-                u(42f).coerceIn(36f, 50f)
+            // If Android Auto already pushed visibleArea.top below the ActionStrip, only reserve
+            // a slim title line instead of double-insetting for the strip.
+            val topAlreadyInset = safe.top >= u(36f)
+            val headerBand = if (topAlreadyInset) {
+                u(28f).coerceIn(24f, 36f)
+            } else if (safe.height() <= 490f) {
+                u(38f).coerceIn(32f, 46f)
             } else {
-                u(48f).coerceIn(42f, 64f)
+                u(44f).coerceIn(36f, 54f)
             }
             return safe.top + max(pad, headerBand)
         }
@@ -439,7 +445,11 @@ class OneUiCarSurfaceRenderer(
             return ((safe.top + top) * 0.5f) + textSize * 0.34f
         }
 
-        fun actionStripWidth(safe: RectF): Float = min(u(275f).coerceAtLeast(210f), safe.width() * 0.52f)
+        fun actionStripWidth(safe: RectF): Float = if (safe.top >= u(36f)) {
+            0f
+        } else {
+            min(u(275f).coerceAtLeast(210f), safe.width() * 0.52f)
+        }
     }
 
     private fun ellipsizeToWidth(text: String, paint: Paint, maxWidth: Float): String {
@@ -524,8 +534,8 @@ class OneUiCarSurfaceRenderer(
         val targetSurface = surface ?: return
         if (!targetSurface.isValid || surfaceWidth <= 0 || surfaceHeight <= 0) return
 
-        val windowRect = resolveWindowRect()
-        if (windowRect.width() < 64f || windowRect.height() < 64f) return
+        val layoutRect = resolveLayoutRect()
+        if (layoutRect.width() < 64f || layoutRect.height() < 64f) return
 
         isRendering = true
         var canvas: Canvas? = null
@@ -538,10 +548,10 @@ class OneUiCarSurfaceRenderer(
                 val theme = CarUiTheme.resolve(carContext.isDarkMode)
 
                 when (mode) {
-                    CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, windowRect, city, units, theme)
+                    CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
                     CarCanvasMode.DAY_RAIN -> drawDayRainDashboard(
                         canvas,
-                        windowRect,
+                        layoutRect,
                         city,
                         units,
                         MockWeatherRepository.selectedDayIndex.value,
@@ -549,14 +559,14 @@ class OneUiCarSurfaceRenderer(
                     )
                     CarCanvasMode.DAY_TEMP -> drawDayTempDashboard(
                         canvas,
-                        windowRect,
+                        layoutRect,
                         city,
                         units,
                         MockWeatherRepository.selectedDayIndex.value,
                         theme,
                     )
-                    CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, windowRect, city, units, theme)
-                    CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, windowRect, city, units, theme)
+                    CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, layoutRect, city, units, theme)
+                    CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, layoutRect, city, units, theme)
                 }
             }
         } catch (_: Throwable) {
@@ -576,7 +586,8 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Full-Screen 2x2 Samsung One UI Multi-Tile Dashboard
+     * Full-Window Adaptive Samsung One UI Multi-Tile Dashboard (scales cleanly across Fullscreen
+     * and Coolwalk split-screen alongside apps like Spotify).
      */
     private fun drawOneUiBentoDashboard(
         canvas: Canvas,
@@ -588,8 +599,8 @@ class OneUiCarSurfaceRenderer(
         canvas.drawColor(theme.bg)
         val m = CarMetrics(safe, dpi)
 
-        val pad = m.u(6f).coerceIn(4f, 14f)
-        val gap = m.u(8f).coerceIn(6f, 18f)
+        val pad = m.u(3f).coerceIn(2f, 6f)
+        val gap = m.u(7f).coerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -599,8 +610,8 @@ class OneUiCarSurfaceRenderer(
         val totalH = (bottom - top).coerceAtLeast(160f)
 
         val isUltraWideBento = totalW >= 880f && (totalW / totalH) >= 2.20f
-        val isWide = totalW >= totalH * 1.12f
-        val corner = m.u(20f).coerceIn(14f, 36f)
+        val isWide = totalW >= totalH * 0.98f && totalW >= 460f
+        val corner = m.u(18f).coerceIn(12f, 32f)
 
         if (isUltraWideBento) {
             // 3-Column Ultrawide Bento tailored for 1280x480 head units:
@@ -1243,8 +1254,8 @@ class OneUiCarSurfaceRenderer(
         canvas.drawColor(theme.bg)
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(6f).safeCoerceIn(4f, min(safe.width(), safe.height()) * 0.022f)
-        val gap = m.u(8f).safeCoerceIn(6f, min(safe.width(), safe.height()) * 0.024f)
+        val pad = m.u(3f).safeCoerceIn(2f, 6f)
+        val gap = m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -1683,8 +1694,8 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(6f).safeCoerceIn(4f, min(safe.width(), safe.height()) * 0.022f)
-        val gap = m.u(8f).safeCoerceIn(6f, min(safe.width(), safe.height()) * 0.024f)
+        val pad = m.u(3f).safeCoerceIn(2f, 6f)
+        val gap = m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -2023,8 +2034,8 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(6f).safeCoerceIn(4f, min(safe.width(), safe.height()) * 0.022f)
-        val gap = m.u(8f).safeCoerceIn(6f, min(safe.width(), safe.height()) * 0.024f)
+        val pad = m.u(3f).safeCoerceIn(2f, 6f)
+        val gap = m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
@@ -2420,7 +2431,11 @@ class OneUiCarSurfaceRenderer(
 
         if (hasLiveBitmap && bundle != null) {
             val bmp = bundle.bitmap
-            val scale = max(safe.width() / bmp.width.toFloat(), safe.height() / bmp.height.toFloat())
+            // Cover the entire surface edge-to-edge (no dark borders behind floating action strips)
+            // while staying centered on the visible Coolwalk viewport (adapts cleanly next to Spotify).
+            val spanX = max(cx, (surfaceWidth.toFloat() - cx)).coerceAtLeast(safe.width() * 0.5f) * 2f
+            val spanY = max(cy, (surfaceHeight.toFloat() - cy)).coerceAtLeast(safe.height() * 0.5f) * 2f
+            val scale = max(spanX / bmp.width.toFloat(), spanY / bmp.height.toFloat())
             val drawW = bmp.width * scale
             val drawH = bmp.height * scale
             val dst = RectF(
@@ -2429,10 +2444,7 @@ class OneUiCarSurfaceRenderer(
                 cx + drawW * 0.5f,
                 cy + drawH * 0.5f,
             )
-            canvas.save()
-            canvas.clipRect(safe)
             canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-            canvas.restore()
         } else {
             val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.radarGrid
@@ -2532,22 +2544,12 @@ class OneUiCarSurfaceRenderer(
         }
         canvas.drawPath(chevron, arrowPaint)
 
-        // Floating One UI Radar HUD Card at Bottom (full-bleed map underneath, clear of right MapActionStrip)
-        val hudPad = m.u(10f).coerceIn(8f, 22f)
-        val hudH = m.u(58f).coerceIn(48f, 118f)
-        val rightStripClearance = if (!visibleArea.isEmpty &&
-            visibleArea.right in 101 until surfaceWidth &&
-            (surfaceWidth - visibleArea.right) in 48..(surfaceWidth / 3)
-        ) {
-            (surfaceWidth - visibleArea.right).toFloat()
-        } else {
-            0f
-        }
-        val hudLeftEdge = safe.left + hudPad
-        val hudRightEdge = (safe.right - max(hudPad, rightStripClearance + hudPad * 0.5f)).coerceAtLeast(hudLeftEdge + 160f)
-        val fullHudW = (hudRightEdge - hudLeftEdge).coerceAtLeast(160f)
+        // Floating One UI Radar HUD Card anchored inside visibleArea (adapts to Coolwalk split-screen)
+        val hudPad = m.u(8f).coerceIn(6f, 18f)
+        val hudH = m.u(56f).coerceIn(46f, 114f)
+        val fullHudW = (safe.width() - hudPad * 2f).coerceAtLeast(160f)
         val hudW = if (m.isUltraWide) min(fullHudW, m.u(820f).coerceIn(660f, 1400f)) else fullHudW
-        val hudLeft = if (m.isUltraWide && rightStripClearance == 0f) safe.centerX() - hudW * 0.5f else hudLeftEdge
+        val hudLeft = safe.centerX() - hudW * 0.5f
         val hudRect = RectF(
             hudLeft,
             safe.bottom - hudPad - hudH,

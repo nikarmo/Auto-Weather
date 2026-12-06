@@ -383,6 +383,7 @@ object MockWeatherRepository {
     val dynamicAppIconEnabled: StateFlow<Boolean> = _dynamicAppIconEnabled.asStateFlow()
 
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
+    private val carInteractionListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
     fun init(context: Context) {
         val ctx = context.applicationContext
@@ -590,6 +591,24 @@ object MockWeatherRepository {
 
     fun removeChangeListener(listener: () -> Unit) {
         listeners.remove(listener)
+    }
+
+    fun addCarInteractionListener(listener: (fromHostWake: Boolean) -> Unit) {
+        carInteractionListeners.add(listener)
+    }
+
+    fun removeCarInteractionListener(listener: (fromHostWake: Boolean) -> Unit) {
+        carInteractionListeners.remove(listener)
+    }
+
+    fun notifyCarUserInteraction(fromHostWake: Boolean = false) {
+        carInteractionListeners.forEach { listener ->
+            try {
+                listener.invoke(fromHostWake)
+            } catch (_: Throwable) {
+                // Keep interaction listeners isolated
+            }
+        }
     }
 
     private fun notifyListeners() {

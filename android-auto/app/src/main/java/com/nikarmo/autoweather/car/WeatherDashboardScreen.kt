@@ -37,10 +37,19 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         SECONDARY,
     }
 
+    companion object {
+        private const val AUTO_HIDE_CONTROLS_MS = 6_000L
+        private const val HOST_WAKE_COOLDOWN_MS = 1_800L
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val iconCache = mutableMapOf<Int, CarIcon>()
     private var lastRenderedGroup: ActionStripGroup? = null
     private var lastRenderedVoiceActive: Boolean = false
+    private var lastRenderedMapStripVisible: Boolean = true
+    private var showMapActionStrip: Boolean = true
+    private var isPanModeActive: Boolean = false
+    private var lastAutoHideMs: Long = 0L
     private var lastInvalidateMs: Long = 0L
 
     private val pendingInvalidateRunnable = Runnable {
@@ -54,6 +63,14 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private val autoHideControlsRunnable = Runnable {
+        if (!isPanModeActive && !GeminiVoiceBriefingManager.isActive() && showMapActionStrip) {
+            showMapActionStrip = false
+            lastAutoHideMs = System.currentTimeMillis()
+            requestSafeInvalidate()
+        }
+    }
+
     private val repoModeListener: () -> Unit = {
         val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
         if (nextGroup != lastRenderedGroup) {
@@ -63,8 +80,20 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private val voiceStateListener: (GeminiVoiceBriefingManager.BriefingState) -> Unit = { state ->
         val nextActive = state != GeminiVoiceBriefingManager.BriefingState.IDLE
-        if (nextActive != lastRenderedVoiceActive) {
+        if (nextActive) {
+            mainHandler.removeCallbacks(autoHideControlsRunnable)
+            showMapActionStrip = true
+        } else {
+            scheduleControlsAutoHide()
+        }
+        if (nextActive != lastRenderedVoiceActive || showMapActionStrip != lastRenderedMapStripVisible) {
             requestSafeInvalidate()
+        }
+    }
+
+    private val carInteractionListener: (Boolean) -> Unit = { fromHostWake ->
+        mainHandler.post {
+            registerUserActivity(fromHostWake = fromHostWake)
         }
     }
 
@@ -72,21 +101,45 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 MockWeatherRepository.addChangeListener(repoModeListener)
+                MockWeatherRepository.addCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.addStateListener(voiceStateListener)
+                registerUserActivity(fromHostWake = false)
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 MockWeatherRepository.removeChangeListener(repoModeListener)
+                MockWeatherRepository.removeCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
+                mainHandler.removeCallbacks(autoHideControlsRunnable)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
                 MockWeatherRepository.removeChangeListener(repoModeListener)
+                MockWeatherRepository.removeCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
                 GeminiVoiceBriefingManager.stop()
                 mainHandler.removeCallbacksAndMessages(null)
             }
         })
+    }
+
+    private fun scheduleControlsAutoHide() {
+        mainHandler.removeCallbacks(autoHideControlsRunnable)
+        if (!isPanModeActive && !GeminiVoiceBriefingManager.isActive()) {
+            mainHandler.postDelayed(autoHideControlsRunnable, AUTO_HIDE_CONTROLS_MS)
+        }
+    }
+
+    private fun registerUserActivity(fromHostWake: Boolean = false) {
+        if (fromHostWake && (System.currentTimeMillis() - lastAutoHideMs) < HOST_WAKE_COOLDOWN_MS) {
+            return
+        }
+        val wasHidden = !showMapActionStrip
+        showMapActionStrip = true
+        scheduleControlsAutoHide()
+        if (wasHidden && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            requestSafeInvalidate()
+        }
     }
 
     private fun toggleVoiceBriefingSafely() {
@@ -189,6 +242,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun safeClick(block: () -> Unit): () -> Unit = {
         try {
+            registerUserActivity(fromHostWake = false)
             block()
         } catch (_: Throwable) {
             // Prevent any action callback exception from crashing CarAppService
@@ -205,8 +259,10 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private fun buildFullScreenOneUiTemplate(includeMapActionStrip: Boolean): Template {
         val mode = MockWeatherRepository.canvasMode.value
         val voiceActive = GeminiVoiceBriefingManager.isActive()
+        val shouldShowMapStrip = includeMapActionStrip && (showMapActionStrip || isPanModeActive || voiceActive)
         lastRenderedGroup = stripGroupFor(mode)
         lastRenderedVoiceActive = voiceActive
+        lastRenderedMapStripVisible = shouldShowMapStrip
 
         // NavigationTemplate ActionStrip allows up to 4 actions with at most 1 titled button
         val actionStrip = when (mode) {
@@ -322,9 +378,10 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val builder = NavigationTemplate.Builder()
             .setActionStrip(actionStrip)
 
-        // Rotary / D-Pad / Touch MapActionStrip (Car API Level 2+):
-        // PAN + Prev View + Next View + 1-tap Gemini Voice Forecast & Rain Briefing
-        if (includeMapActionStrip && carContext.carAppApiLevel >= 2) {
+        // Touchpad / Rotary / Touch MapActionStrip (Car API Level 2+):
+        // Auto-hides after 6s of inactivity so weather widgets fill the entire Coolwalk tile,
+        // and immediately reappears when the screen or touchpad is used.
+        if (shouldShowMapStrip && carContext.carAppApiLevel >= 2) {
             val panIcon = tintedIcon(R.drawable.ic_pan_steer)
             val speakerIcon = tintedIcon(
                 if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker
@@ -356,8 +413,14 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
 
             builder.setMapActionStrip(mapActionStrip)
-            builder.setPanModeListener {
-                // Keep pan mode active without forcing extra template invalidations
+            builder.setPanModeListener { inPanMode ->
+                isPanModeActive = inPanMode
+                if (inPanMode) {
+                    mainHandler.removeCallbacks(autoHideControlsRunnable)
+                    showMapActionStrip = true
+                } else {
+                    scheduleControlsAutoHide()
+                }
             }
         }
 
