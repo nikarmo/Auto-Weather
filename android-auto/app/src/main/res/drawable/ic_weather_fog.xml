@@ -4,9 +4,11 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M13,26H35C38.6,26 41.5,23.2 41.5,19.7C41.5,16.4 38.9,13.7 35.6,13.4C34.5,9.3 30.8,6.4 26.3,6.4C21,6.4 16.6,10.6 16.6,15.8C16.6,16.1 16.6,16.4 16.7,16.7C13.8,17.4 11.7,19.9 11.7,22.8C11.7,24.7 12.2,26 13,26Z" />
+    <group android:translateX="-2.6">
+        <path
+            android:fillColor="#CBD5E1"
+            android:pathData="M13,26H35C38.6,26 41.5,23.2 41.5,19.7C41.5,16.4 38.9,13.7 35.6,13.4C34.5,9.3 30.8,6.4 26.3,6.4C21,6.4 16.6,10.6 16.6,15.8C16.6,16.1 16.6,16.4 16.7,16.7C13.8,17.4 11.7,19.9 11.7,22.8C11.7,24.7 12.2,26 13,26Z" />
+    </group>
     <path
         android:strokeColor="#E2E8F0"
         android:strokeWidth="3.0"
