@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,7 @@ import com.oneui.autoweather.data.MockWeatherRepository
 import com.oneui.autoweather.data.PlaceSearchResult
 import com.oneui.autoweather.data.UnitSystem
 import com.oneui.autoweather.data.WeatherCityData
+import com.oneui.autoweather.data.WeatherCondition
 import com.oneui.autoweather.data.WeatherFormatters
 import com.oneui.autoweather.data.WeatherProvider
 import java.util.Locale
@@ -65,12 +67,14 @@ fun MobilePlacesTab(
     gpsRefreshIntervalMin: Int,
     customOwmApiKey: String,
     customGoogleWeatherApiKey: String,
+    dynamicAppIconEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
     onTriggerGps: () -> Unit,
     onToggleForceGpsOnStart: (Boolean) -> Unit,
     onSelectGpsIntervalMin: (Int) -> Unit,
+    onToggleDynamicAppIcon: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
     onSelectCity: (String) -> Unit,
@@ -657,6 +661,72 @@ fun MobilePlacesTab(
                         }
                     }
                 }
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Dynamic Weather App Icon Toggle with Live Preview
+            val previewCondition = if (dynamicAppIconEnabled) {
+                activeCity.condition
+            } else {
+                WeatherCondition.PARTLY_CLOUDY
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .clickable { onToggleDynamicAppIcon(!dynamicAppIconEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.linearGradient(heroGradientForCondition(previewCondition))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WeatherGlyphIcon(
+                            condition = previewCondition,
+                            size = 28.dp,
+                            onLightSurface = false,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = AppStrings.tr("Dynamic Weather App Icon", "Dynamiczna ikona pogody"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = AppStrings.tr(
+                                "Matches phone icon to live weather on refresh (updates on exit; Android Auto keeps fixed icon)",
+                                "Dopasowuje ikonę aplikacji do bieżącej pogody po odświeżeniu (zmienia się po wyjściu; Android Auto ma stałą ikonę)",
+                            ),
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = dynamicAppIconEnabled,
+                    onCheckedChange = onToggleDynamicAppIcon,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.accentBlue,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.cardBg,
+                    ),
+                )
             }
 
             if (statusMessage != null) {

@@ -1,27 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
     <linearGradient id="bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1E63B8" />
-      <stop offset="55%" stop-color="#153B75" />
-      <stop offset="100%" stop-color="#0B1324" />
+      <stop offset="0%" stop-color="#2C6BB8" />
+      <stop offset="55%" stop-color="#1E4E8C" />
+      <stop offset="100%" stop-color="#112A52" />
     </linearGradient>
-    <linearGradient id="sun" x1="270" y1="110" x2="380" y2="220" gradientUnits="userSpaceOnUse">
+    <linearGradient id="sun" x1="270" y1="126" x2="390" y2="246" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFE169" />
       <stop offset="100%" stop-color="#F59E0B" />
     </linearGradient>
-    <linearGradient id="cloud" x1="140" y1="170" x2="360" y2="330" gradientUnits="userSpaceOnUse">
+    <linearGradient id="cloud" x1="140" y1="196" x2="370" y2="366" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#CBD5E1" />
-    </linearGradient>
-    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#7DD3FC" />
-      <stop offset="100%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#DCE7F5" />
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="118" fill="url(#bg)" />
-  <circle cx="326" cy="176" r="64" fill="url(#sun)" />
-  <path d="M148 318H352C388.451 318 418 288.451 418 252C418 218.14 392.487 190.233 359.619 186.427C348.96 144.365 310.858 113.35 265.47 113.35C212.222 113.35 169.05 156.522 169.05 209.77C169.05 212.705 169.181 215.611 169.437 218.481C141.662 225.792 120.85 251.06 120.85 281.08C120.85 301.471 132.999 318 148 318Z" fill="url(#cloud)" />
-  <line x1="186" y1="348" x2="164" y2="412" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
-  <line x1="262" y1="348" x2="240" y2="424" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
-  <line x1="338" y1="348" x2="316" y2="412" stroke="url(#drop)" stroke-width="24" stroke-linecap="round" />
+  <circle cx="332" cy="196" r="70" fill="url(#sun)" />
+  <path d="M142 356H358C395.555 356 426 325.555 426 288C426 253.06 399.696 224.28 365.81 220.36C354.82 176.99 315.54 145 268.75 145C213.86 145 169.36 189.5 169.36 244.39C169.36 247.41 169.49 250.41 169.76 253.37C141.13 260.91 119.67 286.95 119.67 317.9C119.67 338.92 126.54 356 142 356Z" fill="url(#cloud)" />
 </svg>

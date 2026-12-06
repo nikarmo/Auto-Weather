@@ -49,6 +49,7 @@ import {
   translateRainHeadline,
   translateRoadCondition,
 } from './i18n/translations';
+import { updateDynamicWeatherFavicon } from './utils/dynamicFavicon';
 
 const STORAGE_KEYS = {
   CITIES: 'oneui_auto_weather_cities_v2',
@@ -229,6 +230,11 @@ export default function App() {
       'Auto Weather — Prognoza opadów i radar'
     );
   }, []);
+
+  // Update browser tab icon to reflect the active city's live weather condition
+  useEffect(() => {
+    updateDynamicWeatherFavicon(activeCity.current.condition);
+  }, [activeCity.current.condition]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);

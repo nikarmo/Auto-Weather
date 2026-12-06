@@ -107,11 +107,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        MockWeatherRepository.setPhoneActivityForeground(true, this)
         MockWeatherRepository.registerAutoRefreshClient(this)
     }
 
     override fun onStop() {
         MockWeatherRepository.unregisterAutoRefreshClient()
+        MockWeatherRepository.setPhoneActivityForeground(false, this)
         super.onStop()
     }
 }
@@ -131,6 +133,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val gpsRefreshIntervalMin by MockWeatherRepository.gpsRefreshIntervalMin.collectAsState()
     val customOwmApiKey by MockWeatherRepository.customOpenWeatherApiKey.collectAsState()
     val customGoogleWeatherApiKey by MockWeatherRepository.customGoogleWeatherApiKey.collectAsState()
+    val dynamicAppIconEnabled by MockWeatherRepository.dynamicAppIconEnabled.collectAsState()
 
     var activeTab by remember { mutableStateOf(MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
@@ -472,12 +475,14 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     gpsRefreshIntervalMin = gpsRefreshIntervalMin,
                     customOwmApiKey = customOwmApiKey,
                     customGoogleWeatherApiKey = customGoogleWeatherApiKey,
+                    dynamicAppIconEnabled = dynamicAppIconEnabled,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
                     onTriggerGps = { triggerCurrentLocationCheck() },
                     onToggleForceGpsOnStart = { MockWeatherRepository.setForceGpsOnStart(it) },
                     onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
+                    onToggleDynamicAppIcon = { MockWeatherRepository.setDynamicAppIconEnabled(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
                     onSelectCity = { cityId ->
