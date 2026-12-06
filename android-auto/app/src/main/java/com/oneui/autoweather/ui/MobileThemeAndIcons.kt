@@ -111,7 +111,9 @@ fun heroGradientForCondition(condition: WeatherCondition): List<Color> = when (c
     WeatherCondition.HEAVY_RAIN -> listOf(Color(0xFF172844), Color(0xFF1D3557), Color(0xFF111E33))
     WeatherCondition.RAIN -> listOf(Color(0xFF1B3A63), Color(0xFF214B7D), Color(0xFF162D4E))
     WeatherCondition.DRIZZLE -> listOf(Color(0xFF28486B), Color(0xFF315880), Color(0xFF1D3550))
+    WeatherCondition.SLEET -> listOf(Color(0xFF1F3654), Color(0xFF2E4E73), Color(0xFF17273D))
     WeatherCondition.SNOW -> listOf(Color(0xFF274263), Color(0xFF3A5D85), Color(0xFF1E324B))
+    WeatherCondition.FOG -> listOf(Color(0xFF3B4D5E), Color(0xFF51667A), Color(0xFF293746))
     WeatherCondition.CLEAR -> listOf(Color(0xFF1E63B8), Color(0xFF2A7AD4), Color(0xFF1A4E94))
     WeatherCondition.PARTLY_CLOUDY -> listOf(Color(0xFF245B9E), Color(0xFF2E6DB5), Color(0xFF1E467A))
     else -> listOf(Color(0xFF334863), Color(0xFF3E5573), Color(0xFF24344A))
@@ -194,10 +196,11 @@ fun WeatherGlyphIcon(
         )
 
         if (condition == WeatherCondition.FOG) {
-            val fogColor = if (onLightSurface) Color(0xFF64748B) else Color(0xFFBAE6FD)
-            val stroke = (w * 0.065f).coerceAtLeast(1.8f)
-            drawLine(fogColor, Offset(cx - r * 0.55f, cy + r * 0.52f), Offset(cx + r * 0.55f, cy + r * 0.52f), stroke, StrokeCap.Round)
-            drawLine(fogColor.copy(alpha = 0.72f), Offset(cx - r * 0.38f, cy + r * 0.76f), Offset(cx + r * 0.42f, cy + r * 0.76f), stroke, StrokeCap.Round)
+            val fogColor = if (onLightSurface) Color(0xFF64748B) else Color(0xFFCBD5E1)
+            val stroke = (w * 0.068f).coerceAtLeast(1.8f)
+            drawLine(fogColor, Offset(cx - r * 0.58f, cy + r * 0.50f), Offset(cx + r * 0.58f, cy + r * 0.50f), stroke, StrokeCap.Round)
+            drawLine(fogColor.copy(alpha = 0.80f), Offset(cx - r * 0.44f, cy + r * 0.70f), Offset(cx + r * 0.50f, cy + r * 0.70f), stroke, StrokeCap.Round)
+            drawLine(fogColor.copy(alpha = 0.58f), Offset(cx - r * 0.30f, cy + r * 0.90f), Offset(cx + r * 0.34f, cy + r * 0.90f), stroke, StrokeCap.Round)
         }
 
         if (condition == WeatherCondition.DRIZZLE ||
@@ -220,6 +223,38 @@ fun WeatherGlyphIcon(
                         cap = StrokeCap.Round,
                     )
                 }
+            }
+        }
+
+        if (condition == WeatherCondition.SLEET) {
+            val dropColor = if (onLightSurface) Color(0xFF0284C7) else Color(0xFF38BDF8)
+            val dropWidth = (w * 0.07f).coerceAtLeast(2f)
+            listOf(-0.38f, 0.38f).forEach { ox ->
+                val dx = cx + ox * r
+                val dy = cy + r * 0.46f
+                drawLine(
+                    color = dropColor,
+                    start = Offset(dx, dy),
+                    end = Offset(dx - r * 0.13f, dy + r * 0.34f),
+                    strokeWidth = dropWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+            val flakeColor = if (onLightSurface) Color(0xFF0369A1) else Color(0xFFE0F2FE)
+            val flakeStroke = (w * 0.055f).coerceAtLeast(1.5f)
+            val flakeRadius = r * 0.165f
+            val fy = cy + r * 0.68f
+            for (arm in 0 until 3) {
+                val angle = arm * PI / 3.0
+                val dx = cos(angle).toFloat() * flakeRadius
+                val dy = sin(angle).toFloat() * flakeRadius
+                drawLine(
+                    color = flakeColor,
+                    start = Offset(cx - dx, fy - dy),
+                    end = Offset(cx + dx, fy + dy),
+                    strokeWidth = flakeStroke,
+                    cap = StrokeCap.Round,
+                )
             }
         }
 

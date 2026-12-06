@@ -72,10 +72,13 @@ function mapWmoCode(code: number): { condition: WeatherCondition; label: string 
   else if (code === 1 || code === 2) { condition = 'partly-cloudy'; fallback = 'Partly Cloudy'; }
   else if (code === 3) { condition = 'cloudy'; fallback = 'Overcast'; }
   else if (code === 45 || code === 48) { condition = 'fog'; fallback = 'Fog & Mist'; }
-  else if (code >= 51 && code <= 57) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
+  else if (code === 56 || code === 57) {
+    return { condition: 'sleet', label: tr('Freezing Drizzle', 'Marznąca mżawka') };
+  }
+  else if (code >= 51 && code <= 55) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
   else if (code === 61 || code === 63 || code === 80 || code === 81) { condition = 'rain'; fallback = 'Steady Rain'; }
   else if (code === 66 || code === 67) {
-    return { condition: 'heavy-rain', label: tr('Freezing Rain', 'Marznący deszcz') };
+    return { condition: 'sleet', label: tr('Freezing Rain', 'Marznący deszcz') };
   }
   else if (code === 65 || code === 82) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
   else if (code === 71) {
@@ -98,6 +101,9 @@ function mapOwmCode(id: number, rawDesc?: string): { condition: WeatherCondition
   let fallback = 'Overcast';
   if (id >= 200 && id < 300) { condition = 'thunderstorm'; fallback = 'Thunderstorm'; }
   else if (id >= 300 && id < 400) { condition = 'drizzle'; fallback = 'Light Drizzle'; }
+  else if (id === 511 || (id >= 611 && id <= 616)) {
+    return { condition: 'sleet', label: pretty || tr('Rain & Snow', 'Śnieg z deszczem') };
+  }
   else if (id === 500 || id === 501 || id === 520 || id === 521) { condition = 'rain'; fallback = 'Rain Showers'; }
   else if (id >= 502 && id < 600) { condition = 'heavy-rain'; fallback = 'Heavy Rain'; }
   else if (id >= 600 && id < 700) {
@@ -121,7 +127,16 @@ function mapGoogleWeatherType(
   if (type.includes('THUNDER') || type.includes('HAIL')) {
     condition = 'thunderstorm';
     fallback = 'Thunderstorm';
-  } else if (type.includes('SNOW') || type.includes('SLEET') || type.includes('BLIZZARD') || type.includes('FLURR')) {
+  } else if (
+    (type.includes('RAIN') && type.includes('SNOW')) ||
+    type.includes('SLEET') ||
+    type.includes('FREEZING') ||
+    type.includes('ICE_PELLET') ||
+    type.includes('MIXED')
+  ) {
+    condition = 'sleet';
+    fallback = 'Rain & Snow';
+  } else if (type.includes('SNOW') || type.includes('BLIZZARD') || type.includes('FLURR')) {
     condition = 'snow';
     fallback = 'Snowfall';
   } else if (type.includes('HEAVY_RAIN') || type.includes('MODERATE_TO_HEAVY_RAIN') || type.includes('PERIODICALLY_HEAVY')) {
@@ -154,32 +169,37 @@ function deriveRoadCondition(
   condition: WeatherCondition = 'cloudy'
 ): RoadCondition {
   const eff = Math.max(rainMmH, peak60m * 0.75);
+  if (condition === 'sleet') return tempC <= 0 ? 'Icy' : 'Slushy';
   if (condition === 'snow') return 'Snowy';
+  if (condition === 'fog' && tempC <= 0) return 'Icy';
   if (tempC <= 0 && eff >= 0.15) return 'Icy';
   if (eff >= 7.0) return 'Standing Water';
   if (eff >= 1.8) return 'Wet';
   if (eff >= 0.15) return 'Damp';
+  if (condition === 'fog' && tempC <= 2) return 'Damp';
   return 'Dry';
 }
 
 function deriveRainHeadline(
   nowcast: RainMinutePoint[],
   cityName: string,
-  isSnow = false
+  condition: WeatherCondition = 'cloudy',
+  visibilityKm = 10
 ): {
   headline: string;
   subtext: string;
 } {
-  return deriveLocalizedRainHeadline(nowcast, cityName, isSnow);
+  return deriveLocalizedRainHeadline(nowcast, cityName, condition, visibilityKm);
 }
 
 function deriveDrivingAdvisory(
   road: RoadCondition,
   visKm: number,
   gustKmh: number,
-  tempC: number
+  tempC: number,
+  condition: WeatherCondition = 'cloudy'
 ): string {
-  return deriveLocalizedDrivingAdvisory(road, visKm, gustKmh, tempC);
+  return deriveLocalizedDrivingAdvisory(road, visKm, gustKmh, tempC, condition);
 }
 
 function formatDayShort(isoDateStr: string, idx: number): { day: string; date: string } {
@@ -414,7 +434,7 @@ function normalizeOpenMeteo(
   });
 
   const roadCondition = deriveRoadCondition(currentRainMmH, peak60m, tempC, wmo.condition);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition === 'snow');
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition, visibilityKm);
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
 
   return {
@@ -444,7 +464,7 @@ function normalizeOpenMeteo(
       rainSummarySubtext: subtext,
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65)),
-      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, wmo.condition),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -590,7 +610,7 @@ function normalizeOpenWeatherOneCall(
   });
 
   const roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, owmCond.condition);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition === 'snow');
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition, visibilityKm);
   const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
   const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
 
@@ -621,7 +641,7 @@ function normalizeOpenWeatherOneCall(
       rainSummarySubtext: subtext,
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
-      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -778,7 +798,7 @@ function normalizeOpenWeather25(
     });
 
   const roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, owmCond.condition);
-  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition === 'snow');
+  const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, owmCond.condition, visibilityKm);
   const localNow = new Date((Number(cur.dt ?? Date.now() / 1000) + tzOffsetSec) * 1000);
   const localTimeLabel = `${String(localNow.getUTCHours()).padStart(2, '0')}:${String(localNow.getUTCMinutes()).padStart(2, '0')}`;
 
@@ -809,7 +829,7 @@ function normalizeOpenWeather25(
       rainSummarySubtext: subtext,
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
-      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -1071,7 +1091,8 @@ function normalizeGoogleWeather(
   const { headline, subtext } = deriveRainHeadline(
     nowcast60m,
     baseCity.name,
-    gCond.condition === 'snow'
+    gCond.condition,
+    visibilityKm
   );
 
   let localTimeLabel = baseCity.localTimeLabel;
@@ -1119,7 +1140,7 @@ function normalizeGoogleWeather(
       rainSummarySubtext: subtext,
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
-      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+      drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, gCond.condition),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -1224,20 +1245,30 @@ function applyImgwStationOverlay(
   const liveHumidity =
     station.humidity !== null ? Math.max(1, Math.min(100, Math.round(station.humidity))) : base.current.humidity;
 
-  const isSnowy = liveTemp <= 0 || base.current.condition === 'snow';
-  const updatedCondition: WeatherCondition =
-    liveRainMmH >= 0.2 && isSnowy
-      ? 'snow'
-      : liveRainMmH >= 6.0
-      ? 'heavy-rain'
-      : liveRainMmH >= 1.2
-      ? 'rain'
-      : liveRainMmH >= 0.2
-      ? 'drizzle'
-      : base.current.condition;
+  const isSnowy = liveTemp <= -1 || (liveTemp <= 0 && base.current.condition === 'snow');
+  const isSleety =
+    liveRainMmH >= 0.2 &&
+    (base.current.condition === 'sleet' ||
+      (liveTemp >= 0 && liveTemp <= 2 && base.current.condition === 'snow') ||
+      (liveTemp >= 0 && liveTemp <= 1 && !isSnowy));
+  const updatedCondition: WeatherCondition = isSleety
+    ? 'sleet'
+    : liveRainMmH >= 0.2 && isSnowy
+    ? 'snow'
+    : liveRainMmH >= 6.0
+    ? 'heavy-rain'
+    : liveRainMmH >= 1.2
+    ? 'rain'
+    : liveRainMmH >= 0.2
+    ? 'drizzle'
+    : base.current.condition;
 
   const updatedRoad: RoadCondition =
-    updatedCondition === 'snow'
+    updatedCondition === 'sleet'
+      ? liveTemp <= 0
+        ? 'Icy'
+        : 'Slushy'
+      : updatedCondition === 'snow'
       ? 'Snowy'
       : liveRainMmH >= 0.2 && liveTemp <= 0
       ? 'Icy'
@@ -1271,6 +1302,20 @@ function applyImgwStationOverlay(
         )
       : base.nowcast60m;
 
+  const { headline: updatedHeadline, subtext: updatedSubtext } = deriveRainHeadline(
+    updatedNowcast,
+    base.name,
+    updatedCondition,
+    base.current.visibilityKm
+  );
+  const updatedAdvisory = deriveDrivingAdvisory(
+    updatedRoad,
+    base.current.visibilityKm,
+    liveGustKmh,
+    liveTemp,
+    updatedCondition
+  );
+
   return {
     ...base,
     dataSource: 'imgw',
@@ -1281,9 +1326,16 @@ function applyImgwStationOverlay(
       highC: Math.max(base.current.highC, liveTemp),
       lowC: Math.min(base.current.lowC, liveTemp),
       condition: updatedCondition,
+      conditionLabel:
+        updatedCondition === base.current.condition
+          ? base.current.conditionLabel
+          : translateCondition(updatedCondition),
       rainRateMmH: liveRainMmH,
+      rainSummaryHeadline: updatedHeadline,
+      rainSummarySubtext: updatedSubtext,
       roadCondition: updatedRoad,
       wiperRecommendation: updatedWipers,
+      drivingAdvisory: updatedAdvisory,
       windKmh: liveWindKmh,
       windGustKmh: liveGustKmh,
       windDirection: liveWindDir,

@@ -30,6 +30,7 @@ object AppStrings {
                 WeatherCondition.DRIZZLE -> "Light Drizzle"
                 WeatherCondition.RAIN -> "Steady Rain"
                 WeatherCondition.HEAVY_RAIN -> "Heavy Rain"
+                WeatherCondition.SLEET -> "Rain & Snow"
                 WeatherCondition.SNOW -> "Snowfall"
                 WeatherCondition.THUNDERSTORM -> "Thunderstorm"
                 WeatherCondition.FOG -> "Fog & Mist"
@@ -42,6 +43,7 @@ object AppStrings {
             WeatherCondition.DRIZZLE -> "Lekka mżawka"
             WeatherCondition.RAIN -> "Opady deszczu"
             WeatherCondition.HEAVY_RAIN -> "Silny deszcz"
+            WeatherCondition.SLEET -> "Śnieg z deszczem"
             WeatherCondition.SNOW -> "Opady śniegu"
             WeatherCondition.THUNDERSTORM -> "Burza"
             WeatherCondition.FOG -> "Mgła i zamglenia"
@@ -55,6 +57,7 @@ object AppStrings {
             "Damp" -> "Wilgotna"
             "Wet" -> "Mokra"
             "Standing Water" -> "Kałuże"
+            "Slushy" -> "Błoto pośniegowe"
             "Snowy" -> "Zaśnieżona"
             "Icy" -> "Oblodzona"
             else -> road
@@ -84,6 +87,7 @@ object AppStrings {
     }
 
     fun visibilityStatus(visKm: Double): String = when {
+        visKm < 1.0 -> tr("Very Low", "Bardzo słaba")
         visKm < 5.0 -> tr("Reduced", "Ograniczona")
         visKm < 9.0 -> tr("Moderate", "Umiarkowana")
         else -> tr("Clear", "Dobra")
@@ -156,10 +160,23 @@ object AppStrings {
             headline.startsWith("Fetching live") -> "Pobieranie prognozy na żywo…"
             headline.equals("No rain expected this hour", ignoreCase = true) -> "Brak deszczu w tej godzinie"
             headline.equals("No snow expected this hour", ignoreCase = true) -> "Brak śniegu w tej godzinie"
+            headline.equals("Dense fog · low visibility", ignoreCase = true) -> "Gęsta mgła · słaba widoczność"
+            headline.equals("Fog · reduced visibility", ignoreCase = true) -> "Mgła · ograniczona widoczność"
+            headline.equals("Rain & snow mix possible", ignoreCase = true) -> "Możliwy śnieg z deszczem"
+            headline.equals("Steady rain & snow this hour", ignoreCase = true) -> "Ciągły śnieg z deszczem"
+            headline.equals("Heavy rain & snow this hour", ignoreCase = true) -> "Silny śnieg z deszczem"
             headline.equals("Steady rain for the next hour", ignoreCase = true) -> "Ciągły deszcz przez godzinę"
             headline.equals("Heavy rain for the next hour", ignoreCase = true) -> "Silny deszcz przez godzinę"
             headline.equals("Steady snow for the next hour", ignoreCase = true) -> "Ciągły śnieg przez godzinę"
             headline.equals("Heavy snow for the next hour", ignoreCase = true) -> "Silny śnieg przez godzinę"
+            headline.startsWith("Rain & snow in ") -> {
+                val mins = headline.removePrefix("Rain & snow in ").removeSuffix(" min")
+                "Śnieg z deszczem za $mins min"
+            }
+            headline.startsWith("Rain & snow ending in ") -> {
+                val mins = headline.removePrefix("Rain & snow ending in ").removeSuffix(" min")
+                "Koniec śniegu z deszczem za $mins min"
+            }
             headline.startsWith("Snow starting in ") -> {
                 val mins = headline.removePrefix("Snow starting in ").removeSuffix(" min")
                 "Śnieg za $mins min"
@@ -199,16 +216,41 @@ object AppStrings {
         startMin: Int?,
         endMin: Int?,
         cityName: String,
-        isSnow: Boolean = false,
+        condition: WeatherCondition = WeatherCondition.CLOUDY,
+        visibilityKm: Double = 10.0,
     ): Pair<String, String> {
+        val isSnow = condition == WeatherCondition.SNOW
+        val isSleet = condition == WeatherCondition.SLEET
+        val isFog = condition == WeatherCondition.FOG
+
         if (peak < 0.15) {
-            return if (isSnow) {
-                tr("Light snow flurries possible", "Możliwy przelotny śnieg") to tr(
+            return when {
+                isFog && visibilityKm < 1.0 -> tr(
+                    "Dense fog · low visibility",
+                    "Gęsta mgła · słaba widoczność",
+                ) to tr(
+                    String.format(Locale.US, "Visibility %.1f km across %s; use fog lights and reduce speed.", visibilityKm, cityName),
+                    String.format(Locale.US, "Widoczność %.1f km w %s; włącz światła przeciwmgłowe i zwolnij.", visibilityKm, cityName),
+                )
+                isFog -> tr(
+                    "Fog · reduced visibility",
+                    "Mgła · ograniczona widoczność",
+                ) to tr(
+                    String.format(Locale.US, "Visibility %.1f km across %s; use dipped headlights and widen distance.", visibilityKm, cityName),
+                    String.format(Locale.US, "Widoczność %.1f km w %s; włącz światła mijania i zachowaj dystans.", visibilityKm, cityName),
+                )
+                isSleet -> tr(
+                    "Rain & snow mix possible",
+                    "Możliwy śnieg z deszczem",
+                ) to tr(
+                    "Wet slush and slick patches possible across $cityName.",
+                    "Możliwe błoto pośniegowe i śliska nawierzchnia w $cityName.",
+                )
+                isSnow -> tr("Light snow flurries possible", "Możliwy przelotny śnieg") to tr(
                     "Cold conditions across $cityName; watch for slick patches.",
                     "Zimowe warunki w $cityName; uwaga na śliskie odcinki.",
                 )
-            } else {
-                tr(
+                else -> tr(
                     "No rain expected this hour",
                     "Brak deszczu w tej godzinie",
                 ) to tr(
@@ -219,14 +261,26 @@ object AppStrings {
         }
         if (cur < 0.15) {
             val s = startMin ?: 15
-            return (if (isSnow) tr("Snow starting in $s min", "Śnieg za $s min") else tr("Rain starting in $s min", "Deszcz za $s min")) to tr(
+            val startHeadline = when {
+                isSleet -> tr("Rain & snow in $s min", "Śnieg z deszczem za $s min")
+                isSnow -> tr("Snow starting in $s min", "Śnieg za $s min")
+                else -> tr("Rain starting in $s min", "Deszcz za $s min")
+            }
+            return startHeadline to tr(
                 String.format(Locale.US, "Peaking around %.1f mm/h near +%dm.", peak, peakOffset),
                 String.format(Locale.US, "Maks. około %.1f mm/h w okolicach +%dm.", peak, peakOffset),
             )
         }
         if (endMin != null) {
-            return if (isSnow) {
-                if (isPolish) {
+            return when {
+                isSleet -> if (isPolish) {
+                    "Koniec śniegu z deszczem za $endMin min" to
+                        String.format(Locale.US, "Opady słabną z %.1f mm/h; uwaga na błoto pośniegowe.", cur)
+                } else {
+                    "Rain & snow ending in $endMin min" to
+                        String.format(Locale.US, "Tapering from %.1f mm/h; watch for wet slush after +%dm.", cur, endMin)
+                }
+                isSnow -> if (isPolish) {
                     "Koniec śniegu za $endMin min" to
                         String.format(Locale.US, "Opady słabną z %.1f mm/h; spokojniej po +%dm.", cur, endMin)
                 } else {
@@ -234,14 +288,25 @@ object AppStrings {
                     "$prefix ending in $endMin min" to
                         String.format(Locale.US, "Tapering from %.1f mm/h; easing after +%dm.", cur, endMin)
                 }
-            } else if (isPolish) {
-                val prefix = if (cur >= 2.2) "Koniec deszczu" else "Koniec mżawki"
-                "$prefix za $endMin min" to
-                    String.format(Locale.US, "Słabnie z %.1f mm/h; suchsze drogi po +%dm.", cur, endMin)
+                isPolish -> {
+                    val prefix = if (cur >= 2.2) "Koniec deszczu" else "Koniec mżawki"
+                    "$prefix za $endMin min" to
+                        String.format(Locale.US, "Słabnie z %.1f mm/h; suchsze drogi po +%dm.", cur, endMin)
+                }
+                else -> {
+                    val prefix = if (cur >= 2.2) "Rain" else "Light rain"
+                    "$prefix ending in $endMin min" to
+                        String.format(Locale.US, "Tapering from %.1f mm/h; drier roads after +%dm.", cur, endMin)
+                }
+            }
+        }
+        if (isSleet) {
+            return if (isPolish) {
+                (if (peak >= 3.5) "Silny śnieg z deszczem" else "Ciągły śnieg z deszczem") to
+                    String.format(Locale.US, "Opady mieszane do %.1f mm/h w %s; śliska nawierzchnia.", peak, cityName)
             } else {
-                val prefix = if (cur >= 2.2) "Rain" else "Light rain"
-                "$prefix ending in $endMin min" to
-                    String.format(Locale.US, "Tapering from %.1f mm/h; drier roads after +%dm.", cur, endMin)
+                (if (peak >= 3.5) "Heavy rain & snow this hour" else "Steady rain & snow this hour") to
+                    String.format(Locale.US, "Mixed sleet peaking around %.1f mm/h across %s.", peak, cityName)
             }
         }
         if (isSnow) {
@@ -262,10 +327,32 @@ object AppStrings {
         }
     }
 
-    fun deriveDrivingAdvisory(road: String, visKm: Double, gustKmh: Int, tempC: Int): String = when {
+    fun deriveDrivingAdvisory(
+        road: String,
+        visKm: Double,
+        gustKmh: Int,
+        tempC: Int,
+        condition: WeatherCondition = WeatherCondition.CLOUDY,
+    ): String = when {
         road == "Icy" -> tr(
             "Icy road surface; watch for black ice on bridges and reduce speed.",
             "Oblodzona nawierzchnia; uwaga na gołoledź na mostach, zwolnij.",
+        )
+        condition == WeatherCondition.SLEET || road == "Slushy" -> tr(
+            "Rain & snow mix with wet slush; high skid risk, slow down and keep extra distance.",
+            "Śnieg z deszczem i błoto pośniegowe; wysokie ryzyko poślizgu, zwolnij i zachowaj dystans.",
+        )
+        condition == WeatherCondition.FOG && tempC <= 0 -> tr(
+            String.format(Locale.US, "Freezing fog (%.1f km vis); use fog lights and watch for black ice.", visKm),
+            String.format(Locale.US, "Marznąca mgła (widoczność %.1f km); użyj świateł przeciwmgłowych, uwaga na gołoledź.", visKm),
+        )
+        condition == WeatherCondition.FOG && visKm < 1.0 -> tr(
+            String.format(Locale.US, "Dense fog (%.1f km vis); use fog lights, slow down and widen distance.", visKm),
+            String.format(Locale.US, "Gęsta mgła (widoczność %.1f km); włącz światła przeciwmgłowe, zwolnij i zachowaj odstęp.", visKm),
+        )
+        condition == WeatherCondition.FOG -> tr(
+            String.format(Locale.US, "Fog & mist (%.1f km vis); use dipped headlights and watch for slowdowns.", visKm),
+            String.format(Locale.US, "Mgła i zamglenia (widoczność %.1f km); włącz światła mijania i zachowaj dystans.", visKm),
         )
         road == "Snowy" -> tr(
             "Snow-covered roads; reduce speed and allow longer braking distance.",
@@ -279,9 +366,13 @@ object AppStrings {
             "Heavy spray and pooling risk; reduce expressway speed.",
             "Dużo wody na jezdni i ryzyko aquaplaningu; zwolnij.",
         )
+        visKm < 1.0 -> tr(
+            String.format(Locale.US, "Very low visibility (%.1f km); use fog lights and reduce speed.", visKm),
+            String.format(Locale.US, "Bardzo słaba widoczność (%.1f km); włącz światła przeciwmgłowe i zwolnij.", visKm),
+        )
         visKm < 3.5 -> tr(
             String.format(Locale.US, "Reduced visibility (%.1f km); use dipped headlights.", visKm),
-            String.format(Locale.US, "Ograniczona widoczność (%.1f km); zachowaj dystans.", visKm),
+            String.format(Locale.US, "Ograniczona widoczność (%.1f km); włącz światła mijania i zachowaj dystans.", visKm),
         )
         gustKmh >= 45 -> tr(
             "Strong crosswind gusts up to $gustKmh km/h on bridges and open roads.",

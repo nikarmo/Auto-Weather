@@ -67,8 +67,12 @@ function getHeroSkyClasses(condition: WeatherCondition): string {
       return 'from-[#1B3A63] via-[#214B7D] to-[#162D4E] text-white';
     case 'drizzle':
       return 'from-[#28486B] via-[#315880] to-[#1D3550] text-white';
+    case 'sleet':
+      return 'from-[#1F3654] via-[#2E4E73] to-[#17273D] text-white';
     case 'snow':
       return 'from-[#274263] via-[#3A5D85] to-[#1E324B] text-white';
+    case 'fog':
+      return 'from-[#3B4D5E] via-[#51667A] to-[#293746] text-white';
     case 'clear':
       return 'from-[#1E63B8] via-[#2A7AD4] to-[#1A4E94] text-white';
     case 'partly-cloudy':
@@ -98,8 +102,9 @@ export function DashboardView({
   onNavigate,
 }: DashboardViewProps) {
   const { current } = city;
-  const showRainStreaks = isRainyCondition(current.condition);
-  const showSnowFlakes = current.condition === 'snow';
+  const showRainStreaks = isRainyCondition(current.condition) || current.condition === 'sleet';
+  const showSnowFlakes = current.condition === 'snow' || current.condition === 'sleet';
+  const showFogBands = current.condition === 'fog';
   const nextRainHours = city.hourly.slice(0, 6);
 
   return (
@@ -132,7 +137,7 @@ export function DashboardView({
             </div>
           )}
 
-          {/* Subtle falling snow dots when snowing */}
+          {/* Subtle falling snow dots when snowing or sleet */}
           {showSnowFlakes && (
             <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
               {RAIN_STREAKS.map((streak, i) => (
@@ -144,6 +149,31 @@ export function DashboardView({
                       left: streak.left,
                       '--dur': `${2.4 + (i % 3) * 0.5}s`,
                       '--delay': streak.delay,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Subtle drifting mist bands when foggy */}
+          {showFogBands && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              {[
+                { top: '20%', left: '-6%', width: '82%', dur: '10s', delay: '0s', opacity: 'bg-slate-200/18' },
+                { top: '46%', left: '14%', width: '88%', dur: '12s', delay: '-3s', opacity: 'bg-slate-100/22' },
+                { top: '72%', left: '-4%', width: '86%', dur: '11s', delay: '-6s', opacity: 'bg-slate-200/16' },
+              ].map((band, i) => (
+                <span
+                  key={i}
+                  className={`fog-band absolute h-10 rounded-full blur-md ${band.opacity}`}
+                  style={
+                    {
+                      top: band.top,
+                      left: band.left,
+                      width: band.width,
+                      '--dur': band.dur,
+                      '--delay': band.delay,
                     } as React.CSSProperties
                   }
                 />

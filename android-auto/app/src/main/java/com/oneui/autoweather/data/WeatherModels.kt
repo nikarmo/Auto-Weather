@@ -9,6 +9,7 @@ enum class WeatherCondition {
     DRIZZLE,
     RAIN,
     HEAVY_RAIN,
+    SLEET,
     SNOW,
     THUNDERSTORM,
     FOG,

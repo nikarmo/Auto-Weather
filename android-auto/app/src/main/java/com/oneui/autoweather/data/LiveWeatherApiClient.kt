@@ -404,8 +404,14 @@ object LiveWeatherApiClient {
         val liveWindDir = nearest.windDirDeg?.let { degToCompass(it.toDouble()) } ?: baseForecast.windDirection
         val liveHumidity = nearest.humidity?.coerceIn(1, 100) ?: baseForecast.humidity
 
-        val isSnowy = liveTemp <= 0 || baseForecast.condition == WeatherCondition.SNOW
+        val isSnowy = liveTemp <= -1 || (liveTemp <= 0 && baseForecast.condition == WeatherCondition.SNOW)
+        val isSleety = liveRainMmH >= 0.2 && (
+            baseForecast.condition == WeatherCondition.SLEET ||
+                (liveTemp in 0..2 && baseForecast.condition == WeatherCondition.SNOW) ||
+                (liveTemp in 0..1 && !isSnowy)
+            )
         val updatedCondition = when {
+            isSleety -> WeatherCondition.SLEET
             liveRainMmH >= 0.2 && isSnowy -> WeatherCondition.SNOW
             liveRainMmH >= 6.0 -> WeatherCondition.HEAVY_RAIN
             liveRainMmH >= 1.2 -> WeatherCondition.RAIN
@@ -413,6 +419,7 @@ object LiveWeatherApiClient {
             else -> baseForecast.condition
         }
         val updatedRoad = when {
+            updatedCondition == WeatherCondition.SLEET -> if (liveTemp <= 0) "Icy" else "Slushy"
             updatedCondition == WeatherCondition.SNOW -> "Snowy"
             liveRainMmH >= 0.2 && liveTemp <= 0 -> "Icy"
             liveRainMmH >= 5.5 -> "Standing Water"
@@ -442,14 +449,36 @@ object LiveWeatherApiClient {
             baseForecast.nowcast60m
         }
 
+        val (updatedHeadline, updatedSubtext) = deriveRainHeadline(
+            updatedNowcast,
+            baseForecast.name,
+            updatedCondition,
+            baseForecast.visibilityKm,
+        )
+        val updatedAdvisory = deriveDrivingAdvisory(
+            updatedRoad,
+            baseForecast.visibilityKm,
+            liveGustKmh,
+            liveTemp,
+            updatedCondition,
+        )
+
         return baseForecast.copy(
             tempC = liveTemp,
             highC = max(baseForecast.highC, liveTemp),
             lowC = min(baseForecast.lowC, liveTemp),
             condition = updatedCondition,
+            conditionLabel = if (updatedCondition == baseForecast.condition) {
+                baseForecast.conditionLabel
+            } else {
+                AppStrings.conditionLabel(updatedCondition)
+            },
             rainRateMmH = (liveRainMmH * 10.0).roundToInt() / 10.0,
+            rainSummaryHeadline = updatedHeadline,
+            rainSummarySubtext = updatedSubtext,
             roadCondition = updatedRoad,
             wiperRecommendation = updatedWipers,
+            drivingAdvisory = updatedAdvisory,
             windKmh = liveWindKmh,
             windGustKmh = liveGustKmh,
             windDirection = liveWindDir,
@@ -638,7 +667,7 @@ object LiveWeatherApiClient {
         }
 
         val road = deriveRoadCondition(currentRain, peak60m, tempC, condition)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
         return baseCity.copy(
             tempC = tempC,
@@ -652,7 +681,7 @@ object LiveWeatherApiClient {
             rainSummarySubtext = subtext,
             roadCondition = road,
             wiperRecommendation = deriveWiper(max(currentRain, peak60m * 0.65)),
-            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC),
+            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
             windGustKmh = windGustKmh,
@@ -800,7 +829,7 @@ object LiveWeatherApiClient {
         }
 
         val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
         return baseCity.copy(
             tempC = tempC,
@@ -814,7 +843,7 @@ object LiveWeatherApiClient {
             rainSummarySubtext = subtext,
             roadCondition = road,
             wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
-            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC),
+            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
             windGustKmh = windGustKmh,
@@ -945,7 +974,7 @@ object LiveWeatherApiClient {
         }
 
         val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition == WeatherCondition.SNOW)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
         return baseCity.copy(
             tempC = tempC,
@@ -959,7 +988,7 @@ object LiveWeatherApiClient {
             rainSummarySubtext = subtext,
             roadCondition = road,
             wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
-            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC),
+            drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
             windGustKmh = windGustKmh,
@@ -1409,7 +1438,7 @@ object LiveWeatherApiClient {
         }
 
         val roadCondition = deriveRoadCondition(curRain1h, peak60m, tempC, cond)
-        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, cond == WeatherCondition.SNOW)
+        val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, cond, visibilityKm)
         val highC = dailyList.firstOrNull()?.highC ?: (tempC + 2)
         val lowC = dailyList.firstOrNull()?.lowC ?: (tempC - 2)
 
@@ -1425,7 +1454,7 @@ object LiveWeatherApiClient {
             rainSummarySubtext = subtext,
             roadCondition = roadCondition,
             wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
-            drivingAdvisory = deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC),
+            drivingAdvisory = deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, cond),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
             windGustKmh = windGustKmh,
@@ -1512,9 +1541,10 @@ object LiveWeatherApiClient {
         code == 1 || code == 2 -> WeatherCondition.PARTLY_CLOUDY to AppStrings.tr("Partly Cloudy", "Częściowe zachmurzenie")
         code == 3 -> WeatherCondition.CLOUDY to AppStrings.tr("Overcast", "Pochmurno")
         code == 45 || code == 48 -> WeatherCondition.FOG to AppStrings.tr("Fog & Mist", "Mgła i zamglenia")
-        code in 51..57 -> WeatherCondition.DRIZZLE to AppStrings.tr("Light Drizzle", "Lekka mżawka")
+        code == 56 || code == 57 -> WeatherCondition.SLEET to AppStrings.tr("Freezing Drizzle", "Marznąca mżawka")
+        code in 51..55 -> WeatherCondition.DRIZZLE to AppStrings.tr("Light Drizzle", "Lekka mżawka")
         code == 61 || code == 63 || code == 80 || code == 81 -> WeatherCondition.RAIN to AppStrings.tr("Steady Rain", "Opady deszczu")
-        code == 66 || code == 67 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Freezing Rain", "Marznący deszcz")
+        code == 66 || code == 67 -> WeatherCondition.SLEET to AppStrings.tr("Freezing Rain", "Marznący deszcz")
         code == 65 || code == 82 -> WeatherCondition.HEAVY_RAIN to AppStrings.tr("Heavy Rain", "Silny deszcz")
         code == 71 -> WeatherCondition.SNOW to AppStrings.tr("Light Snow", "Lekki śnieg")
         code == 73 || code == 77 || code == 85 -> WeatherCondition.SNOW to AppStrings.tr("Snowfall", "Opady śniegu")
@@ -1530,6 +1560,7 @@ object LiveWeatherApiClient {
         val cond = when {
             id in 200..299 -> WeatherCondition.THUNDERSTORM
             id in 300..399 -> WeatherCondition.DRIZZLE
+            id == 511 || id in 611..616 -> WeatherCondition.SLEET
             id == 500 || id == 501 || id == 520 || id == 521 -> WeatherCondition.RAIN
             id in 502..599 -> WeatherCondition.HEAVY_RAIN
             id in 600..699 -> WeatherCondition.SNOW
@@ -1548,7 +1579,12 @@ object LiveWeatherApiClient {
         }.orEmpty()
         val cond = when {
             type.contains("THUNDER") || type.contains("HAIL") -> WeatherCondition.THUNDERSTORM
-            type.contains("SNOW") || type.contains("SLEET") || type.contains("BLIZZARD") || type.contains("FLURR") ->
+            (type.contains("RAIN") && type.contains("SNOW")) ||
+                type.contains("SLEET") ||
+                type.contains("FREEZING") ||
+                type.contains("ICE_PELLET") ||
+                type.contains("MIXED") -> WeatherCondition.SLEET
+            type.contains("SNOW") || type.contains("BLIZZARD") || type.contains("FLURR") ->
                 WeatherCondition.SNOW
             type.contains("HEAVY_RAIN") || type.contains("MODERATE_TO_HEAVY_RAIN") || type.contains("PERIODICALLY_HEAVY") ->
                 WeatherCondition.HEAVY_RAIN
@@ -1595,11 +1631,14 @@ object LiveWeatherApiClient {
     ): String {
         val eff = max(curRate, peak60m * 0.75)
         return when {
+            condition == WeatherCondition.SLEET -> if (tempC <= 0) "Icy" else "Slushy"
             condition == WeatherCondition.SNOW -> "Snowy"
+            condition == WeatherCondition.FOG && tempC <= 0 -> "Icy"
             tempC <= 0 && eff >= 0.15 -> "Icy"
             eff >= 7.0 -> "Standing Water"
             eff >= 1.8 -> "Wet"
             eff >= 0.15 -> "Damp"
+            condition == WeatherCondition.FOG && tempC <= 2 -> "Damp"
             else -> "Dry"
         }
     }
@@ -1607,7 +1646,8 @@ object LiveWeatherApiClient {
     private fun deriveRainHeadline(
         nowcast: List<RainMinutePoint>,
         cityName: String,
-        isSnow: Boolean = false,
+        condition: WeatherCondition = WeatherCondition.CLOUDY,
+        visibilityKm: Double = 10.0,
     ): Pair<String, String> {
         val cur = nowcast.firstOrNull()?.mmPerHour ?: 0.0
         val peakPt = nowcast.maxByOrNull { it.mmPerHour }
@@ -1621,12 +1661,18 @@ object LiveWeatherApiClient {
             startMin = startMin,
             endMin = endMin,
             cityName = cityName,
-            isSnow = isSnow,
+            condition = condition,
+            visibilityKm = visibilityKm,
         )
     }
 
-    private fun deriveDrivingAdvisory(road: String, visKm: Double, gustKmh: Int, tempC: Int): String =
-        AppStrings.deriveDrivingAdvisory(road, visKm, gustKmh, tempC)
+    private fun deriveDrivingAdvisory(
+        road: String,
+        visKm: Double,
+        gustKmh: Int,
+        tempC: Int,
+        condition: WeatherCondition = WeatherCondition.CLOUDY,
+    ): String = AppStrings.deriveDrivingAdvisory(road, visKm, gustKmh, tempC, condition)
 
     private fun computeRainWindow(slots: List<DayRainSlot>): String {
         val wet = slots.filter { it.mmPerHour >= 0.12 || it.rainChance >= 45 }

@@ -664,7 +664,9 @@ class OneUiCarSurfaceRenderer(
                 WeatherCondition.HEAVY_RAIN -> Triple("#162B4D", "#1E3A66", "#101E35")
                 WeatherCondition.RAIN -> Triple("#1C4070", "#22518A", "#152E52")
                 WeatherCondition.DRIZZLE -> Triple("#27496E", "#2F5A87", "#1C3552")
+                WeatherCondition.SLEET -> Triple("#1F3654", "#2E4E73", "#17273D")
                 WeatherCondition.SNOW -> Triple("#253F5E", "#365880", "#1B2E45")
+                WeatherCondition.FOG -> Triple("#3B4D5E", "#51667A", "#293746")
                 WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#1E63B8", "#2B7BD6", "#184A8C")
                 else -> Triple("#2E435C", "#3A5270", "#203045")
             }
@@ -674,7 +676,9 @@ class OneUiCarSurfaceRenderer(
                 WeatherCondition.HEAVY_RAIN -> Triple("#1E4B8A", "#2563B5", "#193A6B")
                 WeatherCondition.RAIN -> Triple("#2563C2", "#347CE0", "#1E4E99")
                 WeatherCondition.DRIZZLE -> Triple("#316AA6", "#4284C9", "#28578A")
+                WeatherCondition.SLEET -> Triple("#2D5687", "#3F70A8", "#224269")
                 WeatherCondition.SNOW -> Triple("#385E8A", "#4C7BB0", "#2B4A6E")
+                WeatherCondition.FOG -> Triple("#5A728A", "#738DA6", "#445A70")
                 WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> Triple("#2675E0", "#3B95F7", "#1D5BB3")
                 else -> Triple("#476282", "#587699", "#374F6B")
             }
@@ -701,8 +705,10 @@ class OneUiCarSurfaceRenderer(
             city.condition == WeatherCondition.HEAVY_RAIN ||
             city.condition == WeatherCondition.DRIZZLE ||
             city.condition == WeatherCondition.THUNDERSTORM
+        val isSleet = city.condition == WeatherCondition.SLEET
         val isSnowy = city.condition == WeatherCondition.SNOW
-        if (isRainy) {
+        val isFoggy = city.condition == WeatherCondition.FOG
+        if (isRainy || isSleet) {
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -710,7 +716,11 @@ class OneUiCarSurfaceRenderer(
                 strokeWidth = m.u(1.6f).coerceAtLeast(1.2f)
                 strokeCap = Paint.Cap.ROUND
             }
-            val count = if (city.condition == WeatherCondition.HEAVY_RAIN || city.condition == WeatherCondition.THUNDERSTORM) 10 else 6
+            val count = when {
+                city.condition == WeatherCondition.HEAVY_RAIN || city.condition == WeatherCondition.THUNDERSTORM -> 10
+                isSleet -> 5
+                else -> 6
+            }
             for (i in 0 until count) {
                 val sx = rect.left + ((i + 0.5f) / count) * rect.width()
                 val speed = 1.1f + (i % 3) * 0.35f
@@ -718,6 +728,20 @@ class OneUiCarSurfaceRenderer(
                 val sy = rect.top + progress * rect.height()
                 val len = m.u(16f).coerceAtLeast(10f)
                 canvas.drawLine(sx, sy, sx - len * 0.25f, sy + len, streakPaint)
+            }
+            if (isSleet) {
+                val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(120, 224, 242, 254)
+                }
+                for (i in 0 until 6) {
+                    val speed = 0.52f + (i % 3) * 0.18f
+                    val progress = ((animTick * speed + i * 0.31f + 0.2f) % 1.18f) - 0.09f
+                    val sway = sin((animTick * 2.0 + i * 1.4)).toFloat() * m.u(7f)
+                    val sx = rect.left + ((i + 0.35f) / 6f) * rect.width() + sway
+                    val sy = rect.top + progress * rect.height()
+                    val flakeR = m.u(2.2f + (i % 2) * 0.8f).coerceAtLeast(1.8f)
+                    canvas.drawCircle(sx, sy, flakeR, snowPaint)
+                }
             }
             canvas.restore()
         } else if (isSnowy) {
@@ -735,6 +759,40 @@ class OneUiCarSurfaceRenderer(
                 val sy = rect.top + progress * rect.height()
                 val flakeR = m.u(2.4f + (i % 3) * 0.8f).coerceAtLeast(2f)
                 canvas.drawCircle(sx, sy, flakeR, snowPaint)
+            }
+            canvas.restore()
+        } else if (isFoggy) {
+            canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
+            val bands = listOf(
+                Triple(0.24f, 0.72f, 34),
+                Triple(0.46f, 0.84f, 44),
+                Triple(0.68f, 0.78f, 38),
+                Triple(0.86f, 0.90f, 30),
+            )
+            bands.forEachIndexed { idx, (yFrac, widthFrac, alpha) ->
+                val bandW = rect.width() * widthFrac
+                val bandH = (rect.height() * 0.13f).coerceIn(m.u(12f), m.u(26f))
+                val drift = sin((animTick * 0.65 + idx * 1.5)).toFloat() * rect.width() * 0.08f
+                val bx = rect.left + (rect.width() - bandW) * (if (idx % 2 == 0) 0.22f else 0.78f) + drift
+                val by = rect.top + rect.height() * yFrac - bandH * 0.5f
+                val mistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        bx,
+                        by,
+                        bx + bandW,
+                        by,
+                        intArrayOf(
+                            Color.argb(0, 226, 232, 240),
+                            Color.argb(alpha, 226, 232, 240),
+                            Color.argb(alpha, 241, 245, 249),
+                            Color.argb(0, 226, 232, 240),
+                        ),
+                        floatArrayOf(0f, 0.25f, 0.75f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRoundRect(RectF(bx, by, bx + bandW, by + bandH), bandH * 0.5f, bandH * 0.5f, mistPaint)
             }
             canvas.restore()
         }
@@ -976,10 +1034,15 @@ class OneUiCarSurfaceRenderer(
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val roadAccent = when (city.roadCondition) {
-            "Icy", "Standing Water" -> theme.warnStatus
+            "Icy", "Standing Water", "Slushy" -> theme.warnStatus
             "Snowy", "Wet" -> theme.rainAccent
             "Damp" -> Color.parseColor("#2563EB")
             else -> theme.dryStatus
+        }
+        val visAccent = when {
+            city.visibilityKm < 1.5 || (city.condition == WeatherCondition.FOG && city.visibilityKm < 4.0) -> theme.warnStatus
+            city.visibilityKm < 4.0 || city.condition == WeatherCondition.FOG -> theme.rainAccent
+            else -> theme.textPrimary
         }
         val visStatus = AppStrings.visibilityStatus(city.visibilityKm)
         val windDir = AppStrings.windDir(city.windDirection)
@@ -996,7 +1059,7 @@ class OneUiCarSurfaceRenderer(
                 AppStrings.roadCondition(city.roadCondition),
                 "${AppStrings.tr("Wipers", "Wycieraczki")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
             ) to roadAccent,
-            Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to theme.textPrimary,
+            Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to visAccent,
             Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to theme.textPrimary,
             Triple(
                 AppStrings.tr("Humidity", "Wilgotność"),
@@ -1022,7 +1085,7 @@ class OneUiCarSurfaceRenderer(
                 typeface = boldTypeface
             }
             val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (idx == 0) accent else theme.textPrimary
+                color = accent
                 textSize = (tileH * 0.365f).coerceIn(m.sp(21.5f, 18f), m.sp(33.5f, 26f))
                 typeface = boldTypeface
             }
@@ -1136,7 +1199,7 @@ class OneUiCarSurfaceRenderer(
             val lbl = compactHourLabel(slot.time, narrowSlot)
             drawFittedText(canvas, lbl, cx, timeY, timePaint, slotW - m.u(6f), m.sp(12f, 11f))
 
-            val glyphYOffset = if (slot.condition == WeatherCondition.CLOUDY || slot.condition == WeatherCondition.FOG) {
+            val glyphYOffset = if (slot.condition == WeatherCondition.CLOUDY) {
                 glyphSize * 0.06f
             } else {
                 0f
@@ -1852,11 +1915,13 @@ class OneUiCarSurfaceRenderer(
             else -> AppStrings.wiperSpeed("Off")
         }
         val roadStatus = when {
+            day.condition == WeatherCondition.SLEET -> AppStrings.tr("Sleet & Slush", "Śnieg z deszczem")
             day.condition == WeatherCondition.SNOW -> AppStrings.tr("Snowy Roads", "Zaśnieżona droga")
             day.lowC <= 0 && day.rainTotalMm >= 0.3 -> AppStrings.tr("Icy Risk", "Ryzyko oblodzenia")
             day.rainTotalMm >= 20.0 -> AppStrings.tr("Standing Water", "Kałuże na jezdni")
             day.rainTotalMm >= 4.0 -> AppStrings.tr("Wet Roads", "Mokra nawierzchnia")
             day.rainTotalMm >= 0.3 -> AppStrings.tr("Damp Roads", "Wilgotna droga")
+            day.condition == WeatherCondition.FOG -> AppStrings.tr("Fog · Low Vis.", "Mgła · słaba wid.")
             else -> AppStrings.tr("Dry Roads", "Sucha droga")
         }
         val peakHourText = if (peakRate >= 0.15 && peakSlot != null) {
@@ -2573,6 +2638,29 @@ class OneUiCarSurfaceRenderer(
             cloudPaint,
         )
 
+        if (condition == WeatherCondition.FOG) {
+            val fogStroke = (size * 0.068f).coerceAtLeast(1.8f)
+            val fogBase = if (onLightSurface) Color.parseColor("#64748B") else Color.parseColor("#CBD5E1")
+            val bar1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = fogBase
+                strokeWidth = fogStroke
+                strokeCap = Paint.Cap.ROUND
+            }
+            val bar2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(if (onLightSurface) 205 else 210, Color.red(fogBase), Color.green(fogBase), Color.blue(fogBase))
+                strokeWidth = fogStroke
+                strokeCap = Paint.Cap.ROUND
+            }
+            val bar3 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(if (onLightSurface) 150 else 160, Color.red(fogBase), Color.green(fogBase), Color.blue(fogBase))
+                strokeWidth = fogStroke
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(cx - r * 0.58f, cy + r * 0.50f, cx + r * 0.58f, cy + r * 0.50f, bar1)
+            canvas.drawLine(cx - r * 0.44f, cy + r * 0.70f, cx + r * 0.50f, cy + r * 0.70f, bar2)
+            canvas.drawLine(cx - r * 0.30f, cy + r * 0.90f, cx + r * 0.34f, cy + r * 0.90f, bar3)
+        }
+
         if (condition == WeatherCondition.DRIZZLE ||
             condition == WeatherCondition.RAIN ||
             condition == WeatherCondition.HEAVY_RAIN ||
@@ -2589,6 +2677,32 @@ class OneUiCarSurfaceRenderer(
                 val dx = cx + ox * r
                 val dy = cy + r * 0.46f
                 canvas.drawLine(dx, dy, dx - r * 0.14f, dy + r * 0.34f, dropPaint)
+            }
+        }
+
+        if (condition == WeatherCondition.SLEET) {
+            val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (onLightSurface) "#0284C7" else "#38BDF8")
+                strokeWidth = (size * 0.068f).coerceAtLeast(1.8f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            listOf(-0.38f, 0.38f).forEach { ox ->
+                val dx = cx + ox * r
+                val dy = cy + r * 0.46f
+                canvas.drawLine(dx, dy, dx - r * 0.13f, dy + r * 0.34f, dropPaint)
+            }
+            val flakePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(if (onLightSurface) "#0369A1" else "#E0F2FE")
+                strokeWidth = (size * 0.055f).coerceAtLeast(1.5f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            val fr = r * 0.165f
+            val fy = cy + r * 0.68f
+            for (arm in 0 until 3) {
+                val angle = arm * PI / 3.0
+                val dx = cos(angle).toFloat() * fr
+                val dy = sin(angle).toFloat() * fr
+                canvas.drawLine(cx - dx, fy - dy, cx + dx, fy + dy, flakePaint)
             }
         }
 

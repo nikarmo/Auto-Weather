@@ -77,11 +77,12 @@ export function WeatherIcon({ condition, size = 48, className = '' }: WeatherIco
       {condition === 'fog' && (
         <g>
           <path
-            d="M18 37H46C50.9706 37 55 32.9706 55 28C55 23.3568 51.4844 19.5349 46.9682 19.0513C45.4796 13.2683 40.2333 9 33.99 9C26.6788 9 20.75 14.9288 20.75 22.24C20.75 22.6335 20.7672 23.023 20.8009 23.4077C17.0159 24.4263 14.2 27.8757 14.2 31.97C14.2 34.748 15.9013 37 18 37Z"
+            d="M18 36H46C50.9706 36 55 31.9706 55 27C55 22.3568 51.4844 18.5349 46.9682 18.0513C45.4796 12.2683 40.2333 8 33.99 8C26.6788 8 20.75 13.9288 20.75 21.24C20.75 21.6335 20.7672 22.023 20.8009 22.4077C17.0159 23.4263 14.2 26.8757 14.2 30.97C14.2 33.748 15.9013 36 18 36Z"
             fill={`url(#cloud-light-${uid})`}
           />
-          <rect x="13" y="43" width="38" height="3.6" rx="1.8" fill="#94A3B8" fillOpacity="0.8" />
-          <rect x="19" y="51" width="26" height="3.6" rx="1.8" fill="#94A3B8" fillOpacity="0.55" />
+          <rect x="12" y="41.5" width="40" height="3.6" rx="1.8" fill="#CBD5E1" fillOpacity="0.9" />
+          <rect x="16" y="48.5" width="33" height="3.6" rx="1.8" fill="#CBD5E1" fillOpacity="0.72" />
+          <rect x="21" y="55.5" width="22" height="3.4" rx="1.7" fill="#CBD5E1" fillOpacity="0.52" />
         </g>
       )}
 
@@ -119,6 +120,22 @@ export function WeatherIcon({ condition, size = 48, className = '' }: WeatherIco
           <line x1="28" y1="42" x2="23.5" y2="58" stroke="#3B82F6" strokeWidth="3.6" strokeLinecap="round" />
           <line x1="37" y1="42" x2="32.5" y2="55" stroke="#38BDF8" strokeWidth="3.4" strokeLinecap="round" />
           <line x1="46" y1="42" x2="41.5" y2="58" stroke="#3B82F6" strokeWidth="3.6" strokeLinecap="round" />
+        </g>
+      )}
+
+      {condition === 'sleet' && (
+        <g>
+          <path
+            d="M16 39H46C51.5228 39 56 34.5228 56 29C56 23.8691 52.1355 19.6426 47.1583 19.0663C45.5446 12.696 39.7745 8 32.9 8C24.8351 8 18.3 14.5351 18.3 22.6C18.3 23.0445 18.3199 23.4844 18.3587 23.9189C14.1518 25.0258 11 28.853 11 33.4C11 36.4928 13.2386 39 16 39Z"
+            fill={`url(#cloud-light-${uid})`}
+          />
+          <line x1="21" y1="44" x2="17.5" y2="54.5" stroke="#38BDF8" strokeWidth="3.4" strokeLinecap="round" />
+          <line x1="45" y1="44" x2="41.5" y2="54.5" stroke="#38BDF8" strokeWidth="3.4" strokeLinecap="round" />
+          <g stroke="#E0F2FE" strokeWidth="2.5" strokeLinecap="round">
+            <line x1="32.5" y1="46.5" x2="32.5" y2="56.5" />
+            <line x1="28.2" y1="49" x2="36.8" y2="54" />
+            <line x1="28.2" y1="54" x2="36.8" y2="49" />
+          </g>
         </g>
       )}
 

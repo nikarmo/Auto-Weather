@@ -90,7 +90,9 @@ fun MobileNowTab(
         city.condition == WeatherCondition.RAIN ||
         city.condition == WeatherCondition.HEAVY_RAIN ||
         city.condition == WeatherCondition.THUNDERSTORM
+    val isSleet = city.condition == WeatherCondition.SLEET
     val isSnowy = city.condition == WeatherCondition.SNOW
+    val isFoggy = city.condition == WeatherCondition.FOG
 
     Column(
         modifier = Modifier
@@ -106,7 +108,7 @@ fun MobileNowTab(
                 .clip(RoundedCornerShape(28.dp))
                 .background(Brush.linearGradient(heroGradientForCondition(city.condition))),
         ) {
-            if (isRainy) {
+            if (isRainy || isSleet) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val positions = listOf(0.14f, 0.28f, 0.44f, 0.62f, 0.78f, 0.90f)
                     positions.forEachIndexed { idx, frac ->
@@ -119,6 +121,22 @@ fun MobileNowTab(
                             strokeWidth = 2.2f,
                             cap = StrokeCap.Round,
                         )
+                    }
+                    if (isSleet) {
+                        val flakes = listOf(
+                            Triple(0.20f, 0.34f, 3.6f),
+                            Triple(0.37f, 0.62f, 3.0f),
+                            Triple(0.55f, 0.24f, 3.8f),
+                            Triple(0.71f, 0.56f, 3.2f),
+                            Triple(0.85f, 0.32f, 3.4f),
+                        )
+                        flakes.forEach { (fx, fy, fr) ->
+                            drawCircle(
+                                color = Color(0x70E0F2FE),
+                                radius = fr,
+                                center = Offset(size.width * fx, size.height * fy),
+                            )
+                        }
                     }
                 }
             } else if (isSnowy) {
@@ -138,6 +156,36 @@ fun MobileNowTab(
                             color = Color(0x70E0F2FE),
                             radius = fr,
                             center = Offset(size.width * fx, size.height * fy),
+                        )
+                    }
+                }
+            } else if (isFoggy) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val bands = listOf(
+                        Triple(0.22f, 0.18f, 0.14f),
+                        Triple(0.45f, 0.24f, 0.18f),
+                        Triple(0.68f, 0.20f, 0.16f),
+                        Triple(0.86f, 0.16f, 0.14f),
+                    )
+                    bands.forEachIndexed { idx, (yFrac, alpha, hFrac) ->
+                        val bandH = size.height * hFrac
+                        val topY = size.height * yFrac - bandH * 0.5f
+                        val startX = if (idx % 2 == 0) 0f else size.width * 0.12f
+                        val endX = if (idx % 2 == 0) size.width * 0.88f else size.width
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFFE2E8F0).copy(alpha = alpha),
+                                    Color(0xFFF1F5F9).copy(alpha = alpha),
+                                    Color.Transparent,
+                                ),
+                                startX = startX,
+                                endX = endX,
+                            ),
+                            topLeft = Offset(startX, topY),
+                            size = androidx.compose.ui.geometry.Size(endX - startX, bandH),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(bandH * 0.5f, bandH * 0.5f),
                         )
                     }
                 }

@@ -5,13 +5,14 @@ export type WeatherCondition =
   | 'drizzle'
   | 'rain'
   | 'heavy-rain'
+  | 'sleet'
   | 'snow'
   | 'thunderstorm'
   | 'fog';
 
 export type RainIntensity = 'none' | 'light' | 'moderate' | 'heavy';
 
-export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water' | 'Snowy' | 'Icy';
+export type RoadCondition = 'Dry' | 'Damp' | 'Wet' | 'Standing Water' | 'Slushy' | 'Snowy' | 'Icy';
 
 export type WiperSpeed = 'Off' | 'Intermittent' | 'Normal' | 'High';
 

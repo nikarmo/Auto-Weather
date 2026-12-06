@@ -336,6 +336,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val weatherIconRes = when (city.condition) {
             WeatherCondition.THUNDERSTORM -> R.drawable.ic_weather_storm
             WeatherCondition.SNOW -> R.drawable.ic_weather_snow
+            WeatherCondition.SLEET -> R.drawable.ic_weather_sleet
+            WeatherCondition.FOG -> R.drawable.ic_weather_fog
             WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> R.drawable.ic_weather_sun
             else -> R.drawable.ic_weather_rain
         }

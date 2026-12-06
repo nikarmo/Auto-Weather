@@ -234,6 +234,25 @@ function drawWeatherGlyph(
   drawRoundRect(ctx, cx - r * 0.6, cy - r * 0.02, r * 1.26, r * 0.36, r * 0.2);
   ctx.fill();
 
+  if (condition === 'fog') {
+    const stroke = Math.max(1.8, size * 0.068);
+    const rgb = onLightSurface ? '100, 116, 139' : '203, 213, 225';
+    ctx.lineWidth = stroke;
+    ctx.lineCap = 'round';
+    const bars: Array<[number, number, number, number]> = [
+      [-0.58, 0.58, 0.5, 0.95],
+      [-0.44, 0.5, 0.7, 0.78],
+      [-0.3, 0.34, 0.9, 0.56],
+    ];
+    bars.forEach(([x0, x1, yOff, alpha]) => {
+      ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(cx + r * x0, cy + r * yOff);
+      ctx.lineTo(cx + r * x1, cy + r * yOff);
+      ctx.stroke();
+    });
+  }
+
   if (
     condition === 'drizzle' ||
     condition === 'rain' ||
@@ -252,6 +271,33 @@ function drawWeatherGlyph(
       ctx.lineTo(dx - r * 0.14, dy + r * 0.34);
       ctx.stroke();
     });
+  }
+
+  if (condition === 'sleet') {
+    ctx.strokeStyle = onLightSurface ? '#0284C7' : '#38BDF8';
+    ctx.lineWidth = Math.max(2, size * 0.068);
+    ctx.lineCap = 'round';
+    [-0.38, 0.38].forEach((ox) => {
+      const dx = cx + ox * r;
+      const dy = cy + r * 0.46;
+      ctx.beginPath();
+      ctx.moveTo(dx, dy);
+      ctx.lineTo(dx - r * 0.13, dy + r * 0.34);
+      ctx.stroke();
+    });
+    ctx.strokeStyle = onLightSurface ? '#0369A1' : '#E0F2FE';
+    ctx.lineWidth = Math.max(1.5, size * 0.055);
+    const fr = r * 0.165;
+    const fy = cy + r * 0.68;
+    for (let arm = 0; arm < 3; arm++) {
+      const angle = (arm * Math.PI) / 3;
+      const dx = Math.cos(angle) * fr;
+      const dy = Math.sin(angle) * fr;
+      ctx.beginPath();
+      ctx.moveTo(cx - dx, fy - dy);
+      ctx.lineTo(cx + dx, fy + dy);
+      ctx.stroke();
+    }
   }
 
   if (condition === 'snow') {
@@ -1204,22 +1250,24 @@ function drawHero(
     'heavy-rain': ['#162B4D', '#1E3A66', '#101E35'],
     rain: ['#1C4070', '#22518A', '#152E52'],
     drizzle: ['#27496E', '#2F5A87', '#1C3552'],
+    sleet: ['#1F3654', '#2E4E73', '#17273D'],
     snow: ['#253F5E', '#365880', '#1B2E45'],
     clear: ['#1E63B8', '#2B7BD6', '#184A8C'],
     'partly-cloudy': ['#1E63B8', '#2B7BD6', '#184A8C'],
     cloudy: ['#2E435C', '#3A5270', '#203045'],
-    fog: ['#2E435C', '#3A5270', '#203045'],
+    fog: ['#3B4D5E', '#51667A', '#293746'],
   };
   const stopsLight: Record<WeatherCondition, [string, string, string]> = {
     thunderstorm: ['#243B6B', '#314E87', '#1E2F54'],
     'heavy-rain': ['#1E4B8A', '#2563B5', '#193A6B'],
     rain: ['#2563C2', '#347CE0', '#1E4E99'],
     drizzle: ['#316AA6', '#4284C9', '#28578A'],
+    sleet: ['#2D5687', '#3F70A8', '#224269'],
     snow: ['#385E8A', '#4C7BB0', '#2B4A6E'],
     clear: ['#2675E0', '#3B95F7', '#1D5BB3'],
     'partly-cloudy': ['#2675E0', '#3B95F7', '#1D5BB3'],
     cloudy: ['#476282', '#587699', '#374F6B'],
-    fog: ['#476282', '#587699', '#374F6B'],
+    fog: ['#5A728A', '#738DA6', '#445A70'],
   };
   const [c0, c1, c2] = (palette.isDark ? stopsDark : stopsLight)[current.condition];
   const grad = ctx.createLinearGradient(x, y, x + w, y + h);
@@ -1236,15 +1284,22 @@ function drawHero(
     current.condition === 'heavy-rain' ||
     current.condition === 'drizzle' ||
     current.condition === 'thunderstorm';
+  const isSleet = current.condition === 'sleet';
   const isSnowy = current.condition === 'snow';
-  if (isRainy) {
+  const isFoggy = current.condition === 'fog';
+  if (isRainy || isSleet) {
     ctx.save();
     drawRoundRect(ctx, x, y, w, h, r);
     ctx.clip();
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.lineCap = 'round';
-    const count = current.condition === 'heavy-rain' || current.condition === 'thunderstorm' ? 10 : 6;
+    const count =
+      current.condition === 'heavy-rain' || current.condition === 'thunderstorm'
+        ? 10
+        : isSleet
+        ? 5
+        : 6;
     for (let i = 0; i < count; i++) {
       const sx = x + ((i + 0.5) / count) * w;
       const speed = 1.1 + (i % 3) * 0.35;
@@ -1254,6 +1309,20 @@ function drawHero(
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx - 4.5, sy + 18);
       ctx.stroke();
+    }
+    if (isSleet) {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.48)';
+      for (let i = 0; i < 6; i++) {
+        const speed = 0.52 + (i % 3) * 0.18;
+        const progress = ((tick * speed + i * 0.31 + 0.2) % 1.18) - 0.09;
+        const sway = Math.sin(tick * 2.0 + i * 1.4) * 6;
+        const sx = x + ((i + 0.35) / 6) * w + sway;
+        const sy = y + progress * h;
+        const flakeR = 2.0 + (i % 2) * 0.7;
+        ctx.beginPath();
+        ctx.arc(sx, sy, flakeR, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   } else if (isSnowy) {
@@ -1273,6 +1342,32 @@ function drawHero(
       ctx.arc(sx, sy, flakeR, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  } else if (isFoggy) {
+    ctx.save();
+    drawRoundRect(ctx, x, y, w, h, r);
+    ctx.clip();
+    const bands: Array<[number, number, number]> = [
+      [0.24, 0.72, 0.14],
+      [0.46, 0.84, 0.18],
+      [0.68, 0.78, 0.15],
+      [0.86, 0.9, 0.12],
+    ];
+    bands.forEach(([yFrac, widthFrac, alpha], idx) => {
+      const bandW = w * widthFrac;
+      const bandH = clamp(h * 0.13, 10, 24);
+      const drift = Math.sin(tick * 0.65 + idx * 1.5) * w * 0.08;
+      const bx = x + (w - bandW) * (idx % 2 === 0 ? 0.22 : 0.78) + drift;
+      const by = y + h * yFrac - bandH * 0.5;
+      const mistGrad = ctx.createLinearGradient(bx, by, bx + bandW, by);
+      mistGrad.addColorStop(0, 'rgba(226, 232, 240, 0)');
+      mistGrad.addColorStop(0.25, `rgba(226, 232, 240, ${alpha})`);
+      mistGrad.addColorStop(0.75, `rgba(241, 245, 249, ${alpha})`);
+      mistGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      drawRoundRect(ctx, bx, by, bandW, bandH, bandH * 0.5);
+      ctx.fillStyle = mistGrad;
+      ctx.fill();
+    });
     ctx.restore();
   }
 
@@ -1477,13 +1572,21 @@ function drawDrivingGrid(
   const sr = clamp(r * 0.85, 11, Math.min(tileW, tileH) * 0.25);
 
   const roadColor =
-    current.roadCondition === 'Icy' || current.roadCondition === 'Standing Water'
+    current.roadCondition === 'Icy' ||
+    current.roadCondition === 'Standing Water' ||
+    current.roadCondition === 'Slushy'
       ? palette.warnStatus
       : current.roadCondition === 'Snowy' || current.roadCondition === 'Wet'
       ? palette.rainAccent
       : current.roadCondition === 'Damp'
       ? '#2563EB'
       : palette.dryStatus;
+  const visColor =
+    current.visibilityKm < 1.5 || (current.condition === 'fog' && current.visibilityKm < 4.0)
+      ? palette.warnStatus
+      : current.visibilityKm < 4.0 || current.condition === 'fog'
+      ? palette.rainAccent
+      : palette.textPrimary;
   const visStatus = translateVisibilityStatus(current.visibilityKm);
   const wDir = translateWindDir(current.windDirection);
   const windDetail =
@@ -1493,7 +1596,7 @@ function drawDrivingGrid(
 
   const tiles = [
     { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycieraczki:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
-    { label: tr('Visibility', 'Widoczność'), value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: palette.textPrimary },
+    { label: tr('Visibility', 'Widoczność'), value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: visColor },
     { label: tr('Wind', 'Wiatr'), value: formatSpeed(current.windKmh, units), detail: windDetail, valueColor: palette.textPrimary },
     { label: tr('Humidity', 'Wilgotność'), value: `${current.humidity}%`, detail: `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`, valueColor: palette.textPrimary },
   ];
@@ -1592,7 +1695,7 @@ function drawHourly(
     ctx.fillStyle = palette.textSecondary;
     drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, timeY, 500, timeSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
 
-    const glyphOffset = slot.condition === 'cloudy' || slot.condition === 'fog' ? gSize * 0.06 : 0;
+    const glyphOffset = slot.condition === 'cloudy' ? gSize * 0.06 : 0;
     drawWeatherGlyph(ctx, cx, baseGlyphCy + glyphOffset, gSize, slot.condition, !palette.isDark);
 
     ctx.fillStyle = palette.textPrimary;
@@ -2448,7 +2551,9 @@ function drawDayRainCanvas(
       : 'Off'
   );
   const roadStatus =
-    day.condition === 'snow'
+    day.condition === 'sleet'
+      ? tr('Sleet & Slush', 'Śnieg z deszczem')
+      : day.condition === 'snow'
       ? tr('Snowy Roads', 'Zaśnieżona droga')
       : day.lowC <= 0 && day.rainTotalMm >= 0.3
       ? tr('Icy Risk', 'Ryzyko oblodzenia')
@@ -2458,6 +2563,8 @@ function drawDayRainCanvas(
       ? tr('Wet Roads', 'Mokra droga')
       : day.rainTotalMm >= 0.3
       ? tr('Damp Roads', 'Wilgotna droga')
+      : day.condition === 'fog'
+      ? tr('Fog · Low Vis.', 'Mgła · słaba wid.')
       : tr('Dry Roads', 'Sucha droga');
   const peakHourText =
     peakRate >= 0.15 && peakSlot ? `${tr('Peak at', 'Maks. o')} ${peakSlot.hourLabel}` : tr('Clear all day', 'Bez opadów');
