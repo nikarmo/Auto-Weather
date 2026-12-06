@@ -259,13 +259,26 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private fun buildFullScreenOneUiTemplate(includeMapActionStrip: Boolean): Template {
         val mode = MockWeatherRepository.canvasMode.value
         val voiceActive = GeminiVoiceBriefingManager.isActive()
-        val shouldShowMapStrip = includeMapActionStrip && (showMapActionStrip || isPanModeActive || voiceActive)
+        val controlsExpanded = showMapActionStrip || isPanModeActive || voiceActive
+        val shouldShowMapStrip = includeMapActionStrip && controlsExpanded
         lastRenderedGroup = stripGroupFor(mode)
         lastRenderedVoiceActive = voiceActive
-        lastRenderedMapStripVisible = shouldShowMapStrip
+        lastRenderedMapStripVisible = controlsExpanded
 
-        // NavigationTemplate ActionStrip allows up to 4 actions with at most 1 titled button
-        val actionStrip = when (mode) {
+        // NavigationTemplate requires an ActionStrip with >= 1 action.
+        // When idle (after 6s), collapse the top strip to a single subtle menu icon (•••)
+        // and hide the side MapActionStrip completely so weather widgets fill the full window;
+        // clicking the icon or touching the screen immediately restores all controls.
+        val actionStrip = if (!controlsExpanded) {
+            ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_controls))
+                        .setOnClickListener(safeClick { /* registerUserActivity() in safeClick expands controls */ })
+                        .build()
+                )
+                .build()
+        } else when (mode) {
             CarCanvasMode.DAY_RAIN -> ActionStrip.Builder()
                 .addAction(
                     Action.Builder()

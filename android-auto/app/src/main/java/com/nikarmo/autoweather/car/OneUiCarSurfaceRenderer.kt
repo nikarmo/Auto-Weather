@@ -397,12 +397,33 @@ class OneUiCarSurfaceRenderer(
         handler.removeCallbacks(frameRunnable)
     }
 
+    private fun inferCoolwalkTopEdge(): Float {
+        if (surfaceHeight <= 0) return 0f
+        val rawTop = visibleArea.top
+        // If visibleArea.top is already small (<= 24px), it is the exact Coolwalk card top edge.
+        if (rawTop <= 24) return rawTop.coerceAtLeast(0).toFloat()
+        // If another app sits above us on a tall/portrait screen (> 26% height), respect it.
+        if (rawTop > (surfaceHeight * 0.26f).toInt()) return rawTop.toFloat()
+        // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip (~64–120px).
+        // Match the Coolwalk card's outer bezel (0..24px) inferred from any non-taskbar edge.
+        val bottomMargin = (surfaceHeight - visibleArea.bottom).coerceAtLeast(0)
+        val leftMargin = visibleArea.left.coerceAtLeast(0)
+        val rightMargin = (surfaceWidth - visibleArea.right).coerceAtLeast(0)
+        val smallMargins = listOf(bottomMargin, leftMargin, rightMargin).filter { it in 1..24 }
+        return (smallMargins.minOrNull() ?: 0).toFloat()
+    }
+
     private fun resolveLayoutRect(): RectF {
-        // Always honor Android Auto's visibleArea so widgets immediately adapt to Coolwalk
-        // split-screen alongside apps like Spotify and expand edge-to-edge when maximized
-        // or when transient action strips auto-hide.
+        // Honor Android Auto's visibleArea on left, right, and bottom so widgets immediately adapt
+        // to Coolwalk split-screen alongside apps like Spotify and the system taskbar, while
+        // reclaiming the top ActionStrip inset so widgets fill flush to the top of the Coolwalk window.
         return when {
-            visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(visibleArea)
+            visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(
+                visibleArea.left.toFloat(),
+                inferCoolwalkTopEdge(),
+                visibleArea.right.toFloat(),
+                visibleArea.bottom.toFloat(),
+            )
             stableArea.width() > 64 && stableArea.height() > 64 -> RectF(stableArea)
             else -> RectF(0f, 0f, surfaceWidth.toFloat(), surfaceHeight.toFloat())
         }
@@ -428,12 +449,7 @@ class OneUiCarSurfaceRenderer(
         fun sp(value: Float, minPx: Float = 14f): Float = (value * textScale).coerceAtLeast(minPx)
 
         fun contentTop(safe: RectF, pad: Float): Float {
-            // If Android Auto already pushed visibleArea.top below the ActionStrip, only reserve
-            // a slim title line instead of double-insetting for the strip.
-            val topAlreadyInset = safe.top >= u(36f)
-            val headerBand = if (topAlreadyInset) {
-                u(28f).coerceIn(24f, 36f)
-            } else if (safe.height() <= 490f) {
+            val headerBand = if (safe.height() <= 490f) {
                 u(38f).coerceIn(32f, 46f)
             } else {
                 u(44f).coerceIn(36f, 54f)
@@ -445,11 +461,7 @@ class OneUiCarSurfaceRenderer(
             return ((safe.top + top) * 0.5f) + textSize * 0.34f
         }
 
-        fun actionStripWidth(safe: RectF): Float = if (safe.top >= u(36f)) {
-            0f
-        } else {
-            min(u(275f).coerceAtLeast(210f), safe.width() * 0.52f)
-        }
+        fun actionStripWidth(safe: RectF): Float = min(u(220f).coerceAtLeast(140f), safe.width() * 0.44f)
     }
 
     private fun ellipsizeToWidth(text: String, paint: Paint, maxWidth: Float): String {
@@ -962,23 +974,29 @@ class OneUiCarSurfaceRenderer(
             color = theme.textSecondary
             textSize = (h * 0.112f).coerceIn(m.sp(14f, 12.5f), m.sp(18f, 14.5f))
         }
-        val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.rainAccent
-            textSize = metaPaint.textSize
-            typeface = boldTypeface
-            textAlign = Paint.Align.RIGHT
-        }
 
         val headerY = rect.top + p + titlePaint.textSize * 0.85f
         val peakRate = city.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
         val peakStr = "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)}"
-        val peakW = peakPaint.measureText(peakStr) + m.u(8f)
+        val topRightCornerClearance = m.u(44f).coerceIn(36f, 58f)
 
-        drawFittedText(canvas, AppStrings.localizeRainHeadline(city.rainSummaryHeadline), left, headerY, titlePaint, (innerW - peakW).coerceAtLeast(40f), m.sp(14f, 13f))
-        canvas.drawText(peakStr, right, headerY, peakPaint)
+        drawFittedText(
+            canvas,
+            AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+            left,
+            headerY,
+            titlePaint,
+            (innerW - topRightCornerClearance).coerceAtLeast(40f),
+            m.sp(14f, 13f),
+        )
 
         val subY = headerY + metaPaint.textSize * 1.28f
-        drawFittedText(canvas, AppStrings.tr("60-min rain intensity · 5-min bars", "Opady 60 min · słupki co 5 min"), left, subY, metaPaint, innerW, m.sp(12f, 11f))
+        val subBase = AppStrings.tr("60-min rain", "Opady 60 min")
+        val subWithPeak = "$subBase · $peakStr"
+        val subLeftPaint = Paint(metaPaint).apply {
+            color = if (peakRate >= 0.15) theme.rainAccent else theme.textSecondary
+        }
+        drawFittedText(canvas, subWithPeak, left, subY, subLeftPaint, innerW, m.sp(12f, 11f))
 
         val chartTop = subY + m.u(8f).coerceAtLeast(6f)
         val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + 20f)
