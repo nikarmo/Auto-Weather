@@ -2,10 +2,6 @@ package com.nikarmo.autoweather
 
 import android.Manifest
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -35,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.GeminiVoiceBriefingManager
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
-import com.nikarmo.autoweather.data.WeatherFormatters
 import com.nikarmo.autoweather.ui.GpsIcon
 import com.nikarmo.autoweather.ui.MobileForecastTab
 import com.nikarmo.autoweather.ui.MobileNowTab
@@ -133,74 +128,27 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val gpsRefreshIntervalMin by MockWeatherRepository.gpsRefreshIntervalMin.collectAsState()
     val customOwmApiKey by MockWeatherRepository.customOpenWeatherApiKey.collectAsState()
     val customGoogleWeatherApiKey by MockWeatherRepository.customGoogleWeatherApiKey.collectAsState()
+    val customGeminiApiKey by MockWeatherRepository.customGeminiApiKey.collectAsState()
     val dynamicAppIconEnabled by MockWeatherRepository.dynamicAppIconEnabled.collectAsState()
+    val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
+    val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
     var activeTab by remember { mutableStateOf(MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
-    var isSpeaking by remember { mutableStateOf(false) }
-    var voiceBannerText by remember { mutableStateOf<String?>(null) }
 
-    // Native Android Text-to-Speech for spoken weather & rain briefing
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var ttsReady by remember { mutableStateOf(false) }
-    val ttsHolder = remember { arrayOfNulls<TextToSpeech>(1) }
-    DisposableEffect(context) {
-        val engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsHolder[0]?.language = AppStrings.locale()
-                mainHandler.post { ttsReady = true }
-            }
-        }
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                mainHandler.post {
-                    isSpeaking = false
-                    voiceBannerText = null
-                }
-            }
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                mainHandler.post {
-                    isSpeaking = false
-                    voiceBannerText = null
-                }
-            }
-        })
-        ttsHolder[0] = engine
-        onDispose {
-            engine.stop()
-            engine.shutdown()
-            ttsHolder[0] = null
-        }
-    }
+    val isSpeaking = voiceState != GeminiVoiceBriefingManager.BriefingState.IDLE
 
     fun stopVoice() {
-        ttsHolder[0]?.stop()
-        isSpeaking = false
-        voiceBannerText = null
+        GeminiVoiceBriefingManager.stop()
     }
 
     fun toggleVoiceBriefing() {
-        if (isSpeaking) {
-            stopVoice()
-            return
-        }
-        val condLabel = AppStrings.conditionLabel(activeCity.condition, activeCity.conditionLabel)
-        val headline = AppStrings.localizeRainHeadline(activeCity.rainSummaryHeadline)
-        val roadLabel = AppStrings.roadCondition(activeCity.roadCondition)
-        val tempText = WeatherFormatters.formatTemp(activeCity.tempC, units)
-        val summary = AppStrings.tr(
-            "${activeCity.name} weather. $tempText and $condLabel. $headline. Road surface is $roadLabel.",
-            "Pogoda: ${activeCity.name}. $tempText, $condLabel. $headline. Nawierzchnia: $roadLabel.",
+        GeminiVoiceBriefingManager.toggleBriefing(
+            context = context,
+            city = activeCity,
+            units = units,
+            geminiApiKey = MockWeatherRepository.getEffectiveGeminiApiKey(),
         )
-        voiceBannerText = summary
-        isSpeaking = true
-        val engine = ttsHolder[0]
-        if (engine != null && ttsReady) {
-            engine.language = AppStrings.locale()
-            engine.speak(summary, TextToSpeech.QUEUE_FLUSH, null, "weather_briefing")
-        }
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -409,7 +357,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                         selected = activeTab == MobileTab.NOW,
                         palette = palette,
                         onClick = { activeTab = MobileTab.NOW },
-                        icon = { color -> TabNowIcon(color = color, size = 22.dp) },
+                        icon = { color -> TabNowIcon(condition = activeCity.condition, color = color, size = 22.dp) },
                     )
                     BottomTabItem(
                         modifier = Modifier.weight(1f),
@@ -475,6 +423,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     gpsRefreshIntervalMin = gpsRefreshIntervalMin,
                     customOwmApiKey = customOwmApiKey,
                     customGoogleWeatherApiKey = customGoogleWeatherApiKey,
+                    customGeminiApiKey = customGeminiApiKey,
                     dynamicAppIconEnabled = dynamicAppIconEnabled,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
@@ -485,6 +434,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     onToggleDynamicAppIcon = { MockWeatherRepository.setDynamicAppIconEnabled(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
+                    onSaveGeminiApiKey = { MockWeatherRepository.setGeminiApiKey(it) },
                     onSelectCity = { cityId ->
                         stopVoice()
                         MockWeatherRepository.selectCity(cityId)

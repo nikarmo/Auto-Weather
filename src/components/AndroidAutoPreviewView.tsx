@@ -17,6 +17,10 @@ import {
   Sun,
   Moon,
   LocateFixed,
+  Volume2,
+  VolumeX,
+  Loader2,
+  Move,
 } from 'lucide-react';
 import type {
   DailyForecastItem,
@@ -58,6 +62,9 @@ interface AndroidAutoPreviewViewProps {
   isDark: boolean;
   provider: WeatherProvider;
   isLocating: boolean;
+  isSpeaking?: boolean;
+  isGeneratingVoice?: boolean;
+  voiceBannerText?: string | null;
   rainViewerManifest: RainViewerManifest | null;
   imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
@@ -66,6 +73,7 @@ interface AndroidAutoPreviewViewProps {
   onToggleUnits: () => void;
   onToggleTheme: () => void;
   onSelectProvider: (provider: WeatherProvider) => void;
+  onToggleVoice?: () => void;
 }
 
 type AAScreen = 'canvas' | 'locations';
@@ -344,6 +352,9 @@ export function AndroidAutoPreviewView({
   isDark,
   provider,
   isLocating,
+  isSpeaking = false,
+  isGeneratingVoice = false,
+  voiceBannerText = null,
   rainViewerManifest,
   imgwManifest = null,
   openWeatherConfigured,
@@ -352,6 +363,7 @@ export function AndroidAutoPreviewView({
   onToggleUnits,
   onToggleTheme,
   onSelectProvider,
+  onToggleVoice,
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
@@ -450,6 +462,13 @@ export function AndroidAutoPreviewView({
   const handleNextDay = () => {
     const count = Math.max(1, activeCity.daily.length);
     setSelectedDayIdx((idx) => (idx + 1) % count);
+  };
+
+  const cycleCanvasMode = (delta: number) => {
+    const order: AACanvasMode[] = ['oneui', 'day-rain', 'day-temp', 'outlook', 'radar'];
+    const idx = order.indexOf(canvasMode);
+    const nextIdx = (idx + delta + order.length) % order.length;
+    setCanvasMode(order[nextIdx]);
   };
 
   const handleCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
@@ -564,6 +583,33 @@ export function AndroidAutoPreviewView({
             {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-blue-600" />}
             <span>{isDark ? tr('Night Mode', 'Tryb nocny') : tr('Day Mode', 'Tryb dzienny')}</span>
           </button>
+
+          {onToggleVoice && (
+            <button
+              type="button"
+              onClick={onToggleVoice}
+              className={`min-h-[44px] px-3.5 py-2 rounded-[14px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isSpeaking || isGeneratingVoice
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+              }`}
+            >
+              {isGeneratingVoice ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isSpeaking ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isGeneratingVoice
+                  ? tr('Gemini…', 'Gemini…')
+                  : isSpeaking
+                  ? tr('Stop Briefing', 'Zatrzymaj głos')
+                  : tr('Speak Forecast', 'Czytaj prognozę')}
+              </span>
+            </button>
+          )}
 
           {/* Head-Unit Resolution Preset Switcher */}
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
@@ -840,6 +886,91 @@ export function AndroidAutoPreviewView({
                       </>
                     )}
                   </div>
+
+                  {/* Simulated Android Auto Vertical MapActionStrip (PAN, Prev, Next, Gemini Voice Briefing) */}
+                  <div
+                    className={`absolute z-20 flex flex-col items-center rounded-[16px] backdrop-blur-md border shadow-lg ${
+                      screenPreset === '800x480' || screenPreset === '1280x480'
+                        ? 'right-2.5 bottom-2.5 gap-1 p-1'
+                        : 'right-3.5 bottom-3.5 gap-1.5 p-1.5 rounded-[18px]'
+                    } ${stripShell}`}
+                  >
+                    <div
+                      title={tr('Rotary / Pan Mode (Android Auto)', 'Tryb przesuwania / pokrętła')}
+                      className={`w-9 h-9 rounded-[12px] flex items-center justify-center opacity-70 ${stripIconBtn}`}
+                    >
+                      <Move className="w-4 h-4" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => cycleCanvasMode(-1)}
+                      title={tr('Previous View', 'Poprzedni ekran')}
+                      aria-label={tr('Previous View', 'Poprzedni ekran')}
+                      className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cycleCanvasMode(1)}
+                      title={tr('Next View', 'Następny ekran')}
+                      aria-label={tr('Next View', 'Następny ekran')}
+                      className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    {onToggleVoice && (
+                      <button
+                        type="button"
+                        onClick={onToggleVoice}
+                        title={
+                          isSpeaking || isGeneratingVoice
+                            ? tr('Stop Gemini Forecast Briefing', 'Zatrzymaj komunikat Gemini')
+                            : tr('Read Forecast & Rain with Gemini', 'Przeczytaj prognozę i opady przez Gemini')
+                        }
+                        aria-label={
+                          isSpeaking || isGeneratingVoice
+                            ? tr('Stop Gemini Forecast Briefing', 'Zatrzymaj komunikat Gemini')
+                            : tr('Read Forecast & Rain with Gemini', 'Przeczytaj prognozę i opady przez Gemini')
+                        }
+                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${
+                          isSpeaking || isGeneratingVoice
+                            ? 'bg-amber-500 text-white'
+                            : isDark
+                            ? 'bg-sky-500/20 hover:bg-sky-500/35 text-sky-300'
+                            : 'bg-blue-600/12 hover:bg-blue-600/20 text-blue-600'
+                        }`}
+                      >
+                        {isGeneratingVoice ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : isSpeaking ? (
+                          <VolumeX className="w-4 h-4" />
+                        ) : (
+                          <Volume2 className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Simulated Android Auto CarToast while Gemini is generating or speaking */}
+                  {voiceBannerText && (
+                    <div
+                      className={`absolute left-3.5 right-16 bottom-3.5 z-20 px-3.5 py-2.5 rounded-[14px] backdrop-blur-md border shadow-lg flex items-center gap-2.5 ${
+                        isDark
+                          ? 'bg-[#0F172A]/94 border-sky-400/35 text-white'
+                          : 'bg-slate-900/92 border-slate-700 text-white'
+                      }`}
+                    >
+                      {isGeneratingVoice ? (
+                        <Loader2 className="w-4 h-4 shrink-0 text-sky-300 animate-spin" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 shrink-0 text-sky-300" />
+                      )}
+                      <span className="text-xs font-medium leading-snug line-clamp-2">
+                        {voiceBannerText}
+                      </span>
+                    </div>
+                  )}
                 </>
               ) : (
                 /* Simulated Android Auto ListTemplate: Saved Places */

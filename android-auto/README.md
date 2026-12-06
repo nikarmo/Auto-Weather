@@ -1,27 +1,40 @@
-# One UI Auto Weather — Native Android Auto Project
+# Auto Weather — Native Android Auto Project
 
-This folder is a complete Android Studio project using the **Android Car App Library** (`androidx.car.app`) for Android Auto plus a companion One UI Jetpack Compose phone interface.
+This folder is a complete Android Studio project (`com.nikarmo.autoweather`) using the **Android Car App Library** (`androidx.car.app`) for Android Auto plus a companion One UI Jetpack Compose phone interface.
 
-## Build the APK Automatically in GitHub Actions (No Local Android Studio Needed)
+## Build Automatically in GitHub Actions (No Local Android Studio Needed)
 
 1. Push this repository to GitHub.
-2. Open the **Actions** tab → select **Build Android Auto APK** → click **Run workflow** (it also runs automatically whenever `android-auto/` changes on `main`/`master`).
-3. Once finished, download **oneui-auto-weather-debug-apk** from the workflow run's **Artifacts** section and install `app-debug.apk` on your Android phone.
+2. Open the **Actions** tab → select **Build Android Auto APK & AAB** → click **Run workflow** (it also runs automatically whenever `android-auto/` changes on `main`/`master`).
+3. Download **auto-weather-debug-apk** (always built) and/or **auto-weather-release-aab** (built automatically when signing secrets are configured) from the workflow run's **Artifacts** section.
+
+### Optional GitHub Repository Secrets
+
+Go to **Settings → Secrets and variables → Actions** to configure:
+
+- **Weather API keys (optional — can also be entered directly inside the phone app):**
+  - `OPENWEATHER_API_KEY`
+  - `GOOGLE_MAPS_API_KEY`
+- **Google Play release `.aab` signing (optional — enables `auto-weather-release-aab`):**
+  - `ANDROID_KEYSTORE_BASE64` — base64-encoded upload keystore (`base64 -w 0 upload-keystore.jks`)
+  - `ANDROID_KEYSTORE_PASSWORD` — keystore password
+  - `ANDROID_KEY_ALIAS` — key alias
+  - `ANDROID_KEY_PASSWORD` — key password
+
+To generate a new Play Store upload keystore locally:
+```bash
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias autoweather
+base64 -w 0 upload-keystore.jks
+```
 
 ## Or Build Locally in Android Studio
 
 1. Download or copy the `android-auto/` folder to your computer.
 2. Open **Android Studio** (Ladybug or newer) and select **Open** → choose the `android-auto/` folder.
 3. Let Gradle sync download dependencies automatically.
-4. Click **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
-5. Your installable APK will be generated at:
-   `android-auto/app/build/outputs/apk/debug/app-debug.apk`
+4. Click **Build → Build Bundle(s) / APK(s) → Build APK(s)** (or **Build App Bundle(s)**).
 
-## Test on Android Auto
+## Testing on Android Auto
 
-- **Desktop Head Unit (DHU):** Install the Android Auto Desktop Head Unit from Android Studio's SDK Manager (**SDK Tools → Android Auto Desktop Head Unit Emulator**), install the APK on your phone, enable Android Auto Developer Settings, and start the head unit server.
-- **In Your Car (Sideloaded Debug APK):** On your phone, open **Settings → Connected devices → Android Auto**, tap the **Version** number 10 times to enable Developer Settings, open the top-right menu → **Developer settings**, and enable **Unknown sources**.
-
-## Connecting Your Own Weather API
-
-All mock data lives in `app/src/main/java/com/nikarmo/autoweather/data/MockWeatherRepository.kt`. Replace it with your API client while keeping `WeatherCityData`, `selectedCity`, and `units` intact.
+- **Desktop Head Unit (DHU):** Install the Android Auto Desktop Head Unit from Android Studio's SDK Manager, install the APK on your phone, enable Android Auto Developer Settings, and start the head unit server.
+- **Real Car Head Unit:** Because Android Auto blocks sideloaded `androidx.car.app` template apps even with "Unknown sources" enabled, either install via `adb install -i com.android.vending app-debug.apk` (after uninstalling any previous copy) or upload the signed `app-release.aab` to **Google Play Console → Internal Testing / Internal App Sharing**.

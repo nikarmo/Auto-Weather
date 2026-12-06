@@ -299,26 +299,131 @@ fun WeatherGlyphIcon(
 }
 
 @Composable
-fun TabNowIcon(color: Color, size: Dp = 22.dp) {
+fun TabNowIcon(
+    condition: WeatherCondition = WeatherCondition.PARTLY_CLOUDY,
+    color: Color,
+    size: Dp = 22.dp,
+) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        // Cloud outline
-        val cloud = Path().apply {
-            moveTo(w * 0.26f, h * 0.62f)
-            lineTo(w * 0.74f, h * 0.62f)
-            cubicTo(w * 0.88f, h * 0.62f, w * 0.88f, h * 0.36f, w * 0.70f, h * 0.36f)
-            cubicTo(w * 0.66f, h * 0.16f, w * 0.36f, h * 0.16f, w * 0.32f, h * 0.36f)
-            cubicTo(w * 0.14f, h * 0.36f, w * 0.14f, h * 0.62f, w * 0.26f, h * 0.62f)
-            close()
-        }
-        drawPath(cloud, color = color, style = stroke)
-        // Rain drops
         val sw = w * 0.095f
-        drawLine(color, Offset(w * 0.34f, h * 0.74f), Offset(w * 0.29f, h * 0.88f), sw, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.52f, h * 0.74f), Offset(w * 0.47f, h * 0.88f), sw, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.70f, h * 0.74f), Offset(w * 0.65f, h * 0.88f), sw, StrokeCap.Round)
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        fun drawCloudOutline(yShift: Float = 0f, scale: Float = 1f, xShift: Float = 0f) {
+            val ox = w * 0.5f + xShift
+            val oy = h * 0.42f + yShift
+            fun px(fx: Float) = ox + (fx - 0.5f) * w * scale
+            fun py(fy: Float) = oy + (fy - 0.42f) * h * scale
+            val cloud = Path().apply {
+                moveTo(px(0.26f), py(0.62f))
+                lineTo(px(0.74f), py(0.62f))
+                cubicTo(px(0.88f), py(0.62f), px(0.88f), py(0.36f), px(0.70f), py(0.36f))
+                cubicTo(px(0.66f), py(0.16f), px(0.36f), py(0.16f), px(0.32f), py(0.36f))
+                cubicTo(px(0.14f), py(0.36f), px(0.14f), py(0.62f), px(0.26f), py(0.62f))
+                close()
+            }
+            drawPath(cloud, color = color, style = stroke)
+        }
+
+        when (condition) {
+            WeatherCondition.CLEAR -> {
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                drawCircle(color = color, radius = w * 0.21f, center = Offset(cx, cy), style = Stroke(sw))
+                for (i in 0 until 8) {
+                    val a = i * PI / 4.0
+                    drawLine(
+                        color = color,
+                        start = Offset(cx + cos(a).toFloat() * w * 0.33f, cy + sin(a).toFloat() * w * 0.33f),
+                        end = Offset(cx + cos(a).toFloat() * w * 0.44f, cy + sin(a).toFloat() * w * 0.44f),
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+
+            WeatherCondition.PARTLY_CLOUDY -> {
+                // Sun peeking from top-right behind cloud
+                val sunCx = w * 0.67f
+                val sunCy = h * 0.32f
+                val sunR = w * 0.14f
+                drawArc(
+                    color = color,
+                    startAngle = -140f,
+                    sweepAngle = 215f,
+                    useCenter = false,
+                    topLeft = Offset(sunCx - sunR, sunCy - sunR),
+                    size = Size(sunR * 2f, sunR * 2f),
+                    style = Stroke(sw * 0.92f, cap = StrokeCap.Round),
+                )
+                // Short top/right sun rays
+                listOf(-90.0, -45.0, 0.0).forEach { deg ->
+                    val a = deg * PI / 180.0
+                    drawLine(
+                        color = color,
+                        start = Offset(sunCx + cos(a).toFloat() * w * 0.21f, sunCy + sin(a).toFloat() * w * 0.21f),
+                        end = Offset(sunCx + cos(a).toFloat() * w * 0.28f, sunCy + sin(a).toFloat() * w * 0.28f),
+                        strokeWidth = sw * 0.85f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                drawCloudOutline(yShift = h * 0.14f, scale = 0.92f, xShift = -w * 0.04f)
+            }
+
+            WeatherCondition.CLOUDY -> {
+                drawCloudOutline(yShift = h * 0.08f, scale = 1.02f)
+            }
+
+            WeatherCondition.FOG -> {
+                drawCloudOutline(yShift = -h * 0.02f, scale = 0.96f)
+                drawLine(color, Offset(w * 0.20f, h * 0.72f), Offset(w * 0.80f, h * 0.72f), sw * 0.92f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.28f, h * 0.85f), Offset(w * 0.72f, h * 0.85f), sw * 0.92f, StrokeCap.Round)
+            }
+
+            WeatherCondition.SNOW -> {
+                drawCloudOutline(yShift = -h * 0.02f, scale = 0.98f)
+                val dotR = w * 0.055f
+                drawCircle(color, radius = dotR, center = Offset(w * 0.30f, h * 0.76f))
+                drawCircle(color, radius = dotR, center = Offset(w * 0.50f, h * 0.84f))
+                drawCircle(color, radius = dotR, center = Offset(w * 0.70f, h * 0.76f))
+            }
+
+            WeatherCondition.SLEET -> {
+                drawCloudOutline(yShift = -h * 0.02f, scale = 0.98f)
+                drawLine(color, Offset(w * 0.32f, h * 0.72f), Offset(w * 0.27f, h * 0.86f), sw * 0.9f, StrokeCap.Round)
+                drawCircle(color, radius = w * 0.055f, center = Offset(w * 0.50f, h * 0.80f))
+                drawLine(color, Offset(w * 0.69f, h * 0.72f), Offset(w * 0.64f, h * 0.86f), sw * 0.9f, StrokeCap.Round)
+            }
+
+            WeatherCondition.THUNDERSTORM -> {
+                drawCloudOutline(yShift = -h * 0.02f, scale = 0.98f)
+                val bolt = Path().apply {
+                    moveTo(w * 0.54f, h * 0.63f)
+                    lineTo(w * 0.41f, h * 0.78f)
+                    lineTo(w * 0.51f, h * 0.78f)
+                    lineTo(w * 0.45f, h * 0.93f)
+                    lineTo(w * 0.61f, h * 0.74f)
+                    lineTo(w * 0.51f, h * 0.74f)
+                    close()
+                }
+                drawPath(bolt, color = color)
+            }
+
+            WeatherCondition.DRIZZLE -> {
+                drawCloudOutline(yShift = -h * 0.01f, scale = 0.98f)
+                drawLine(color, Offset(w * 0.38f, h * 0.74f), Offset(w * 0.34f, h * 0.84f), sw * 0.9f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.62f, h * 0.74f), Offset(w * 0.58f, h * 0.84f), sw * 0.9f, StrokeCap.Round)
+            }
+
+            WeatherCondition.RAIN,
+            WeatherCondition.HEAVY_RAIN -> {
+                drawCloudOutline(yShift = -h * 0.01f, scale = 0.98f)
+                drawLine(color, Offset(w * 0.34f, h * 0.73f), Offset(w * 0.29f, h * 0.87f), sw * 0.95f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.52f, h * 0.73f), Offset(w * 0.47f, h * 0.89f), sw * 0.95f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.70f, h * 0.73f), Offset(w * 0.65f, h * 0.87f), sw * 0.95f, StrokeCap.Round)
+            }
+        }
     }
 }
 

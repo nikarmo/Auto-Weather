@@ -1,27 +1,62 @@
 import { useEffect, useState } from 'react';
 import {
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudHail,
+  CloudLightning,
   CloudRain,
+  CloudSnow,
+  CloudSun,
   Radar,
   CalendarClock,
   MapPin,
   Volume2,
   VolumeX,
+  Loader2,
   Sun,
   Moon,
   CarFront,
 } from 'lucide-react';
-import type { AutoView, UnitSystem } from '../types/weather';
+import type { AutoView, UnitSystem, WeatherCondition } from '../types/weather';
 import { tr } from '../i18n/translations';
 
 interface AutoRailProps {
   activeView: AutoView;
+  activeCondition: WeatherCondition;
   onSelectView: (view: AutoView) => void;
   isDark: boolean;
   onToggleTheme: () => void;
   units: UnitSystem;
   onToggleUnits: () => void;
   isSpeaking: boolean;
+  isGeneratingVoice?: boolean;
   onToggleVoice: () => void;
+}
+
+function getConditionNavIcon(condition: WeatherCondition) {
+  switch (condition) {
+    case 'clear':
+      return Sun;
+    case 'partly-cloudy':
+      return CloudSun;
+    case 'cloudy':
+      return Cloud;
+    case 'drizzle':
+      return CloudDrizzle;
+    case 'thunderstorm':
+      return CloudLightning;
+    case 'snow':
+      return CloudSnow;
+    case 'sleet':
+      return CloudHail;
+    case 'fog':
+      return CloudFog;
+    case 'rain':
+    case 'heavy-rain':
+    default:
+      return CloudRain;
+  }
 }
 
 const NAV_ITEMS: Array<{
@@ -39,12 +74,14 @@ const NAV_ITEMS: Array<{
 
 export function AutoRail({
   activeView,
+  activeCondition,
   onSelectView,
   isDark,
   onToggleTheme,
   units,
   onToggleUnits,
   isSpeaking,
+  isGeneratingVoice = false,
   onToggleVoice,
 }: AutoRailProps) {
   const [clock, setClock] = useState<string>(() =>
@@ -59,6 +96,8 @@ export function AutoRail({
     }, 15000);
     return () => clearInterval(interval);
   }, []);
+
+  const NowWeatherIcon = getConditionNavIcon(activeCondition);
 
   return (
     <>
@@ -80,7 +119,7 @@ export function AutoRail({
         {/* Center Primary View Switcher (Oversized One UI Squircles) */}
         <nav className="flex flex-col items-center gap-3 w-full">
           {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
+            const Icon = item.id === 'dashboard' ? NowWeatherIcon : item.icon;
             const active = activeView === item.id;
             return (
               <button
@@ -109,22 +148,28 @@ export function AutoRail({
             type="button"
             onClick={onToggleVoice}
             aria-label={
-              isSpeaking
-                ? tr('Stop voice weather briefing', 'Zatrzymaj komunikat głosowy')
-                : tr('Read rain forecast aloud', 'Przeczytaj prognozę opadów')
+              isSpeaking || isGeneratingVoice
+                ? tr('Stop Gemini voice briefing', 'Zatrzymaj komunikat Gemini')
+                : tr('Speak forecast & rain with Gemini', 'Przeczytaj prognozę opadów z Gemini')
             }
             title={
-              isSpeaking
-                ? tr('Stop Voice Briefing', 'Zatrzymaj głos')
-                : tr('Voice Rain Briefing', 'Komunikat głosowy')
+              isSpeaking || isGeneratingVoice
+                ? tr('Stop Gemini Voice Briefing', 'Zatrzymaj komunikat Gemini')
+                : tr('Gemini Voice Rain Briefing', 'Komunikat głosowy Gemini')
             }
             className={`w-12 h-12 rounded-[18px] flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 cursor-pointer ${
-              isSpeaking
+              isSpeaking || isGeneratingVoice
                 ? 'bg-amber-500 text-white'
                 : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.12]'
             }`}
           >
-            {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            {isGeneratingVoice ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : isSpeaking ? (
+              <VolumeX className="w-5 h-5" />
+            ) : (
+              <Volume2 className="w-5 h-5" />
+            )}
           </button>
 
           <button
@@ -162,7 +207,7 @@ export function AutoRail({
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 px-2 bg-white/95 dark:bg-[#0E1219]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-5 items-center gap-1"
       >
         {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
+          const Icon = item.id === 'dashboard' ? NowWeatherIcon : item.icon;
           const active = activeView === item.id;
           return (
             <button

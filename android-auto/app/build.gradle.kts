@@ -27,6 +27,39 @@ val rawGoogleMapsKey = (
 ).trim()
 val safeGoogleMapsKey = rawGoogleMapsKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
+val rawGeminiKey = (
+    System.getenv("GEMINI_API_KEY")
+        ?: localProps.getProperty("GEMINI_API_KEY")
+        ?: ""
+).trim()
+val safeGeminiKey = rawGeminiKey.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val keystorePath = (
+    System.getenv("ANDROID_KEYSTORE_PATH")
+        ?: localProps.getProperty("ANDROID_KEYSTORE_PATH")
+        ?: ""
+).trim()
+val keystorePassword = (
+    System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        ?: localProps.getProperty("ANDROID_KEYSTORE_PASSWORD")
+        ?: ""
+).trim()
+val keyAliasValue = (
+    System.getenv("ANDROID_KEY_ALIAS")
+        ?: localProps.getProperty("ANDROID_KEY_ALIAS")
+        ?: ""
+).trim()
+val keyPasswordValue = (
+    System.getenv("ANDROID_KEY_PASSWORD")
+        ?: localProps.getProperty("ANDROID_KEY_PASSWORD")
+        ?: ""
+).trim()
+val hasReleaseSigning = keystorePath.isNotEmpty() &&
+    file(keystorePath).exists() &&
+    keystorePassword.isNotEmpty() &&
+    keyAliasValue.isNotEmpty() &&
+    keyPasswordValue.isNotEmpty()
+
 android {
     namespace = "com.nikarmo.autoweather"
     compileSdk = 35
@@ -35,16 +68,31 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.4.3"
+        versionCode = 27
+        versionName = "1.4.5"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
+        buildConfigField("String", "GEMINI_API_KEY", "\"$safeGeminiKey\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

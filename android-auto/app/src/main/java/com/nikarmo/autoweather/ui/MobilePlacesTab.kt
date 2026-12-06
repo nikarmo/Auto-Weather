@@ -67,6 +67,7 @@ fun MobilePlacesTab(
     gpsRefreshIntervalMin: Int,
     customOwmApiKey: String,
     customGoogleWeatherApiKey: String,
+    customGeminiApiKey: String,
     dynamicAppIconEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
@@ -77,6 +78,7 @@ fun MobilePlacesTab(
     onToggleDynamicAppIcon: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
+    onSaveGeminiApiKey: (String) -> Unit,
     onSelectCity: (String) -> Unit,
     onClearFeedback: () -> Unit,
     onSetFeedback: (String?) -> Unit,
@@ -513,6 +515,19 @@ fun MobilePlacesTab(
                 hasBuiltInKey = MockWeatherRepository.hasBuildConfigGoogleWeatherKey(),
                 palette = palette,
                 onSaveKey = onSaveGoogleWeatherApiKey,
+            )
+
+            // Gemini API Key for Phone + Android Auto spoken forecast & rain briefings
+            ApiKeyConfigCard(
+                title = AppStrings.tr("Gemini API Key (Voice Briefing)", "Klucz API Gemini (Komunikat głosowy)"),
+                placeholder = AppStrings.tr(
+                    "Paste Gemini API key (optional — falls back to device TTS)…",
+                    "Wklej klucz API Gemini (opcjonalnie — bez klucza działa TTS)…",
+                ),
+                savedKey = customGeminiApiKey,
+                hasBuiltInKey = MockWeatherRepository.hasBuildConfigGeminiKey(),
+                palette = palette,
+                onSaveKey = onSaveGeminiApiKey,
             )
 
             // Units + Theme quick controls

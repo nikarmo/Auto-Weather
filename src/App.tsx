@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Volume2,
   VolumeX,
+  Loader2,
   Sun,
   Moon,
   MapPin,
@@ -137,8 +138,11 @@ export default function App() {
     }
   });
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
+  const [isGeneratingVoice, setIsGeneratingVoice] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [voiceBannerText, setVoiceBannerText] = useState<string | null>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voiceAbortRef = useRef<AbortController | null>(null);
 
   const activeCity = useMemo(
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0],
@@ -297,61 +301,170 @@ export default function App() {
     }
   }, [gpsRefreshIntervalMin]);
 
-  // Cancel speech synthesis cleanly on unmount
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
-  const stopVoice = () => {
+  const stopVoice = useCallback(() => {
+    if (voiceAbortRef.current) {
+      voiceAbortRef.current.abort();
+      voiceAbortRef.current = null;
+    }
+    if (voiceAudioRef.current) {
+      voiceAudioRef.current.pause();
+      voiceAudioRef.current.src = '';
+      voiceAudioRef.current = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    setIsGeneratingVoice(false);
     setIsSpeaking(false);
     setVoiceBannerText(null);
-  };
+  }, []);
 
-  const handleToggleVoice = () => {
-    if (isSpeaking) {
+  // Cancel active Gemini briefing or speech synthesis cleanly on unmount
+  useEffect(() => {
+    return () => {
+      stopVoice();
+    };
+  }, [stopVoice]);
+
+  const handleToggleVoice = useCallback(async () => {
+    if (isSpeaking || isGeneratingVoice) {
       stopVoice();
       return;
     }
 
-    const condLabel = translateCondition(activeCity.current.condition, activeCity.current.conditionLabel);
-    const headline = translateRainHeadline(activeCity.current.rainSummaryHeadline);
-    const roadLabel = translateRoadCondition(activeCity.current.roadCondition);
-    const summary = tr(
-      `${activeCity.name} weather. ${formatTemp(
-        activeCity.current.tempC,
-        units
-      )} and ${condLabel}. ${headline}. ${activeCity.current.rainSummarySubtext} Road surface is ${roadLabel}.`,
-      `Pogoda: ${activeCity.name}. ${formatTemp(
-        activeCity.current.tempC,
-        units
-      )}, ${condLabel}. ${headline}. Nawierzchnia: ${roadLabel}.`
+    const controller = new AbortController();
+    voiceAbortRef.current = controller;
+    setIsGeneratingVoice(true);
+    setProviderNotice(null);
+    setVoiceBannerText(
+      tr(
+        `Preparing Gemini forecast briefing for ${activeCity.name}…`,
+        `Przygotowywanie komunikatu Gemini dla: ${activeCity.name}…`
+      )
     );
 
-    setVoiceBannerText(summary);
-    setIsSpeaking(true);
+    try {
+      const response = await fetch('/api/gemini/briefing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          cityName: activeCity.name,
+          tempC: activeCity.current.tempC,
+          feelsLikeC: activeCity.current.feelsLikeC,
+          highC: activeCity.current.highC,
+          lowC: activeCity.current.lowC,
+          condition: activeCity.current.condition,
+          conditionLabel: translateCondition(
+            activeCity.current.condition,
+            activeCity.current.conditionLabel
+          ),
+          rainRateMmH: activeCity.current.rainRateMmH,
+          rainSummaryHeadline: translateRainHeadline(activeCity.current.rainSummaryHeadline),
+          rainSummarySubtext: activeCity.current.rainSummarySubtext,
+          roadCondition: translateRoadCondition(activeCity.current.roadCondition),
+          wiperRecommendation: activeCity.current.wiperRecommendation,
+          drivingAdvisory: activeCity.current.drivingAdvisory,
+          visibilityKm: activeCity.current.visibilityKm,
+          windKmh: activeCity.current.windKmh,
+          windGustKmh: activeCity.current.windGustKmh,
+          nowcast60m: activeCity.nowcast60m,
+          nextHours: activeCity.hourly.slice(0, 6),
+          units,
+          lang: getApiLang(),
+        }),
+      });
 
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(summary);
-      utterance.lang = getLocaleTag();
-      utterance.rate = 1.0;
-      utterance.onend = () => {
-        setIsSpeaking(false);
+      const data = (await response.json().catch(() => null)) as
+        | {
+            script?: string;
+            audioBase64?: string | null;
+            mimeType?: string | null;
+            error?: string;
+            message?: string;
+          }
+        | null;
+
+      if (controller.signal.aborted) return;
+
+      if (!response.ok || !data?.script) {
+        const errorMessage =
+          data?.error === 'GEMINI_API_KEY_MISSING'
+            ? tr(
+                'Gemini voice briefing requires GEMINI_API_KEY in Settings → Secrets.',
+                'Komunikat głosowy Gemini wymaga klucza GEMINI_API_KEY w ustawieniach (Settings → Secrets).'
+              )
+            : data?.message ||
+              tr(
+                'Unable to generate Gemini voice briefing right now.',
+                'Nie udało się wygenerować komunikatu głosowego Gemini.'
+              );
+        setIsGeneratingVoice(false);
         setVoiceBannerText(null);
-      };
-      utterance.onerror = () => {
+        setProviderNotice(errorMessage);
+        return;
+      }
+
+      setIsGeneratingVoice(false);
+      setVoiceBannerText(data.script);
+      setIsSpeaking(true);
+
+      if (data.audioBase64) {
+        const audio = new Audio(
+          `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`
+        );
+        voiceAudioRef.current = audio;
+        audio.onended = () => {
+          voiceAudioRef.current = null;
+          setIsSpeaking(false);
+          setVoiceBannerText(null);
+        };
+        audio.onerror = () => {
+          voiceAudioRef.current = null;
+          setIsSpeaking(false);
+        };
+        try {
+          await audio.play();
+          return;
+        } catch {
+          voiceAudioRef.current = null;
+          // Fall through to browser speechSynthesis with the Gemini-authored script
+        }
+      }
+
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(data.script);
+        utterance.lang = getLocaleTag();
+        utterance.rate = 1.0;
+        utterance.onend = () => {
+          setIsSpeaking(false);
+          setVoiceBannerText(null);
+        };
+        utterance.onerror = () => {
+          setIsSpeaking(false);
+        };
+        window.speechSynthesis.speak(utterance);
+      } else {
         setIsSpeaking(false);
-      };
-      window.speechSynthesis.speak(utterance);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setIsGeneratingVoice(false);
+      setIsSpeaking(false);
+      setVoiceBannerText(null);
+      setProviderNotice(
+        tr(
+          'Could not reach the Gemini briefing service. Please try again.',
+          'Brak połączenia z usługą komunikatów Gemini. Spróbuj ponownie.'
+        )
+      );
+    } finally {
+      if (voiceAbortRef.current === controller) {
+        voiceAbortRef.current = null;
+      }
     }
-  };
+  }, [activeCity, isGeneratingVoice, isSpeaking, stopVoice, units]);
 
   const handleSelectCity = (cityId: string) => {
     stopVoice();
@@ -558,13 +671,15 @@ export default function App() {
       {/* Left Vertical Android Auto Driver Rail (Desktop) & Bottom Dock (Mobile) */}
       <AutoRail
         activeView={activeView}
+        activeCondition={activeCity.current.condition}
         onSelectView={setActiveView}
         isDark={isDark}
         onToggleTheme={() => setIsDark((d) => !d)}
         units={units}
         onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
         isSpeaking={isSpeaking}
-        onToggleVoice={handleToggleVoice}
+        isGeneratingVoice={isGeneratingVoice}
+        onToggleVoice={() => void handleToggleVoice()}
       />
 
       {/* Main Automotive Infotainment Canvas */}
@@ -696,19 +811,30 @@ export default function App() {
 
             <button
               type="button"
-              onClick={handleToggleVoice}
+              onClick={() => void handleToggleVoice()}
               aria-label={
-                isSpeaking
-                  ? tr('Stop voice briefing', 'Zatrzymaj komunikat głosowy')
-                  : tr('Speak rain forecast', 'Przeczytaj prognozę opadów')
+                isSpeaking || isGeneratingVoice
+                  ? tr('Stop Gemini voice briefing', 'Zatrzymaj komunikat Gemini')
+                  : tr('Speak forecast & rain with Gemini', 'Przeczytaj prognozę opadów z Gemini')
+              }
+              title={
+                isSpeaking || isGeneratingVoice
+                  ? tr('Stop Gemini Briefing', 'Zatrzymaj komunikat Gemini')
+                  : tr('Gemini Voice Forecast & Rain', 'Komunikat głosowy Gemini')
               }
               className={`lg:hidden min-h-[40px] min-w-[40px] rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${
-                isSpeaking
+                isSpeaking || isGeneratingVoice
                   ? 'bg-amber-500 text-white'
                   : 'bg-white dark:bg-[#151A23] text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/[0.06]'
               }`}
             >
-              {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              {isGeneratingVoice ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isSpeaking ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
             </button>
 
             <button
@@ -773,8 +899,12 @@ export default function App() {
         {voiceBannerText && (
           <div className="shrink-0 mx-5 sm:mx-7 mt-4 px-5 py-3.5 rounded-[20px] bg-blue-600 text-white flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <Volume2 className="w-5 h-5 shrink-0 text-sky-200" />
-              <p className="text-sm font-medium truncate">{voiceBannerText}</p>
+              {isGeneratingVoice ? (
+                <Loader2 className="w-5 h-5 shrink-0 text-sky-200 animate-spin" />
+              ) : (
+                <Volume2 className="w-5 h-5 shrink-0 text-sky-200" />
+              )}
+              <p className="text-sm font-medium line-clamp-2">{voiceBannerText}</p>
             </div>
             <button
               type="button"
@@ -847,6 +977,9 @@ export default function App() {
                 isDark={isDark}
                 provider={provider}
                 isLocating={isLocating}
+                isSpeaking={isSpeaking}
+                isGeneratingVoice={isGeneratingVoice}
+                voiceBannerText={voiceBannerText}
                 rainViewerManifest={rainViewerManifest}
                 imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
@@ -855,6 +988,7 @@ export default function App() {
                 onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}
                 onToggleTheme={() => setIsDark((d) => !d)}
                 onSelectProvider={setProvider}
+                onToggleVoice={() => void handleToggleVoice()}
               />
             )}
           </div>

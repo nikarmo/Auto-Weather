@@ -4,6 +4,49 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+
+const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const GEMINI_HEADERS = { 'User-Agent': 'aistudio-build' };
+
+let cachedGeminiKey = '';
+let geminiAi: GoogleGenAI | null = null;
+let geminiTtsAi: GoogleGenAI | null = null;
+
+function getGeminiApiKey(): string {
+  const raw = (process.env.GEMINI_API_KEY || '').trim();
+  if (!raw || raw === 'MY_GEMINI_API_KEY') return '';
+  return raw;
+}
+
+function getGeminiClients(): { ai: GoogleGenAI; ttsAi: GoogleGenAI } | null {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return null;
+  if (!geminiAi || !geminiTtsAi || cachedGeminiKey !== apiKey) {
+    cachedGeminiKey = apiKey;
+    geminiAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: GEMINI_HEADERS },
+    });
+    geminiTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: GEMINI_HEADERS },
+    });
+  }
+  return { ai: geminiAi, ttsAi: geminiTtsAi };
+}
+
+function sanitizeShortText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeFiniteNumber(raw: unknown, fallback = 0): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -841,6 +884,189 @@ async function startServer() {
           lng,
           placeType: 'Current Location',
         },
+      });
+    }
+  });
+
+  // 7. Gemini spoken forecast & rain briefing (text summary + natural Gemini TTS audio)
+  app.post('/api/gemini/briefing', async (req: Request, res: Response) => {
+    const clients = getGeminiClients();
+    if (!clients) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY_MISSING',
+        message: 'GEMINI_API_KEY is not configured in Settings -> Secrets.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const lang = body.lang === 'pl' ? 'pl' : 'en';
+    const units = body.units === 'imperial' ? 'imperial' : 'metric';
+    const cityName = sanitizeShortText(body.cityName, 64);
+    if (!cityName) {
+      res.status(400).json({ error: 'INVALID_REQUEST', message: 'cityName is required.' });
+      return;
+    }
+
+    const tempC = sanitizeFiniteNumber(body.tempC, 0);
+    const feelsLikeC = sanitizeFiniteNumber(body.feelsLikeC, tempC);
+    const condition = sanitizeShortText(body.condition, 32) || 'cloudy';
+    const conditionLabel = sanitizeShortText(body.conditionLabel, 64) || condition;
+    const rainRateMmH = Math.max(0, sanitizeFiniteNumber(body.rainRateMmH, 0));
+    const rainHeadline = sanitizeShortText(body.rainSummaryHeadline, 140);
+    const rainSubtext = sanitizeShortText(body.rainSummarySubtext, 220);
+    const roadCondition = sanitizeShortText(body.roadCondition, 48);
+    const wiperRec = sanitizeShortText(body.wiperRecommendation, 48);
+    const drivingAdvisory = sanitizeShortText(body.drivingAdvisory, 200);
+    const visibilityKm = Math.max(0, sanitizeFiniteNumber(body.visibilityKm, 10));
+    const windKmh = Math.max(0, sanitizeFiniteNumber(body.windKmh, 0));
+    const windGustKmh = Math.max(0, sanitizeFiniteNumber(body.windGustKmh, windKmh));
+    const highC = sanitizeFiniteNumber(body.highC, tempC);
+    const lowC = sanitizeFiniteNumber(body.lowC, tempC);
+
+    const nowcastArr = Array.isArray(body.nowcast60m)
+      ? body.nowcast60m.slice(0, 12).map((slot) => {
+          const item = (slot && typeof slot === 'object' ? slot : {}) as Record<string, unknown>;
+          return {
+            min: sanitizeFiniteNumber(item.minuteOffset, 0),
+            mmH: Math.max(0, sanitizeFiniteNumber(item.rateMmH, 0)),
+            prob: Math.max(0, Math.min(100, Math.round(sanitizeFiniteNumber(item.probability, 0)))),
+          };
+        })
+      : [];
+
+    const nextHoursArr = Array.isArray(body.nextHours)
+      ? body.nextHours.slice(0, 6).map((slot) => {
+          const item = (slot && typeof slot === 'object' ? slot : {}) as Record<string, unknown>;
+          return {
+            time: sanitizeShortText(item.time, 16),
+            tempC: sanitizeFiniteNumber(item.tempC, tempC),
+            condition: sanitizeShortText(item.condition, 24),
+            precipProb: Math.max(0, Math.min(100, Math.round(sanitizeFiniteNumber(item.precipProb, 0)))),
+            mmH: Math.max(0, sanitizeFiniteNumber(item.precipMmH, 0)),
+          };
+        })
+      : [];
+
+    const peakNowcast = nowcastArr.reduce((acc, s) => (s.mmH > acc ? s.mmH : acc), 0);
+    const tempUnit = units === 'imperial' ? 'Fahrenheit' : 'Celsius';
+    const speedUnit = units === 'imperial' ? 'mph' : 'km/h';
+    const displayTemp = units === 'imperial' ? Math.round((tempC * 9) / 5 + 32) : Math.round(tempC);
+    const displayFeels = units === 'imperial' ? Math.round((feelsLikeC * 9) / 5 + 32) : Math.round(feelsLikeC);
+    const displayHigh = units === 'imperial' ? Math.round((highC * 9) / 5 + 32) : Math.round(highC);
+    const displayLow = units === 'imperial' ? Math.round((lowC * 9) / 5 + 32) : Math.round(lowC);
+    const displayWind = units === 'imperial' ? Math.round(windKmh * 0.621371) : Math.round(windKmh);
+    const displayGust = units === 'imperial' ? Math.round(windGustKmh * 0.621371) : Math.round(windGustKmh);
+    const displayVis =
+      units === 'imperial' ? `${(visibilityKm * 0.621371).toFixed(1)} miles` : `${visibilityKm.toFixed(1)} km`;
+
+    const languageDirective =
+      lang === 'pl'
+        ? 'Speak naturally in Polish (polski). Use natural Polish phrasing for temperatures, rain timing, and road safety.'
+        : 'Speak naturally in English. Use clear, concise phrasing for temperatures, rain timing, and road safety.';
+
+    const systemInstruction = [
+      'You are an in-car Android Auto weather voice copilot.',
+      languageDirective,
+      'Produce ONLY the spoken weather and rain briefing in 2 to 3 short, natural sentences (max 55 words).',
+      'Always cover: (1) current temperature and condition, (2) 60-minute rain, snow, sleet, or fog outlook with timing if any is expected, and (3) a quick road/visibility or later-today tip.',
+      'Plain spoken prose only: no markdown, no bullet points, no emojis, no introductory greetings like "Hello driver".',
+    ].join(' ');
+
+    const telemetryPrompt = JSON.stringify({
+      city: cityName,
+      units: { tempUnit, speedUnit },
+      current: {
+        temp: displayTemp,
+        feelsLike: displayFeels,
+        todayHigh: displayHigh,
+        todayLow: displayLow,
+        condition,
+        conditionLabel,
+        rainRateMmH: Number(rainRateMmH.toFixed(1)),
+        peakNextHourMmH: Number(peakNowcast.toFixed(1)),
+        rainHeadline,
+        rainSubtext,
+        roadCondition,
+        wiperRecommendation: wiperRec,
+        drivingAdvisory,
+        visibility: displayVis,
+        wind: `${displayWind} ${speedUnit}`,
+        gusts: `${displayGust} ${speedUnit}`,
+      },
+      nowcast60m: nowcastArr,
+      nextHours: nextHoursArr,
+    });
+
+    try {
+      const textResp = await clients.ai.models.generateContent({
+        model: GEMINI_TEXT_MODEL,
+        contents: `Generate a concise spoken driving weather and precipitation briefing from this live telemetry:\n${telemetryPrompt}`,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const script = (textResp.text || '').replace(/\s+/g, ' ').trim();
+      if (!script) {
+        res.status(502).json({
+          error: 'GEMINI_EMPTY_RESPONSE',
+          message: 'Gemini did not return a weather briefing script.',
+        });
+        return;
+      }
+
+      // Synthesize natural voice audio with gemini-3.8-flash-lite-tts (v1beta unary WAV)
+      let audioBase64: string | null = null;
+      let mimeType: string | null = null;
+      try {
+        const ttsResp = await clients.ttsAi.models.generateContent({
+          model: GEMINI_TTS_MODEL,
+          contents: script,
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Kore' },
+              },
+            },
+            speechMetadata: {
+              style: 'Calm, crisp, helpful in-car Android Auto weather copilot',
+            },
+          } as Record<string, unknown>,
+        });
+
+        const parts = ttsResp.candidates?.[0]?.content?.parts || [];
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            audioBase64 = part.inlineData.data;
+            mimeType = part.inlineData.mimeType || 'audio/wav';
+            break;
+          }
+        }
+      } catch (ttsErr) {
+        console.warn('Gemini TTS synthesis failed, returning script for client speech fallback:', ttsErr);
+      }
+
+      res.json({
+        script,
+        audioBase64,
+        mimeType,
+        model: GEMINI_TEXT_MODEL,
+        ttsModel: GEMINI_TTS_MODEL,
+      });
+    } catch (err) {
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : 502;
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to generate Gemini weather briefing.';
+      console.error('Gemini briefing error:', errMsg);
+      res.status(status >= 400 && status < 600 ? status : 502).json({
+        error: 'GEMINI_BRIEFING_FAILED',
+        message: errMsg.slice(0, 220),
       });
     }
   });

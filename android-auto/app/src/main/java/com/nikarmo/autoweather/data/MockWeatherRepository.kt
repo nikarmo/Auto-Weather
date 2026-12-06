@@ -35,6 +35,7 @@ object MockWeatherRepository {
     private const val KEY_GPS_REFRESH_INTERVAL_MIN = "gps_refresh_interval_min"
     private const val KEY_OPENWEATHER_API_KEY = "openweather_api_key"
     private const val KEY_GOOGLE_WEATHER_API_KEY = "google_weather_api_key"
+    private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_DYNAMIC_APP_ICON = "dynamic_app_icon_enabled"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
@@ -375,6 +376,9 @@ object MockWeatherRepository {
     private val _customGoogleWeatherApiKey = MutableStateFlow("")
     val customGoogleWeatherApiKey: StateFlow<String> = _customGoogleWeatherApiKey.asStateFlow()
 
+    private val _customGeminiApiKey = MutableStateFlow("")
+    val customGeminiApiKey: StateFlow<String> = _customGeminiApiKey.asStateFlow()
+
     private val _dynamicAppIconEnabled = MutableStateFlow(true)
     val dynamicAppIconEnabled: StateFlow<Boolean> = _dynamicAppIconEnabled.asStateFlow()
 
@@ -401,6 +405,7 @@ object MockWeatherRepository {
             _gpsRefreshIntervalMin.value = if (savedInterval in GPS_REFRESH_INTERVAL_OPTIONS) savedInterval else 10
             _customOpenWeatherApiKey.value = sp.getString(KEY_OPENWEATHER_API_KEY, "")?.trim().orEmpty()
             _customGoogleWeatherApiKey.value = sp.getString(KEY_GOOGLE_WEATHER_API_KEY, "")?.trim().orEmpty()
+            _customGeminiApiKey.value = sp.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
 
             restoreSavedPlaces(sp)
@@ -558,6 +563,20 @@ object MockWeatherRepository {
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
         }
+    }
+
+    fun getEffectiveGeminiApiKey(): String {
+        val custom = _customGeminiApiKey.value.trim()
+        return if (custom.isNotEmpty()) custom else BuildConfig.GEMINI_API_KEY.trim()
+    }
+
+    fun hasBuildConfigGeminiKey(): Boolean = BuildConfig.GEMINI_API_KEY.isNotBlank()
+
+    fun setGeminiApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        _customGeminiApiKey.value = cleaned
+        prefs?.edit()?.putString(KEY_GEMINI_API_KEY, cleaned)?.apply()
+        notifyListeners()
     }
 
     fun hasLocationPermission(context: Context? = appContext): Boolean {

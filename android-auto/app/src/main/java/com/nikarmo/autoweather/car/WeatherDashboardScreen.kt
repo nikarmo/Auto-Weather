@@ -3,6 +3,7 @@ package com.nikarmo.autoweather.car
 import android.os.Handler
 import android.os.Looper
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
@@ -21,6 +22,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.nikarmo.autoweather.R
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.CarCanvasMode
+import com.nikarmo.autoweather.data.GeminiVoiceBriefingManager
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCondition
@@ -38,6 +40,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val iconCache = mutableMapOf<Int, CarIcon>()
     private var lastRenderedGroup: ActionStripGroup? = null
+    private var lastRenderedVoiceActive: Boolean = false
     private var lastInvalidateMs: Long = 0L
 
     private val pendingInvalidateRunnable = Runnable {
@@ -58,21 +61,50 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private val voiceStateListener: (GeminiVoiceBriefingManager.BriefingState) -> Unit = { state ->
+        val nextActive = state != GeminiVoiceBriefingManager.BriefingState.IDLE
+        if (nextActive != lastRenderedVoiceActive) {
+            requestSafeInvalidate()
+        }
+    }
+
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 MockWeatherRepository.addChangeListener(repoModeListener)
+                GeminiVoiceBriefingManager.addStateListener(voiceStateListener)
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 MockWeatherRepository.removeChangeListener(repoModeListener)
+                GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
                 MockWeatherRepository.removeChangeListener(repoModeListener)
+                GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
+                GeminiVoiceBriefingManager.stop()
                 mainHandler.removeCallbacksAndMessages(null)
             }
         })
+    }
+
+    private fun toggleVoiceBriefingSafely() {
+        val city = MockWeatherRepository.selectedCity.value
+        val units = MockWeatherRepository.units.value
+        val geminiKey = MockWeatherRepository.getEffectiveGeminiApiKey()
+        GeminiVoiceBriefingManager.toggleBriefing(
+            context = carContext,
+            city = city,
+            units = units,
+            geminiApiKey = geminiKey,
+        ) { toastMessage ->
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                runCatching {
+                    CarToast.makeText(carContext, toastMessage, CarToast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun stripGroupFor(mode: CarCanvasMode): ActionStripGroup = when (mode) {
@@ -172,7 +204,9 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
      */
     private fun buildFullScreenOneUiTemplate(includeMapActionStrip: Boolean): Template {
         val mode = MockWeatherRepository.canvasMode.value
+        val voiceActive = GeminiVoiceBriefingManager.isActive()
         lastRenderedGroup = stripGroupFor(mode)
+        lastRenderedVoiceActive = voiceActive
 
         // NavigationTemplate ActionStrip allows up to 4 actions with at most 1 titled button
         val actionStrip = when (mode) {
@@ -288,9 +322,13 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val builder = NavigationTemplate.Builder()
             .setActionStrip(actionStrip)
 
-        // Rotary / D-Pad / Non-Touchscreen MapActionStrip (Car API Level 2+)
+        // Rotary / D-Pad / Touch MapActionStrip (Car API Level 2+):
+        // PAN + Prev View + Next View + 1-tap Gemini Voice Forecast & Rain Briefing
         if (includeMapActionStrip && carContext.carAppApiLevel >= 2) {
             val panIcon = tintedIcon(R.drawable.ic_pan_steer)
+            val speakerIcon = tintedIcon(
+                if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker
+            )
             val mapActionStrip = ActionStrip.Builder()
                 .addAction(
                     Action.Builder(Action.PAN)
@@ -311,8 +349,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(tintedIcon(R.drawable.ic_city))
-                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .setIcon(speakerIcon)
+                        .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
                         .build()
                 )
                 .build()
@@ -392,7 +430,18 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val unitLabel = if (units == UnitSystem.METRIC) "°C" else "°F"
+        val voiceActive = GeminiVoiceBriefingManager.isActive()
+        lastRenderedVoiceActive = voiceActive
+        val speakerIcon = tintedIcon(
+            if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker
+        )
         val actionStrip = ActionStrip.Builder()
+            .addAction(
+                Action.Builder()
+                    .setIcon(speakerIcon)
+                    .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
+                    .build()
+            )
             .addAction(
                 Action.Builder()
                     .setIcon(tintedIcon(R.drawable.ic_city))
