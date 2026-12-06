@@ -482,7 +482,7 @@ export function AndroidAutoPreviewView({
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
     const m = createCarMetrics(rect.width, rect.height);
-    const pad = Math.max(8, Math.min(m.u(11), Math.min(rect.width, rect.height) * 0.036));
+    const pad = Math.max(4, Math.min(m.u(6), Math.min(rect.width, rect.height) * 0.022));
     const top = m.contentTop;
     const totalH = Math.max(160, rect.height - pad - top);
     const stripH = Math.max(42, Math.min(m.u(53), totalH * 0.17));
@@ -1229,7 +1229,7 @@ function createCarMetrics(w: number, h: number): CarMetrics {
     isCompact: w < 760 || h < 490,
     isUltraCompact: w < 560 || h < 420,
     isUltraWide: w >= 900 && aspectRatio >= 2.15,
-    contentTop: h <= 490 ? clamp(u(52), 48, 56) : clamp(u(54), 48, 64),
+    contentTop: h <= 490 ? clamp(u(42), 36, 50) : clamp(u(48), 42, 64),
     actionStripWidth: Math.min(Math.max(210, u(275)), w * 0.52),
     u,
     sp,
@@ -1316,7 +1316,7 @@ function drawOneUiBento(
   ctx.fillRect(0, 0, w, h);
 
   const m = createCarMetrics(w, h);
-  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const pad = clamp(m.u(6), 4, Math.min(w, h) * 0.022);
   const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
@@ -2036,7 +2036,7 @@ function drawRainOutlookCanvas(
   ctx.fillRect(0, 0, w, h);
 
   const m = createCarMetrics(w, h);
-  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const pad = clamp(m.u(6), 4, Math.min(w, h) * 0.022);
   const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
@@ -2491,7 +2491,7 @@ function drawDayRainCanvas(
   if (timeline.length === 0) return;
 
   const m = createCarMetrics(w, h);
-  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const pad = clamp(m.u(6), 4, Math.min(w, h) * 0.022);
   const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
@@ -2818,7 +2818,7 @@ function drawDayTempCanvas(
   if (timeline.length === 0) return;
 
   const m = createCarMetrics(w, h);
-  const pad = clamp(m.u(11), 8, Math.min(w, h) * 0.036);
+  const pad = clamp(m.u(6), 4, Math.min(w, h) * 0.022);
   const gap = clamp(m.u(9), 7, Math.min(w, h) * 0.028);
 
   const left = pad;
