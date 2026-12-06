@@ -1,4 +1,4 @@
-package com.oneui.autoweather.ui
+package com.nikarmo.autoweather.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -17,8 +17,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.oneui.autoweather.R
-import com.oneui.autoweather.data.WeatherCondition
+import com.nikarmo.autoweather.R
+import com.nikarmo.autoweather.data.WeatherCondition
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin

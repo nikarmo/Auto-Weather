@@ -24,4 +24,4 @@ This folder is a complete Android Studio project using the **Android Car App Lib
 
 ## Connecting Your Own Weather API
 
-All mock data lives in `app/src/main/java/com/oneui/autoweather/data/MockWeatherRepository.kt`. Replace it with your API client while keeping `WeatherCityData`, `selectedCity`, and `units` intact.
+All mock data lives in `app/src/main/java/com/nikarmo/autoweather/data/MockWeatherRepository.kt`. Replace it with your API client while keeping `WeatherCityData`, `selectedCity`, and `units` intact.

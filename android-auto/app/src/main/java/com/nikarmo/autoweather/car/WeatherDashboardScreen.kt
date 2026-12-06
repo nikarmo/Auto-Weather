@@ -1,4 +1,4 @@
-package com.oneui.autoweather.car
+package com.nikarmo.autoweather.car
 
 import android.os.Handler
 import android.os.Looper
@@ -18,13 +18,13 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import com.oneui.autoweather.R
-import com.oneui.autoweather.data.AppStrings
-import com.oneui.autoweather.data.CarCanvasMode
-import com.oneui.autoweather.data.MockWeatherRepository
-import com.oneui.autoweather.data.UnitSystem
-import com.oneui.autoweather.data.WeatherCondition
-import com.oneui.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.R
+import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.CarCanvasMode
+import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.UnitSystem
+import com.nikarmo.autoweather.data.WeatherCondition
+import com.nikarmo.autoweather.data.WeatherFormatters
 
 class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 

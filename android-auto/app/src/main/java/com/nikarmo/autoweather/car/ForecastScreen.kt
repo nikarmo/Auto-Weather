@@ -1,4 +1,4 @@
-package com.oneui.autoweather.car
+package com.nikarmo.autoweather.car
 
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -9,9 +9,9 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
-import com.oneui.autoweather.data.AppStrings
-import com.oneui.autoweather.data.MockWeatherRepository
-import com.oneui.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.WeatherFormatters
 
 class ForecastScreen(carContext: CarContext) : Screen(carContext) {
 

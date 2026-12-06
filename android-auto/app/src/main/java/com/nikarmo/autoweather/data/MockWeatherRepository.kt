@@ -1,8 +1,8 @@
-package com.oneui.autoweather.data
+package com.nikarmo.autoweather.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.oneui.autoweather.BuildConfig
+import com.nikarmo.autoweather.BuildConfig
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger

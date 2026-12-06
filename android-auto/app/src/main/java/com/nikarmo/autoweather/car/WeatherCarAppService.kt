@@ -1,4 +1,4 @@
-package com.oneui.autoweather.car
+package com.nikarmo.autoweather.car
 
 import android.content.Intent
 import android.content.res.Configuration
@@ -9,8 +9,8 @@ import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.oneui.autoweather.data.CarCanvasMode
-import com.oneui.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.CarCanvasMode
+import com.nikarmo.autoweather.data.MockWeatherRepository
 
 class WeatherCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator {

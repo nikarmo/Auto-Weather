@@ -1,4 +1,4 @@
-package com.oneui.autoweather.data
+package com.nikarmo.autoweather.data
 
 import android.content.ComponentName
 import android.content.Context

@@ -1,4 +1,4 @@
-package com.oneui.autoweather.ui
+package com.nikarmo.autoweather.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,12 +44,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.oneui.autoweather.data.AppStrings
-import com.oneui.autoweather.data.DailyForecastItem
-import com.oneui.autoweather.data.MockWeatherRepository
-import com.oneui.autoweather.data.UnitSystem
-import com.oneui.autoweather.data.WeatherCityData
-import com.oneui.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.DailyForecastItem
+import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.UnitSystem
+import com.nikarmo.autoweather.data.WeatherCityData
+import com.nikarmo.autoweather.data.WeatherFormatters
 import kotlin.math.max
 
 private enum class DayDetailChartMode {

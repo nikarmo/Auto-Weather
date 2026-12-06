@@ -1,4 +1,4 @@
-package com.oneui.autoweather
+package com.nikarmo.autoweather
 
 import android.Manifest
 import android.os.Bundle
@@ -50,25 +50,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.oneui.autoweather.data.AppStrings
-import com.oneui.autoweather.data.MockWeatherRepository
-import com.oneui.autoweather.data.UnitSystem
-import com.oneui.autoweather.data.WeatherFormatters
-import com.oneui.autoweather.ui.GpsIcon
-import com.oneui.autoweather.ui.MobileForecastTab
-import com.oneui.autoweather.ui.MobileNowTab
-import com.oneui.autoweather.ui.MobilePalette
-import com.oneui.autoweather.ui.MobilePlacesTab
-import com.oneui.autoweather.ui.MobileRadarTab
-import com.oneui.autoweather.ui.MobileTab
-import com.oneui.autoweather.ui.RefreshIcon
-import com.oneui.autoweather.ui.SpeakerIcon
-import com.oneui.autoweather.ui.TabForecastIcon
-import com.oneui.autoweather.ui.TabNowIcon
-import com.oneui.autoweather.ui.TabPlacesIcon
-import com.oneui.autoweather.ui.TabRadarIcon
-import com.oneui.autoweather.ui.ThemeModeIcon
-import com.oneui.autoweather.ui.resolveMobilePalette
+import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.UnitSystem
+import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.ui.GpsIcon
+import com.nikarmo.autoweather.ui.MobileForecastTab
+import com.nikarmo.autoweather.ui.MobileNowTab
+import com.nikarmo.autoweather.ui.MobilePalette
+import com.nikarmo.autoweather.ui.MobilePlacesTab
+import com.nikarmo.autoweather.ui.MobileRadarTab
+import com.nikarmo.autoweather.ui.MobileTab
+import com.nikarmo.autoweather.ui.RefreshIcon
+import com.nikarmo.autoweather.ui.SpeakerIcon
+import com.nikarmo.autoweather.ui.TabForecastIcon
+import com.nikarmo.autoweather.ui.TabNowIcon
+import com.nikarmo.autoweather.ui.TabPlacesIcon
+import com.nikarmo.autoweather.ui.TabRadarIcon
+import com.nikarmo.autoweather.ui.ThemeModeIcon
+import com.nikarmo.autoweather.ui.resolveMobilePalette
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

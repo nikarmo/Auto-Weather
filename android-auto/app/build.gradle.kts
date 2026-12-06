@@ -28,11 +28,11 @@ val rawGoogleMapsKey = (
 val safeGoogleMapsKey = rawGoogleMapsKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
-    namespace = "com.oneui.autoweather"
+    namespace = "com.nikarmo.autoweather"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.oneui.autoweather"
+        applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
         versionCode = 25

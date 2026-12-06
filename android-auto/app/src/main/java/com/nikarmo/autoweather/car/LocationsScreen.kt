@@ -1,4 +1,4 @@
-package com.oneui.autoweather.car
+package com.nikarmo.autoweather.car
 
 import android.Manifest
 import android.os.Handler
@@ -20,12 +20,12 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import com.oneui.autoweather.R
-import com.oneui.autoweather.data.AppStrings
-import com.oneui.autoweather.data.MockWeatherRepository
-import com.oneui.autoweather.data.UnitSystem
-import com.oneui.autoweather.data.WeatherFormatters
-import com.oneui.autoweather.data.WeatherProvider
+import com.nikarmo.autoweather.R
+import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.UnitSystem
+import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.WeatherProvider
 
 class LocationsScreen(carContext: CarContext) : Screen(carContext) {
 
