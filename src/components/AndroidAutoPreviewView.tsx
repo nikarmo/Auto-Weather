@@ -1277,31 +1277,46 @@ function compactHourLabel(label: string, narrow: boolean): string {
   return label;
 }
 
-function drawFittedText(
+function fitCanvasFontSize(
   ctx: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  y: number,
   weight: number | string,
   size: number,
   family: string,
   maxWidth: number,
-  minSize = size * 0.78
-) {
-  if (maxWidth <= 4 || !text) return;
+  minSize: number
+): number {
   let activeSize = size;
+  if (maxWidth <= 4 || !text || activeSize <= minSize) {
+    ctx.font = `${weight} ${activeSize}px ${family}`;
+    return activeSize;
+  }
   ctx.font = `${weight} ${activeSize}px ${family}`;
   let measured = ctx.measureText(text).width;
-  if (measured > maxWidth && activeSize > minSize) {
-    const ratio = clamp(maxWidth / measured, 0.5, 1);
-    activeSize = Math.max(minSize, activeSize * ratio);
+  if (measured <= maxWidth) return activeSize;
+
+  const ratio = clamp((maxWidth / measured) * 0.965, 0.32, 0.99);
+  activeSize = Math.max(minSize, activeSize * ratio);
+  ctx.font = `${weight} ${activeSize}px ${family}`;
+  measured = ctx.measureText(text).width;
+
+  let guard = 0;
+  while (measured > maxWidth && activeSize > minSize && guard < 16) {
+    activeSize = Math.max(minSize, activeSize - Math.max(0.75, activeSize * 0.045));
     ctx.font = `${weight} ${activeSize}px ${family}`;
     measured = ctx.measureText(text).width;
+    guard++;
   }
-  if (measured <= maxWidth) {
-    ctx.fillText(text, x, y);
-    return;
-  }
+  return activeSize;
+}
+
+function ellipsizeCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (maxWidth <= 4 || !text) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
   const ellipsis = '…';
   let lo = 0;
   let hi = text.length;
@@ -1314,8 +1329,168 @@ function drawFittedText(
       hi = mid - 1;
     }
   }
-  const out = lo <= 0 ? ellipsis : `${text.slice(0, lo).trimEnd()}${ellipsis}`;
+  return lo <= 0 ? ellipsis : `${text.slice(0, lo).trimEnd()}${ellipsis}`;
+}
+
+function drawFittedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  weight: number | string,
+  size: number,
+  family: string,
+  maxWidth: number,
+  minSize = size * 0.78
+) {
+  if (maxWidth <= 4 || !text) return;
+  fitCanvasFontSize(ctx, text, weight, size, family, maxWidth, minSize);
+  const out = ellipsizeCanvasText(ctx, text, maxWidth);
   ctx.fillText(out, x, y);
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const clean = text.trim();
+  if (!clean || maxWidth <= 4 || maxLines <= 0) return [];
+  if (maxLines === 1 || ctx.measureText(clean).width <= maxWidth) return [clean];
+  const words = clean.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else if (!current) {
+      lines.push(word);
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function drawFittedMultilineText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  topY: number,
+  bottomY: number,
+  weight: number | string,
+  size: number,
+  family: string,
+  maxWidth: number,
+  maxLines = 2,
+  minSize = size * 0.72
+) {
+  const clean = text.trim();
+  if (!clean || maxWidth <= 4) return;
+  let activeSize = size;
+  const availH = Math.max(minSize, bottomY - topY);
+  ctx.font = `${weight} ${activeSize}px ${family}`;
+  let lines = wrapCanvasText(ctx, clean, maxWidth, maxLines);
+
+  let guard = 0;
+  while (
+    (lines.length > maxLines ||
+      (lines.length === 1 && ctx.measureText(lines[0]).width > maxWidth) ||
+      lines.length * activeSize * 1.22 > availH + 2) &&
+    activeSize > minSize &&
+    guard < 16
+  ) {
+    activeSize = Math.max(minSize, activeSize - Math.max(0.75, activeSize * 0.05));
+    ctx.font = `${weight} ${activeSize}px ${family}`;
+    lines = wrapCanvasText(ctx, clean, maxWidth, maxLines);
+    guard++;
+  }
+
+  const visibleLines =
+    lines.length > maxLines
+      ? [
+          ...lines.slice(0, maxLines - 1),
+          ellipsizeCanvasText(ctx, lines.slice(maxLines - 1).join(' '), maxWidth),
+        ]
+      : lines.map((line) => ellipsizeCanvasText(ctx, line, maxWidth));
+
+  const lineH = activeSize * 1.2;
+  const blockH = visibleLines.length === 1 ? activeSize : (visibleLines.length - 1) * lineH + activeSize;
+  const startTop = topY + Math.max(0, (availH - blockH) * 0.5);
+  visibleLines.forEach((line, idx) => {
+    ctx.fillText(line, x, startTop + activeSize * 0.84 + idx * lineH);
+  });
+}
+
+function drawAdvisoryBlock(
+  ctx: CanvasRenderingContext2D,
+  city: WeatherCityData,
+  x: number,
+  topY: number,
+  bottomY: number,
+  maxWidth: number,
+  baseSize: number,
+  minImgwSize: number,
+  minRoadSize: number,
+  imgwColor: string,
+  roadColor: string,
+  advisoryOnlyColor: string
+) {
+  const topImgw = city.imgwWarnings?.[0] ?? null;
+  const imgwCount = city.imgwWarnings?.length ?? 0;
+  const availH = Math.max(minRoadSize * 1.2, bottomY - topY);
+  const family = '"Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'left';
+
+  if (topImgw) {
+    const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
+    const untilTag = topImgw.validToShort ? ` (${tr('to', 'do')} ${topImgw.validToShort})` : '';
+    const imgwLine = `IMGW ${topImgw.level}°: ${topImgw.event}${moreTag}${untilTag}`;
+
+    const line1Start = Math.max(minImgwSize, Math.min(baseSize, availH * 0.44));
+    const line2Start = Math.max(minRoadSize, Math.min(baseSize * 0.9, availH * 0.39));
+
+    let roadText = city.current.drivingAdvisory.trim();
+    const fittedProbe = fitCanvasFontSize(ctx, roadText, 500, line2Start, family, maxWidth, minRoadSize);
+    ctx.font = `500 ${fittedProbe}px ${family}`;
+    if (ctx.measureText(roadText).width > maxWidth && roadText.includes(';')) {
+      const firstClause = roadText.split(';')[0].trim();
+      if (firstClause) roadText = firstClause;
+    }
+
+    const size1 = fitCanvasFontSize(ctx, imgwLine, 600, line1Start, family, maxWidth, minImgwSize);
+    const size2 = fitCanvasFontSize(ctx, roadText, 500, line2Start, family, maxWidth, minRoadSize);
+    const lineGap = Math.max(2, availH * 0.08);
+    const totalBlockH = size1 + lineGap + size2;
+    const startTop = topY + Math.max(0, (availH - totalBlockH) * 0.5);
+
+    ctx.fillStyle = imgwColor;
+    ctx.font = `600 ${size1}px ${family}`;
+    ctx.fillText(ellipsizeCanvasText(ctx, imgwLine, maxWidth), x, startTop + size1 * 0.85);
+
+    ctx.fillStyle = roadColor;
+    ctx.font = `500 ${size2}px ${family}`;
+    ctx.fillText(ellipsizeCanvasText(ctx, roadText, maxWidth), x, startTop + size1 + lineGap + size2 * 0.85);
+  } else {
+    ctx.fillStyle = advisoryOnlyColor;
+    drawFittedMultilineText(
+      ctx,
+      city.current.drivingAdvisory,
+      x,
+      topY,
+      bottomY,
+      600,
+      baseSize,
+      family,
+      maxWidth,
+      2,
+      minRoadSize
+    );
+  }
 }
 
 function drawSurfaceCard(
@@ -1595,8 +1770,8 @@ function drawHero(
     );
     drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, midY - 2, iconSize, current.condition, false);
 
-    const advBoxH = showAdvisory ? clamp(m.u(36), 30, 44) : 0;
-    const infoBottomY = y + h - p - (showAdvisory ? advBoxH + m.u(10) : 0);
+    const advBoxH = showAdvisory ? clamp(m.u(48), 38, 60) : 0;
+    const infoBottomY = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
     const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
     ctx.fillStyle = '#FFFFFF';
     drawFittedText(ctx, condLbl, x + p, infoBottomY - subSize * 1.45, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
@@ -1609,30 +1784,27 @@ function drawHero(
       ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
       ctx.fill();
       const advPadX = Math.max(7, m.u(9));
-      const advFontSize = m.sp(11.8, 11);
-      const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
-      const untilTag = topImgw?.validToShort ? ` (${tr('to', 'do')} ${topImgw.validToShort})` : '';
-      const advText = topImgw
-        ? `IMGW ${topImgw.level}°: ${topImgw.event}${moreTag}${untilTag} · ${current.drivingAdvisory}`
-        : current.drivingAdvisory;
-      ctx.fillStyle = topImgw
+      const advPadY = Math.max(4, m.u(5));
+      const warnColor = topImgw
         ? topImgw.level === 3
           ? '#FCA5A5'
           : topImgw.level === 2
           ? '#FDBA74'
           : '#FDE68A'
         : '#FDE68A';
-      ctx.textAlign = 'left';
-      drawFittedText(
+      drawAdvisoryBlock(
         ctx,
-        advText,
+        city,
         x + p + advPadX,
-        advY + advBoxH * 0.5 + advFontSize * 0.34,
-        600,
-        advFontSize,
-        '"Plus Jakarta Sans", sans-serif',
+        advY + advPadY,
+        advY + advBoxH - advPadY,
         Math.max(40, innerW - advPadX * 2),
-        m.sp(10.5, 10)
+        m.sp(11.8, 11),
+        m.sp(9.5, 9),
+        m.sp(9.2, 8.8),
+        warnColor,
+        '#E2E8F0',
+        '#FDE68A'
       );
     }
   } else {
@@ -1852,8 +2024,9 @@ function drawHourly(
   const slotGap = clamp(m.u(6.5), 5, 9);
   const slotW = Math.max(36, (innerW - slotGap * (slots.length - 1)) / Math.max(1, slots.length));
   const slotTop = headerY + titleSize * 0.28 + clamp(m.u(6), 5, 10);
-  const advisoryH = showAdvisory ? clamp(h * 0.17, m.sp(20, 18), m.sp(34, 26)) : 0;
-  const slotBottom = Math.max(slotTop + 44, y + h - p - advisoryH);
+  const hasImgw = (city.imgwWarnings?.length ?? 0) > 0;
+  const advisoryH = showAdvisory ? clamp(h * (hasImgw ? 0.255 : 0.225), m.sp(30, 26), m.sp(52, 42)) : 0;
+  const slotBottom = Math.max(slotTop + 44, y + h - p * 0.65 - advisoryH);
   const slotH = Math.max(44, slotBottom - slotTop);
   const slotR = clamp(m.u(13), 10, 16);
 
@@ -1896,16 +2069,7 @@ function drawHourly(
 
   if (showAdvisory) {
     const topImgw = city.imgwWarnings?.[0] ?? null;
-    const imgwCount = city.imgwWarnings?.length ?? 0;
-    const advSize = clamp(h * 0.095, m.sp(12.5, 12), m.sp(15.5, 13.5));
-    const advCenterY = (slotBottom + (y + h - p * 0.25)) * 0.5;
-    const moreTag = imgwCount > 1 ? ` +${imgwCount - 1}` : '';
-    const untilTag = topImgw?.validToShort ? ` (${tr('to', 'do')} ${topImgw.validToShort})` : '';
-    const combinedAdvisory = topImgw
-      ? `IMGW ${topImgw.level}°: ${topImgw.event}${moreTag}${untilTag} · ${city.current.drivingAdvisory}`
-      : city.current.drivingAdvisory;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = topImgw
+    const warnColor = topImgw
       ? topImgw.level === 3
         ? palette.isDark
           ? '#FCA5A5'
@@ -1916,7 +2080,22 @@ function drawHourly(
           : '#C2410C'
         : palette.advisoryText
       : palette.advisoryText;
-    drawFittedText(ctx, combinedAdvisory, left, advCenterY + advSize * 0.34, 600, advSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(11.5, 11));
+    const advTop = slotBottom + Math.max(4, m.u(5));
+    const advBottom = Math.max(advTop + 16, y + h - p * 0.45);
+    drawAdvisoryBlock(
+      ctx,
+      city,
+      left,
+      advTop,
+      advBottom,
+      innerW,
+      clamp(h * 0.095, m.sp(12, 11.5), m.sp(14.5, 13)),
+      m.sp(9.5, 9),
+      m.sp(9.2, 8.8),
+      warnColor,
+      palette.textSecondary,
+      palette.advisoryText
+    );
   }
 }
 

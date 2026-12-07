@@ -559,6 +559,34 @@ class OneUiCarSurfaceRenderer(
         return if (count <= 0) ellipsis else text.substring(0, count).trimEnd() + ellipsis
     }
 
+    private fun fitTextSize(
+        text: String,
+        paint: Paint,
+        maxWidth: Float,
+        minTextSize: Float,
+    ): Float {
+        var size = paint.textSize
+        if (maxWidth <= 4f || text.isEmpty() || size <= minTextSize) return size
+        var measured = paint.measureText(text)
+        if (measured <= maxWidth) return size
+
+        // Initial proportional jump with a 3.5% margin to absorb Skia glyph hinting
+        val ratio = ((maxWidth / measured) * 0.965f).coerceIn(0.32f, 0.99f)
+        size = (size * ratio).coerceAtLeast(minTextSize)
+        paint.textSize = size
+        measured = paint.measureText(text)
+
+        // Step down cleanly if hinted advances still slightly exceed maxWidth
+        var guard = 0
+        while (measured > maxWidth && size > minTextSize && guard < 16) {
+            size = (size - max(0.75f, size * 0.045f)).coerceAtLeast(minTextSize)
+            paint.textSize = size
+            measured = paint.measureText(text)
+            guard++
+        }
+        return size
+    }
+
     private fun drawFittedText(
         canvas: Canvas,
         text: String,
@@ -570,15 +598,171 @@ class OneUiCarSurfaceRenderer(
     ) {
         if (maxWidth <= 4f || text.isEmpty()) return
         val originalSize = paint.textSize
-        var measured = paint.measureText(text)
-        if (measured > maxWidth && originalSize > minTextSize) {
-            val ratio = (maxWidth / measured).coerceIn(0.35f, 1f)
-            paint.textSize = (originalSize * ratio).coerceAtLeast(minTextSize)
-            measured = paint.measureText(text)
-        }
+        fitTextSize(text, paint, maxWidth, minTextSize)
+        val measured = paint.measureText(text)
         val finalText = if (measured > maxWidth) ellipsizeToWidth(text, paint, maxWidth) else text
         canvas.drawText(finalText, x, y, paint)
         paint.textSize = originalSize
+    }
+
+    private fun wrapTextToLines(
+        text: String,
+        paint: Paint,
+        maxWidth: Float,
+        maxLines: Int,
+    ): List<String> {
+        val clean = text.trim()
+        if (clean.isEmpty() || maxWidth <= 4f || maxLines <= 0) return emptyList()
+        if (maxLines == 1 || paint.measureText(clean) <= maxWidth) return listOf(clean)
+
+        val words = clean.split(Regex("\\s+"))
+        val lines = mutableListOf<String>()
+        var current = ""
+
+        for (word in words) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else if (current.isEmpty()) {
+                lines.add(word)
+            } else {
+                lines.add(current)
+                current = word
+            }
+        }
+        if (current.isNotEmpty()) lines.add(current)
+        return lines
+    }
+
+    private fun drawFittedMultilineText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        topY: Float,
+        bottomY: Float,
+        paint: Paint,
+        maxWidth: Float,
+        maxLines: Int = 2,
+        minTextSize: Float = paint.textSize * 0.72f,
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty() || maxWidth <= 4f) return
+        val originalSize = paint.textSize
+        var size = originalSize
+        val availH = (bottomY - topY).coerceAtLeast(minTextSize)
+
+        var lines = wrapTextToLines(clean, paint, maxWidth, maxLines)
+        var guard = 0
+        while (
+            (lines.size > maxLines ||
+                (lines.size == 1 && paint.measureText(lines[0]) > maxWidth) ||
+                (lines.size * size * 1.22f > availH + 2f)) &&
+            size > minTextSize &&
+            guard < 16
+        ) {
+            size = (size - max(0.75f, size * 0.05f)).coerceAtLeast(minTextSize)
+            paint.textSize = size
+            lines = wrapTextToLines(clean, paint, maxWidth, maxLines)
+            guard++
+        }
+
+        val visibleLines = if (lines.size > maxLines) {
+            val kept = lines.take(maxLines - 1).toMutableList()
+            val remainder = lines.drop(maxLines - 1).joinToString(" ")
+            kept.add(ellipsizeToWidth(remainder, paint, maxWidth))
+            kept
+        } else {
+            lines.map { if (paint.measureText(it) > maxWidth) ellipsizeToWidth(it, paint, maxWidth) else it }
+        }
+
+        val lineH = size * 1.20f
+        val blockH = if (visibleLines.size == 1) size else (visibleLines.size - 1) * lineH + size
+        val startTop = topY + ((availH - blockH) * 0.5f).coerceAtLeast(0f)
+        visibleLines.forEachIndexed { idx, line ->
+            val baseline = startTop + size * 0.84f + idx * lineH
+            canvas.drawText(line, x, baseline, paint)
+        }
+        paint.textSize = originalSize
+    }
+
+    private fun drawAdvisoryBlock(
+        canvas: Canvas,
+        city: WeatherCityData,
+        x: Float,
+        topY: Float,
+        bottomY: Float,
+        maxWidth: Float,
+        baseTextSize: Float,
+        minImgwSize: Float,
+        minRoadSize: Float,
+        imgwColor: Int,
+        roadColor: Int,
+        advisoryOnlyColor: Int,
+    ) {
+        val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
+        val availH = (bottomY - topY).coerceAtLeast(minRoadSize * 1.2f)
+
+        if (topImgwWarning != null) {
+            val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
+            val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
+                " (${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort})"
+            } else {
+                ""
+            }
+            val imgwLine = "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$extraTag$untilText"
+
+            val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = imgwColor
+                textSize = min(baseTextSize, availH * 0.44f).coerceAtLeast(minImgwSize)
+                typeface = boldTypeface
+            }
+            val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = roadColor
+                textSize = min(baseTextSize * 0.90f, availH * 0.39f).coerceAtLeast(minRoadSize)
+            }
+
+            // Pick full road advisory if it fits cleanly on line 2, otherwise use the complete first clause before ';'
+            var roadText = city.drivingAdvisory.trim()
+            val probePaint = Paint(line2Paint)
+            fitTextSize(roadText, probePaint, maxWidth, minRoadSize)
+            if (probePaint.measureText(roadText) > maxWidth && roadText.contains(';')) {
+                val firstClause = roadText.substringBefore(';').trim()
+                if (firstClause.isNotEmpty()) {
+                    roadText = firstClause
+                }
+            }
+
+            fitTextSize(imgwLine, line1Paint, maxWidth, minImgwSize)
+            fitTextSize(roadText, line2Paint, maxWidth, minRoadSize)
+
+            val lineGap = max(2f, availH * 0.08f)
+            val totalBlockH = line1Paint.textSize + lineGap + line2Paint.textSize
+            val startTop = topY + ((availH - totalBlockH) * 0.5f).coerceAtLeast(0f)
+            val line1Baseline = startTop + line1Paint.textSize * 0.85f
+            val line2Baseline = startTop + line1Paint.textSize + lineGap + line2Paint.textSize * 0.85f
+
+            val finalImgw = if (line1Paint.measureText(imgwLine) > maxWidth) ellipsizeToWidth(imgwLine, line1Paint, maxWidth) else imgwLine
+            val finalRoad = if (line2Paint.measureText(roadText) > maxWidth) ellipsizeToWidth(roadText, line2Paint, maxWidth) else roadText
+            canvas.drawText(finalImgw, x, line1Baseline, line1Paint)
+            canvas.drawText(finalRoad, x, line2Baseline, line2Paint)
+        } else {
+            val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = advisoryOnlyColor
+                textSize = baseTextSize
+                typeface = boldTypeface
+            }
+            drawFittedMultilineText(
+                canvas = canvas,
+                text = city.drivingAdvisory,
+                x = x,
+                topY = topY,
+                bottomY = bottomY,
+                paint = advPaint,
+                maxWidth = maxWidth,
+                maxLines = 2,
+                minTextSize = minRoadSize,
+            )
+        }
     }
 
     private fun compactHourLabel(label: String, narrow: Boolean): String {
@@ -997,8 +1181,8 @@ class OneUiCarSurfaceRenderer(
                 textSize = m.sp(20f, 16f)
                 typeface = boldTypeface
             }
-            val advBoxH = if (showAdvisory) m.u(43f).coerceIn(35f, 70f) else 0f
-            val infoBottomY = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(10f) else 0f)
+            val advBoxH = if (showAdvisory) m.u(56f).coerceIn(44f, 86f) else 0f
+            val infoBottomY = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
             val rangeLine = "${AppStrings.tr("Feels", "Odczuw.")} ${
                 WeatherFormatters.formatTempShort(city.feelsLikeC, units)
             } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
@@ -1012,35 +1196,26 @@ class OneUiCarSurfaceRenderer(
                 val advCorner = m.u(10f).coerceIn(8f, 18f)
                 val advBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(48, 15, 23, 42) }
                 canvas.drawRoundRect(advRect, advCorner, advCorner, advBg)
-                val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = when (topImgwWarning?.level) {
-                        3 -> Color.parseColor("#FCA5A5")
-                        2 -> Color.parseColor("#FDBA74")
-                        else -> Color.parseColor("#FDE68A")
-                    }
-                    textSize = m.sp(15f, 13f)
-                    typeface = boldTypeface
-                }
-                val advText = if (topImgwWarning != null) {
-                    val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
-                    val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
-                        " (${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort})"
-                    } else {
-                        ""
-                    }
-                    "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$extraTag$untilText · ${city.drivingAdvisory}"
-                } else {
-                    city.drivingAdvisory
-                }
                 val advPadX = m.u(9f).coerceAtLeast(7f)
-                drawFittedText(
-                    canvas,
-                    advText,
-                    advRect.left + advPadX,
-                    advRect.centerY() + advPaint.textSize * 0.34f,
-                    advPaint,
-                    (advRect.width() - advPadX * 2f).coerceAtLeast(40f),
-                    m.sp(12f, 11f),
+                val advPadY = m.u(5f).coerceAtLeast(4f)
+                val warnColor = when (topImgwWarning?.level) {
+                    3 -> Color.parseColor("#FCA5A5")
+                    2 -> Color.parseColor("#FDBA74")
+                    else -> Color.parseColor("#FDE68A")
+                }
+                drawAdvisoryBlock(
+                    canvas = canvas,
+                    city = city,
+                    x = advRect.left + advPadX,
+                    topY = advRect.top + advPadY,
+                    bottomY = advRect.bottom - advPadY,
+                    maxWidth = (advRect.width() - advPadX * 2f).coerceAtLeast(40f),
+                    baseTextSize = m.sp(14.5f, 12.5f),
+                    minImgwSize = m.sp(10.5f, 10f),
+                    minRoadSize = m.sp(10f, 9.5f),
+                    imgwColor = warnColor,
+                    roadColor = Color.parseColor("#E2E8F0"),
+                    advisoryOnlyColor = Color.parseColor("#FDE68A"),
                 )
             }
         } else {
@@ -1248,9 +1423,12 @@ class OneUiCarSurfaceRenderer(
                 textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
             }
 
-            drawFittedText(canvas, info.first, tr.left + pad, tr.top + pad + labelPaint.textSize * 0.85f, labelPaint, availW, m.sp(12f, 11.5f))
-            drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, m.sp(15.5f, 14.5f))
-            drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(12f, 11.5f))
+            val valMinSize = m.sp(11f, 10.5f)
+            fitTextSize(info.second, valuePaint, availW, valMinSize)
+
+            drawFittedText(canvas, info.first, tr.left + pad, tr.top + pad + labelPaint.textSize * 0.85f, labelPaint, availW, m.sp(10.5f, 10f))
+            drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
+            drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(10.5f, 10f))
         }
     }
 
@@ -1305,12 +1483,13 @@ class OneUiCarSurfaceRenderer(
         val slotGap = m.u(6f).coerceIn(4f, 12f)
         val slotW = ((innerW - slotGap * (count - 1)) / count).coerceAtLeast(32f)
         val slotTop = headerY + titlePaint.textSize * 0.28f + m.u(6f).coerceAtLeast(5f)
+        val hasImgw = city.imgwWarnings.isNotEmpty()
         val advisoryH = if (showAdvisory) {
-            (h * 0.17f).safeCoerceIn(m.sp(22f, 18f), m.sp(40f, 28f))
+            (h * if (hasImgw) 0.255f else 0.225f).safeCoerceIn(m.sp(34f, 28f), m.sp(66f, 48f))
         } else {
             0f
         }
-        val slotBottom = (rect.bottom - p - advisoryH).coerceAtLeast(slotTop + 42f)
+        val slotBottom = (rect.bottom - p * 0.65f - advisoryH).coerceAtLeast(slotTop + 42f)
         val slotH = (slotBottom - slotTop).coerceAtLeast(36f)
         val narrowSlot = slotW < m.u(68f)
 
@@ -1374,28 +1553,27 @@ class OneUiCarSurfaceRenderer(
 
         if (showAdvisory) {
             val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
-            val advPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = when (topImgwWarning?.level) {
-                    3 -> if (theme.isDark) Color.parseColor("#FCA5A5") else Color.parseColor("#B91C1C")
-                    2 -> if (theme.isDark) Color.parseColor("#FDBA74") else Color.parseColor("#C2410C")
-                    else -> theme.advisoryText
-                }
-                textSize = (h * 0.135f).coerceIn(m.sp(16f, 14.5f), m.sp(21f, 17f))
-                typeface = boldTypeface
+            val warnColor = when (topImgwWarning?.level) {
+                3 -> if (theme.isDark) Color.parseColor("#FCA5A5") else Color.parseColor("#B91C1C")
+                2 -> if (theme.isDark) Color.parseColor("#FDBA74") else Color.parseColor("#C2410C")
+                else -> theme.advisoryText
             }
-            val combinedAdvisory = if (topImgwWarning != null) {
-                val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
-                val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
-                    " (${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort})"
-                } else {
-                    ""
-                }
-                "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$extraTag$untilText · ${city.drivingAdvisory}"
-            } else {
-                city.drivingAdvisory
-            }
-            val advCenterY = (slotBottom + (rect.bottom - p * 0.25f)) * 0.5f
-            drawFittedText(canvas, combinedAdvisory, left, advCenterY + advPaint.textSize * 0.34f, advPaint, innerW, m.sp(14f, 13f))
+            val advTop = slotBottom + m.u(5f).coerceAtLeast(4f)
+            val advBottom = (rect.bottom - p * 0.45f).coerceAtLeast(advTop + m.sp(18f, 16f))
+            drawAdvisoryBlock(
+                canvas = canvas,
+                city = city,
+                x = left,
+                topY = advTop,
+                bottomY = advBottom,
+                maxWidth = innerW,
+                baseTextSize = (h * 0.122f).coerceIn(m.sp(14.5f, 13f), m.sp(18.5f, 15.5f)),
+                minImgwSize = m.sp(10.5f, 10f),
+                minRoadSize = m.sp(10f, 9.5f),
+                imgwColor = warnColor,
+                roadColor = theme.textSecondary,
+                advisoryOnlyColor = theme.advisoryText,
+            )
         }
     }
 
@@ -2158,16 +2336,12 @@ class OneUiCarSurfaceRenderer(
                 textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
             }
 
-            val valMinSize = m.sp(10.5f, 10f)
-            val measuredValW = valPaint.measureText(info.second)
-            if (measuredValW > innerW && valPaint.textSize > valMinSize) {
-                val ratio = (innerW / measuredValW).coerceIn(0.35f, 1f)
-                valPaint.textSize = (valPaint.textSize * ratio).coerceAtLeast(valMinSize)
-            }
+            val valMinSize = m.sp(10f, 9.5f)
+            fitTextSize(info.second, valPaint, innerW, valMinSize)
 
-            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(9.5f, 9f))
             drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(9.5f, 9f))
         }
     }
 
@@ -2538,16 +2712,12 @@ class OneUiCarSurfaceRenderer(
                 textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
             }
 
-            val valMinSize = m.sp(10.5f, 10f)
-            val measuredValW = valPaint.measureText(info.second)
-            if (measuredValW > innerW && valPaint.textSize > valMinSize) {
-                val ratio = (innerW / measuredValW).coerceIn(0.35f, 1f)
-                valPaint.textSize = (valPaint.textSize * ratio).coerceAtLeast(valMinSize)
-            }
+            val valMinSize = m.sp(10f, 9.5f)
+            fitTextSize(info.second, valPaint, innerW, valMinSize)
 
-            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(9.5f, 9f))
             drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(10f, 9.5f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(9.5f, 9f))
         }
     }
 
