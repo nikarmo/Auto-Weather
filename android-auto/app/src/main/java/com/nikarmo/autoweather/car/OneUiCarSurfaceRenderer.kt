@@ -149,7 +149,7 @@ class OneUiCarSurfaceRenderer(
     private var dpi: Int = 160
     private val visibleArea = Rect()
     private val stableArea = Rect()
-    private var lastUnoccludedRight: Int = -1
+    private val knownUnoccludedRights = mutableListOf<Int>()
     private var surfaceUsesHardware: Boolean? = null
     private var isRendering: Boolean = false
 
@@ -229,11 +229,33 @@ class OneUiCarSurfaceRenderer(
             dpi = surfaceContainer.dpi.coerceAtLeast(120)
             visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
             stableArea.set(0, 0, surfaceWidth, surfaceHeight)
-            lastUnoccludedRight = -1
+            knownUnoccludedRights.clear()
             scheduleRender()
             startLoop()
         } catch (_: Throwable) {
             // Never let surface availability callback crash CarAppService
+        }
+    }
+
+    private fun recordKnownRightEdge(rightPx: Int, confirmedUnoccluded: Boolean) {
+        if (rightPx <= 64 || surfaceWidth <= 0) return
+        val clamped = rightPx.coerceIn(64, surfaceWidth)
+        val maxInset = maxRightStripInsetPx()
+
+        // If an already-known un-occluded edge sits within [1..maxInset] to the right of this
+        // incoming edge while MapActionStrip is visible, keep the known larger edge untouched.
+        if (!confirmedUnoccluded && knownUnoccludedRights.any { it in (clamped + 1)..(clamped + maxInset) }) {
+            return
+        }
+
+        // Remove any smaller edge within maxInset below this one (it was the strip-occluded
+        // version of this exact same Coolwalk card), plus any near-duplicate within +-20px.
+        knownUnoccludedRights.removeAll { existing ->
+            (existing in (clamped - maxInset)..clamped) || kotlin.math.abs(existing - clamped) <= 20
+        }
+        knownUnoccludedRights.add(clamped)
+        if (knownUnoccludedRights.size > 6) {
+            knownUnoccludedRights.removeAt(0)
         }
     }
 
@@ -244,21 +266,12 @@ class OneUiCarSurfaceRenderer(
                 val hadPrev = !this.visibleArea.isEmpty
                 this.visibleArea.set(visibleArea)
 
-                val maxInset = maxRightStripInsetPx()
-                if (!MockWeatherRepository.isMapActionStripVisible) {
-                    // When our right-side MapActionStrip is hidden, visibleArea.right is the
-                    // exact true right edge of the Coolwalk window (fullscreen, split-screen
-                    // alongside Spotify, or RHD next to the right taskbar).
-                    lastUnoccludedRight = visibleArea.right
-                } else if (lastUnoccludedRight > 0) {
-                    if (visibleArea.right > lastUnoccludedRight) {
-                        lastUnoccludedRight = visibleArea.right
-                    } else if ((lastUnoccludedRight - visibleArea.right) > maxInset) {
-                        // Large inward shrink (e.g. entering Coolwalk split-screen beside Spotify):
-                        // drop the previous edge so widgets immediately adapt to the split card.
-                        lastUnoccludedRight = -1
-                    }
-                }
+                // Record this Coolwalk card's right edge without overwriting edges of other
+                // layouts (e.g., Fullscreen vs Coolwalk Split-Screen beside Spotify).
+                recordKnownRightEdge(
+                    rightPx = visibleArea.right,
+                    confirmedUnoccluded = !MockWeatherRepository.isMapActionStripVisible,
+                )
 
                 // When the user nudges a touchpad or taps the screen after idle, Android Auto
                 // reveals the top ActionStrip and pushes visibleArea.top downward. Wake our
@@ -292,12 +305,12 @@ class OneUiCarSurfaceRenderer(
                 handler.removeCallbacks(immediateRenderRunnable)
                 surface = null
                 surfaceUsesHardware = null
-                lastUnoccludedRight = -1
+                knownUnoccludedRights.clear()
             }
         } catch (_: Throwable) {
             surface = null
             surfaceUsesHardware = null
-            lastUnoccludedRight = -1
+            knownUnoccludedRights.clear()
         }
     }
 
@@ -420,10 +433,11 @@ class OneUiCarSurfaceRenderer(
     }
 
     private fun maxRightStripInsetPx(): Int {
-        if (surfaceWidth <= 0) return 150
-        val dpiScaled = (145f * (dpi / 160f)).toInt().coerceAtLeast(115)
-        val widthCapped = (surfaceWidth * 0.22f).toInt().coerceAtLeast(100)
-        return min(dpiScaled, widthCapped)
+        if (surfaceWidth <= 0) return 180
+        val heightBased = (surfaceHeight * 0.24f).toInt().coerceAtLeast(150)
+        val dpiBased = (160f * (dpi / 160f)).toInt().coerceAtLeast(150)
+        val widthCapped = (surfaceWidth * 0.22f).toInt().coerceAtLeast(120)
+        return min(max(heightBased, dpiBased), widthCapped)
     }
 
     private fun inferCoolwalkBezelPx(): Int {
@@ -442,7 +456,7 @@ class OneUiCarSurfaceRenderer(
         if (rawTop <= 24) return rawTop.coerceAtLeast(0).toFloat()
         // If another app sits above us on a tall/portrait screen (> 26% height), respect it.
         if (rawTop > (surfaceHeight * 0.26f).toInt()) return rawTop.toFloat()
-        // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip (~64–120px).
+        // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip (~64–140px).
         // Match the Coolwalk card's outer bezel (0..24px) inferred from any non-taskbar edge.
         return inferCoolwalkBezelPx().toFloat()
     }
@@ -457,14 +471,14 @@ class OneUiCarSurfaceRenderer(
 
         val maxInset = maxRightStripInsetPx()
 
-        // If we observed the true un-occluded right edge while MapActionStrip was hidden,
-        // and the current inset matches a floating MapActionStrip (<= maxInset), hold the
-        // exact Coolwalk right edge steady so the right buttons float OVER the widgets
-        // (works in Fullscreen, Coolwalk split-screen next to Spotify, and RHD cars).
-        if (lastUnoccludedRight in (rawRight + 1)..surfaceWidth &&
-            (lastUnoccludedRight - rawRight) <= maxInset
-        ) {
-            return lastUnoccludedRight.toFloat()
+        // Match against any previously observed un-occluded Coolwalk card right edge within
+        // [rawRight + 1 .. rawRight + maxInset] so Fullscreen, Coolwalk split-screen next to
+        // Spotify, and RHD taskbar layouts never clobber each other across view switches.
+        val matchedKnownRight = knownUnoccludedRights
+            .filter { it in (rawRight + 1)..surfaceWidth && (it - rawRight) <= maxInset }
+            .minByOrNull { it - rawRight }
+        if (matchedKnownRight != null) {
+            return matchedKnownRight.toFloat()
         }
 
         // If another app (e.g. Spotify in Coolwalk split-screen) occupies the right side
