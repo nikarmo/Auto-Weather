@@ -264,6 +264,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         lastRenderedGroup = stripGroupFor(mode)
         lastRenderedVoiceActive = voiceActive
         lastRenderedMapStripVisible = controlsExpanded
+        MockWeatherRepository.isMapActionStripVisible = shouldShowMapStrip && carContext.carAppApiLevel >= 2
 
         // NavigationTemplate requires an ActionStrip with >= 1 action.
         // When idle (after 6s), collapse the top strip to a single subtle menu icon (•••)

@@ -149,6 +149,7 @@ class OneUiCarSurfaceRenderer(
     private var dpi: Int = 160
     private val visibleArea = Rect()
     private val stableArea = Rect()
+    private var lastUnoccludedRight: Int = -1
     private var surfaceUsesHardware: Boolean? = null
     private var isRendering: Boolean = false
 
@@ -228,6 +229,7 @@ class OneUiCarSurfaceRenderer(
             dpi = surfaceContainer.dpi.coerceAtLeast(120)
             visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
             stableArea.set(0, 0, surfaceWidth, surfaceHeight)
+            lastUnoccludedRight = -1
             scheduleRender()
             startLoop()
         } catch (_: Throwable) {
@@ -241,6 +243,23 @@ class OneUiCarSurfaceRenderer(
                 val prevTop = this.visibleArea.top
                 val hadPrev = !this.visibleArea.isEmpty
                 this.visibleArea.set(visibleArea)
+
+                val maxInset = maxRightStripInsetPx()
+                if (!MockWeatherRepository.isMapActionStripVisible) {
+                    // When our right-side MapActionStrip is hidden, visibleArea.right is the
+                    // exact true right edge of the Coolwalk window (fullscreen, split-screen
+                    // alongside Spotify, or RHD next to the right taskbar).
+                    lastUnoccludedRight = visibleArea.right
+                } else if (lastUnoccludedRight > 0) {
+                    if (visibleArea.right > lastUnoccludedRight) {
+                        lastUnoccludedRight = visibleArea.right
+                    } else if ((lastUnoccludedRight - visibleArea.right) > maxInset) {
+                        // Large inward shrink (e.g. entering Coolwalk split-screen beside Spotify):
+                        // drop the previous edge so widgets immediately adapt to the split card.
+                        lastUnoccludedRight = -1
+                    }
+                }
+
                 // When the user nudges a touchpad or taps the screen after idle, Android Auto
                 // reveals the top ActionStrip and pushes visibleArea.top downward. Wake our
                 // auto-hidden side controls in sync with the host.
@@ -273,10 +292,12 @@ class OneUiCarSurfaceRenderer(
                 handler.removeCallbacks(immediateRenderRunnable)
                 surface = null
                 surfaceUsesHardware = null
+                lastUnoccludedRight = -1
             }
         } catch (_: Throwable) {
             surface = null
             surfaceUsesHardware = null
+            lastUnoccludedRight = -1
         }
     }
 
@@ -398,6 +419,22 @@ class OneUiCarSurfaceRenderer(
         handler.removeCallbacks(frameRunnable)
     }
 
+    private fun maxRightStripInsetPx(): Int {
+        if (surfaceWidth <= 0) return 150
+        val dpiScaled = (145f * (dpi / 160f)).toInt().coerceAtLeast(115)
+        val widthCapped = (surfaceWidth * 0.22f).toInt().coerceAtLeast(100)
+        return min(dpiScaled, widthCapped)
+    }
+
+    private fun inferCoolwalkBezelPx(): Int {
+        val bottomMargin = (surfaceHeight - visibleArea.bottom).coerceAtLeast(0)
+        val leftMargin = visibleArea.left.coerceAtLeast(0)
+        val rightMargin = (surfaceWidth - visibleArea.right).coerceAtLeast(0)
+        val topMargin = visibleArea.top.coerceAtLeast(0)
+        val smallMargins = listOf(topMargin, bottomMargin, leftMargin, rightMargin).filter { it in 1..24 }
+        return smallMargins.minOrNull() ?: 0
+    }
+
     private fun inferCoolwalkTopEdge(): Float {
         if (surfaceHeight <= 0) return 0f
         val rawTop = visibleArea.top
@@ -407,22 +444,55 @@ class OneUiCarSurfaceRenderer(
         if (rawTop > (surfaceHeight * 0.26f).toInt()) return rawTop.toFloat()
         // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip (~64–120px).
         // Match the Coolwalk card's outer bezel (0..24px) inferred from any non-taskbar edge.
-        val bottomMargin = (surfaceHeight - visibleArea.bottom).coerceAtLeast(0)
-        val leftMargin = visibleArea.left.coerceAtLeast(0)
-        val rightMargin = (surfaceWidth - visibleArea.right).coerceAtLeast(0)
-        val smallMargins = listOf(bottomMargin, leftMargin, rightMargin).filter { it in 1..24 }
-        return (smallMargins.minOrNull() ?: 0).toFloat()
+        return inferCoolwalkBezelPx().toFloat()
+    }
+
+    private fun inferCoolwalkRightEdge(): Float {
+        if (surfaceWidth <= 0) return visibleArea.right.toFloat()
+        val rawRight = visibleArea.right.coerceIn(0, surfaceWidth)
+        val rightMargin = (surfaceWidth - rawRight).coerceAtLeast(0)
+
+        // Already flush with the right Coolwalk bezel.
+        if (rightMargin <= 24) return rawRight.toFloat()
+
+        val maxInset = maxRightStripInsetPx()
+
+        // If we observed the true un-occluded right edge while MapActionStrip was hidden,
+        // and the current inset matches a floating MapActionStrip (<= maxInset), hold the
+        // exact Coolwalk right edge steady so the right buttons float OVER the widgets
+        // (works in Fullscreen, Coolwalk split-screen next to Spotify, and RHD cars).
+        if (lastUnoccludedRight in (rawRight + 1)..surfaceWidth &&
+            (lastUnoccludedRight - rawRight) <= maxInset
+        ) {
+            return lastUnoccludedRight.toFloat()
+        }
+
+        // If another app (e.g. Spotify in Coolwalk split-screen) occupies the right side
+        // (> maxInset), always respect it.
+        if (rightMargin > maxInset) return rawRight.toFloat()
+
+        // On initial frame while MapActionStrip is visible on LHD cars (taskbar is on the left
+        // or bottom), reclaim the right MapActionStrip inset immediately just like the top strip.
+        val hasLeftOrBottomTaskbar = visibleArea.left > 24 || (surfaceHeight - visibleArea.bottom) > 24
+        if (hasLeftOrBottomTaskbar || MockWeatherRepository.isMapActionStripVisible) {
+            val reclaimed = (surfaceWidth - inferCoolwalkBezelPx()).coerceAtLeast(rawRight)
+            if ((reclaimed - rawRight) <= maxInset) {
+                return reclaimed.toFloat()
+            }
+        }
+
+        return rawRight.toFloat()
     }
 
     private fun resolveLayoutRect(): RectF {
-        // Honor Android Auto's visibleArea on left, right, and bottom so widgets immediately adapt
-        // to Coolwalk split-screen alongside apps like Spotify and the system taskbar, while
-        // reclaiming the top ActionStrip inset so widgets fill flush to the top of the Coolwalk window.
+        // Honor Android Auto's visibleArea on left and bottom (and Coolwalk split-screen apps
+        // like Spotify on the right) while reclaiming our own floating top ActionStrip and right
+        // MapActionStrip insets so both button bars float cleanly OVER the full-bleed widgets.
         return when {
             visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(
                 visibleArea.left.toFloat(),
                 inferCoolwalkTopEdge(),
-                visibleArea.right.toFloat(),
+                inferCoolwalkRightEdge(),
                 visibleArea.bottom.toFloat(),
             )
             stableArea.width() > 64 && stableArea.height() > 64 -> RectF(stableArea)

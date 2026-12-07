@@ -385,6 +385,9 @@ object MockWeatherRepository {
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val carInteractionListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
+    @Volatile
+    var isMapActionStripVisible: Boolean = true
+
     fun init(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
