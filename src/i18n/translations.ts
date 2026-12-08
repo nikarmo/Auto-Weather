@@ -349,8 +349,8 @@ export function deriveLocalizedRainHeadline(
     return {
       headline: tr('No rain expected this hour', 'Brak deszczu w tej godzinie'),
       subtext: tr(
-        `Dry pavement expected across ${cityName} for the next 60 minutes.`,
-        `Sucha nawierzchnia w ${cityName} przez najbliższe 60 minut.`
+        `No precipitation expected across ${cityName} for the next 60 minutes.`,
+        `Brak opadów w ${cityName} przez najbliższe 60 minut.`
       ),
     };
   }
@@ -524,6 +524,24 @@ export function deriveLocalizedDrivingAdvisory(
       'Mokry asfalt; zachowaj większy odstęp przy hamowaniu.'
     );
   }
+  if (road === 'Damp' && tempC <= 2) {
+    return tr(
+      'Damp road near freezing; watch for slick patches on bridges.',
+      'Wilgotna nawierzchnia blisko 0°C; uwaga na lokalną śliskość i mosty.'
+    );
+  }
+  if (
+    road === 'Damp' &&
+    condition !== 'drizzle' &&
+    condition !== 'rain' &&
+    condition !== 'heavy-rain' &&
+    condition !== 'thunderstorm'
+  ) {
+    return tr(
+      'Damp road surface after recent precipitation; allow extra braking distance.',
+      'Wilgotna nawierzchnia po wcześniejszych opadach; zachowaj ostrożność.'
+    );
+  }
   if (road === 'Damp') {
     return tr(
       'Slightly slick surface markings; intermittent wipers recommended.',
@@ -534,4 +552,12 @@ export function deriveLocalizedDrivingAdvisory(
     'Good driving visibility and dry road surface along main routes.',
     'Dobra widoczność i sucha nawierzchnia na głównych trasach.'
   );
+}
+
+export function cleanRegionName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  const stripped = trimmed.replace(/^(?:wojew[oó]dztwo|woj\.?)\s+/i, '').trim();
+  if (!stripped) return trimmed;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }

@@ -43,6 +43,7 @@ import { AndroidAutoPreviewView } from './components/AndroidAutoPreviewView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import {
+  cleanRegionName,
   getApiLang,
   getLocaleTag,
   tr,
@@ -570,7 +571,7 @@ export default function App() {
 
         const baseCity = createCustomCityData(
           resolved.name,
-          resolved.region || tr('GPS Location', 'Lokalizacja GPS'),
+          cleanRegionName(resolved.region || tr('GPS Location', 'Lokalizacja GPS')),
           resolved.country || '',
           { lat, lng }
         );
@@ -578,7 +579,7 @@ export default function App() {
           ...baseCity,
           id: 'current-location',
           isCurrentLocation: true,
-          routeCorridor: `${tr('Current GPS', 'Bieżący GPS')} · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+          routeCorridor: `GPS · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
         };
 
         setCities((prev) => {

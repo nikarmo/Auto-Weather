@@ -576,12 +576,24 @@ function mapEaqiToLevel(eaqi: number): 0 | 1 | 2 | 3 | 4 | 5 {
 let cachedGiosStations: GiosStationRecord[] = [];
 let cachedGiosStationsAt = 0;
 
+const GIOS_HEADERS: Record<string, string> = {
+  Accept: 'application/ld+json, application/json, */*',
+};
+
+function cleanRegionName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  const stripped = trimmed.replace(/^(?:wojew[oó]dztwo|woj\.?)\s+/i, '').trim();
+  if (!stripped) return trimmed;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
 async function getGiosStationsCached(): Promise<GiosStationRecord[]> {
   const now = Date.now();
   if (cachedGiosStations.length > 0 && now - cachedGiosStationsAt < 6 * 60 * 60_000) {
     return cachedGiosStations;
   }
-  const resp = await fetchJsonWithTimeout(GIOS_STATIONS_URL, 6500);
+  const resp = await fetchJsonWithTimeout(GIOS_STATIONS_URL, 6500, GIOS_HEADERS);
   if (resp.status < 200 || resp.status >= 300 || !resp.data || typeof resp.data !== 'object') {
     return cachedGiosStations;
   }
@@ -618,28 +630,27 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
     isInsidePolandBounds(lat, lng)
       ? getGiosStationsCached()
           .then(async (stations) => {
-            let nearest: GiosStationRecord | null = null;
-            let bestDist = 45;
-            for (const st of stations) {
-              const d = haversineKm(lat, lng, st.lat, st.lng);
-              if (d < bestDist) {
-                bestDist = d;
-                nearest = st;
+            const candidates = stations
+              .map((st) => ({ st, d: haversineKm(lat, lng, st.lat, st.lng) }))
+              .filter((entry) => entry.d < 45)
+              .sort((a, b) => a.d - b.d)
+              .slice(0, 3);
+            for (const { st } of candidates) {
+              const idxRes = await fetchJsonWithTimeout(`${GIOS_AQINDEX_BASE}/${st.id}`, 4500, GIOS_HEADERS);
+              if (idxRes.status < 200 || idxRes.status >= 300 || !idxRes.data || typeof idxRes.data !== 'object') {
+                continue;
+              }
+              const aqIndex = (idxRes.data as Record<string, unknown>)['AqIndex'];
+              if (!aqIndex || typeof aqIndex !== 'object') continue;
+              const rawVal = Number((aqIndex as Record<string, unknown>)['Wartość indeksu']);
+              if (Number.isInteger(rawVal) && rawVal >= 0 && rawVal <= 5) {
+                return {
+                  level: rawVal as 0 | 1 | 2 | 3 | 4 | 5,
+                  stationName: st.name,
+                };
               }
             }
-            if (!nearest) return null;
-            const idxRes = await fetchJsonWithTimeout(`${GIOS_AQINDEX_BASE}/${nearest.id}`, 4500);
-            if (idxRes.status < 200 || idxRes.status >= 300 || !idxRes.data || typeof idxRes.data !== 'object') {
-              return null;
-            }
-            const aqIndex = (idxRes.data as Record<string, unknown>)['AqIndex'];
-            if (!aqIndex || typeof aqIndex !== 'object') return null;
-            const rawVal = Number((aqIndex as Record<string, unknown>)['Wartość indeksu']);
-            if (!Number.isInteger(rawVal) || rawVal < 0 || rawVal > 5) return null;
-            return {
-              level: rawVal as 0 | 1 | 2 | 3 | 4 | 5,
-              stationName: nearest.name,
-            };
+            return null;
           })
           .catch(() => null)
       : Promise.resolve(null);
@@ -806,6 +817,7 @@ async function startServer() {
         url.searchParams.set('longitude', lng.toFixed(4));
         url.searchParams.set('timezone', 'auto');
         url.searchParams.set('forecast_days', '7');
+        url.searchParams.set('past_hours', '6');
         url.searchParams.set(
           'current',
           [
@@ -1281,7 +1293,7 @@ async function startServer() {
               .slice(0, 24);
             pushUnique({
               name: displayFirst,
-              region,
+              region: cleanRegionName(region),
               country,
               lat: Number(item.lat),
               lng: Number(item.lon),
@@ -1364,7 +1376,7 @@ async function startServer() {
         res.json({
           place: {
             name: (cityLike || 'Current Location').slice(0, 60),
-            region: (region || 'GPS Location').slice(0, 60),
+            region: cleanRegionName(region || 'GPS Location').slice(0, 60),
             country: country.slice(0, 50),
             lat,
             lng,

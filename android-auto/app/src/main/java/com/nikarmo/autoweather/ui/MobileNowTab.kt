@@ -56,6 +56,7 @@ import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
 import com.nikarmo.autoweather.data.WeatherFormatters
 import com.nikarmo.autoweather.data.WeatherProvider
+import java.util.Locale
 import kotlin.math.max
 
 @Composable
@@ -199,99 +200,144 @@ fun MobileNowTab(
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                val cleanedRegion = AppStrings.cleanRegionName(city.region)
+                val subtitleLeft = if (city.isCurrentLocation) {
+                    String.format(Locale.US, "GPS · %.2f°, %.2f°", city.lat, city.lng)
+                } else {
+                    city.routeCorridor
+                }
+                val compactSource = city.dataSourceLabel.substringBefore(" +").trim()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenTab(MobileTab.PLACES) }
+                        .padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenTab(MobileTab.PLACES) }
-                            .padding(vertical = 2.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${if (city.isCurrentLocation) "GPS · " else ""}${city.name} ›",
+                            text = "${city.name} ›",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (cleanedRegion.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = cleanedRegion,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xE6FFFFFF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = city.routeCorridor,
-                            fontSize = 13.sp,
+                            text = subtitleLeft,
+                            fontSize = 12.sp,
                             color = Color(0xCCBAE6FD),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = city.region,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xE6FFFFFF),
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = city.dataSourceLabel,
-                            fontSize = 11.sp,
-                            color = Color(0xB3BAE6FD),
-                            maxLines = 1,
-                        )
+                        if (compactSource.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = compactSource,
+                                fontSize = 11.sp,
+                                color = Color(0xB3BAE6FD),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = WeatherFormatters.formatTempShort(city.tempC, units),
-                            fontSize = 68.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                            lineHeight = 72.sp,
-                        )
-                        Text(
-                            text = AppStrings.conditionLabel(city.condition, city.conditionLabel),
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${AppStrings.tr("Feels", "Odczuw.")} ${WeatherFormatters.formatTempShort(city.feelsLikeC, units)} · " +
-                                "${AppStrings.tr("H", "Maks.")} ${WeatherFormatters.formatTempShort(city.highC, units)} / " +
-                                "${AppStrings.tr("L", "Min.")} ${WeatherFormatters.formatTempShort(city.lowC, units)}",
-                            fontSize = 13.sp,
-                            color = Color(0xD9E0F2FE),
-                        )
-                    }
-                    val aq: AirQualityInfo? = city.airQuality
-                    Column(horizontalAlignment = Alignment.End) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = WeatherFormatters.formatTempShort(city.tempC, units),
+                                fontSize = 68.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                lineHeight = 72.sp,
+                            )
+                            Text(
+                                text = AppStrings.conditionLabel(city.condition, city.conditionLabel),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         WeatherGlyphIcon(
                             condition = city.condition,
-                            size = if (aq != null) 76.dp else 86.dp,
+                            size = 82.dp,
                             onLightSurface = false,
                         )
-                        if (aq != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            val dotColor = when (aq.level.coerceIn(0, 5)) {
-                                0, 1 -> Color(0xFF4ADE80)
-                                2 -> Color(0xFFFACC15)
-                                3 -> Color(0xFFFB923C)
-                                4 -> Color(0xFFF87171)
-                                else -> Color(0xFFC084FC)
-                            }
+                    }
+
+                    Text(
+                        text = "${AppStrings.tr("Feels", "Odczuw.")} ${WeatherFormatters.formatTempShort(city.feelsLikeC, units)} · " +
+                            "${AppStrings.tr("H", "Maks.")} ${WeatherFormatters.formatTempShort(city.highC, units)} / " +
+                            "${AppStrings.tr("L", "Min.")} ${WeatherFormatters.formatTempShort(city.lowC, units)}",
+                        fontSize = 13.sp,
+                        color = Color(0xD9E0F2FE),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    val aq: AirQualityInfo? = city.airQuality
+                    if (aq != null) {
+                        val dotColor = when (aq.level.coerceIn(0, 5)) {
+                            0, 1 -> Color(0xFF4ADE80)
+                            2 -> Color(0xFFFACC15)
+                            3 -> Color(0xFFFB923C)
+                            4 -> Color(0xFFF87171)
+                            else -> Color(0xFFC084FC)
+                        }
+                        val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)} µg/m³" }
+                        val meta = when {
+                            aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
+                            aq.source == "GIOŚ" -> "GIOŚ"
+                            aq.eaqi != null && pmPart != null -> "AQI ${aq.eaqi} · $pmPart"
+                            aq.eaqi != null -> "AQI ${aq.eaqi}"
+                            pmPart != null -> pmPart
+                            else -> aq.source
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -305,17 +351,10 @@ fun MobileNowTab(
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)} µg/m³" }
-                            val meta = when {
-                                aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
-                                aq.source == "GIOŚ" -> "GIOŚ"
-                                aq.eaqi != null && pmPart != null -> "AQI ${aq.eaqi} · $pmPart"
-                                aq.eaqi != null -> "AQI ${aq.eaqi}"
-                                pmPart != null -> pmPart
-                                else -> aq.source
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = meta,
                                 fontSize = 11.sp,

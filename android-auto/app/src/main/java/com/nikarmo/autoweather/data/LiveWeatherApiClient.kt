@@ -235,7 +235,39 @@ object LiveWeatherApiClient {
         val airQuality = runCatching {
             fetchAirQualityForLocation(fetched.lat, fetched.lng)
         }.getOrNull()
-        return fetched.copy(imgwWarnings = warnings, airQuality = airQuality)
+        val hasIcingWarning = warnings.any { w ->
+            val folded = foldPolishAscii("${w.event} ${w.description}")
+            folded.contains("oblodzen") || folded.contains("gololed") || folded.contains("marznac")
+        }
+        var adjustedRoad = fetched.roadCondition
+        var adjustedAdvisory = fetched.drivingAdvisory
+        if (hasIcingWarning && fetched.tempC <= 3) {
+            if (fetched.tempC <= 0 && (adjustedRoad == "Dry" || adjustedRoad == "Damp" || adjustedRoad == "Wet")) {
+                adjustedRoad = "Icy"
+                adjustedAdvisory = AppStrings.tr(
+                    "Icing risk on damp roads (IMGW warning); watch for black ice on bridges and slow down.",
+                    "Ryzyko oblodzenia nawierzchni (ostrzeżenie IMGW); uwaga na gołoledź na mostach, zwolnij.",
+                )
+            } else if (adjustedRoad == "Dry") {
+                adjustedRoad = "Damp"
+                adjustedAdvisory = AppStrings.tr(
+                    "Possible freezing of damp road surfaces (IMGW); watch for slick bridges and overpasses.",
+                    "Możliwe zamarzanie wilgotnej nawierzchni (IMGW); uwaga na śliskość i mosty.",
+                )
+            } else if (adjustedRoad == "Damp" || adjustedRoad == "Wet") {
+                adjustedAdvisory = AppStrings.tr(
+                    "Wet road near freezing with active IMGW icing warning; watch for slick bridges.",
+                    "Wilgotna nawierzchnia blisko 0°C przy ostrzeżeniu IMGW o oblodzeniu; zwolnij na mostach.",
+                )
+            }
+        }
+        return fetched.copy(
+            region = AppStrings.cleanRegionName(fetched.region),
+            roadCondition = adjustedRoad,
+            drivingAdvisory = adjustedAdvisory,
+            imgwWarnings = warnings,
+            airQuality = airQuality,
+        )
     }
 
     /**
@@ -701,12 +733,17 @@ object LiveWeatherApiClient {
         else -> 5
     }
 
+    private val GIOS_HEADERS = mapOf("Accept" to "application/ld+json, application/json, */*")
+
     private fun fetchGiosStationsCached(): List<GiosStationRecord> {
         val nowMs = System.currentTimeMillis()
         if (cachedGiosStations.isNotEmpty() && (nowMs - cachedGiosStationsAtMs) < 21_600_000L) {
             return cachedGiosStations
         }
-        val resp = httpGetText("https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?size=500&page=0")
+        val resp = httpGetText(
+            "https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?size=500&page=0",
+            extraHeaders = GIOS_HEADERS,
+        )
         if (resp.first !in 200..299) return cachedGiosStations
         val root = runCatching { JSONObject(resp.second) }.getOrNull() ?: return cachedGiosStations
         val arr = root.optJSONArray("Lista stacji pomiarowych") ?: return cachedGiosStations
@@ -756,23 +793,25 @@ object LiveWeatherApiClient {
         if (isInsidePoland(lat, lng)) {
             val giosMatch = runCatching {
                 val stations = fetchGiosStationsCached()
-                var nearest: GiosStationRecord? = null
-                var bestDist = 45.0
-                for (st in stations) {
-                    val d = haversineKm(lat, lng, st.lat, st.lng)
-                    if (d < bestDist) {
-                        bestDist = d
-                        nearest = st
+                val candidates = stations
+                    .map { st -> st to haversineKm(lat, lng, st.lat, st.lng) }
+                    .filter { it.second < 45.0 }
+                    .sortedBy { it.second }
+                    .take(3)
+                for ((st, _) in candidates) {
+                    val idxResp = httpGetText(
+                        "https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/${st.id}",
+                        extraHeaders = GIOS_HEADERS,
+                    )
+                    if (idxResp.first !in 200..299) continue
+                    val aqIndex = JSONObject(idxResp.second).optJSONObject("AqIndex") ?: continue
+                    if (aqIndex.isNull("Wartość indeksu")) continue
+                    val rawLevel = aqIndex.optInt("Wartość indeksu", -1)
+                    if (rawLevel in 0..5) {
+                        return@runCatching Pair(rawLevel, st.name)
                     }
                 }
-                if (nearest == null) return@runCatching null
-                val idxResp = httpGetText("https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/${nearest.id}")
-                if (idxResp.first !in 200..299) return@runCatching null
-                val aqIndex = JSONObject(idxResp.second).optJSONObject("AqIndex") ?: return@runCatching null
-                if (aqIndex.isNull("Wartość indeksu")) return@runCatching null
-                val rawLevel = aqIndex.optInt("Wartość indeksu", -1)
-                if (rawLevel !in 0..5) return@runCatching null
-                Pair(rawLevel, nearest.name)
+                null
             }.getOrNull()
 
             if (giosMatch != null) {
@@ -852,7 +891,12 @@ object LiveWeatherApiClient {
             else -> baseForecast.condition
         }
         val peak60mBase = baseForecast.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
-        val updatedRoad = deriveRoadCondition(liveRainMmH, peak60mBase, liveTemp, updatedCondition)
+        val derivedRoad = deriveRoadCondition(liveRainMmH, peak60mBase, liveTemp, updatedCondition, humidity = liveHumidity)
+        val updatedRoad = if (derivedRoad == "Dry" && baseForecast.roadCondition != "Dry") {
+            if (liveTemp <= 0) "Icy" else baseForecast.roadCondition
+        } else {
+            derivedRoad
+        }
         val updatedWipers = deriveWiper(max(liveRainMmH, peak60mBase * 0.65), updatedCondition)
 
         val updatedNowcast = if (baseForecast.nowcast60m.isNotEmpty() && nearest.rain10MinMm != null) {
@@ -917,7 +961,7 @@ object LiveWeatherApiClient {
             append("https://api.open-meteo.com/v1/forecast")
             append("?latitude=").append(String.format(Locale.US, "%.4f", baseCity.lat))
             append("&longitude=").append(String.format(Locale.US, "%.4f", baseCity.lng))
-            append("&timezone=auto&forecast_days=7")
+            append("&timezone=auto&forecast_days=7&past_hours=6")
             append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
             append("&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m")
@@ -1088,7 +1132,28 @@ object LiveWeatherApiClient {
             )
         }
 
-        val road = deriveRoadCondition(currentRain, peak60m, tempC, condition)
+        var pastRain1h = 0.0
+        var pastRain3h = 0.0
+        var pastRain6h = 0.0
+        for (hBack in 1..6) {
+            val pIdx = startHrIdx - hBack
+            if (pIdx < 0 || pIdx >= hrPrecip.length()) break
+            val mm = max(0.0, hrPrecip.optDouble(pIdx, 0.0))
+            if (hBack <= 1) pastRain1h += mm
+            if (hBack <= 3) pastRain3h += mm
+            pastRain6h += mm
+        }
+
+        val road = deriveRoadCondition(
+            curRate = currentRain,
+            peak60m = peak60m,
+            tempC = tempC,
+            condition = condition,
+            pastRain1h = pastRain1h,
+            pastRain3h = pastRain3h,
+            pastRain6h = pastRain6h,
+            humidity = humidity,
+        )
         val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
         return baseCity.copy(
@@ -1451,7 +1516,7 @@ object LiveWeatherApiClient {
                 collected.add(
                     item.copy(
                         name = name.take(60),
-                        region = item.region.trim().take(60),
+                        region = AppStrings.cleanRegionName(item.region).take(60),
                         country = item.country.trim().take(50),
                     )
                 )
@@ -1607,7 +1672,7 @@ object LiveWeatherApiClient {
                     ?: fallbackGpsRegion
                 PlaceSearchResult(
                     name = cityLike.take(60),
-                    region = region.take(60),
+                    region = AppStrings.cleanRegionName(region).take(60),
                     country = addr.optString("country", "").take(50),
                     lat = lat,
                     lng = lng,
@@ -2059,21 +2124,30 @@ object LiveWeatherApiClient {
         peak60m: Double,
         tempC: Int = 10,
         condition: WeatherCondition = WeatherCondition.CLOUDY,
+        pastRain1h: Double = 0.0,
+        pastRain3h: Double = 0.0,
+        pastRain6h: Double = 0.0,
+        humidity: Int = 70,
     ): String {
         val eff = max(curRate, peak60m * 0.75)
         val isLiquidPrecip = condition == WeatherCondition.DRIZZLE ||
             condition == WeatherCondition.RAIN ||
             condition == WeatherCondition.HEAVY_RAIN ||
             condition == WeatherCondition.THUNDERSTORM
+        val slowDry = tempC <= 8 || humidity >= 78
+        val recentWet = pastRain1h >= 0.2 || pastRain3h >= 0.8 || (pastRain6h >= 2.0 && slowDry)
+        val recentDamp = pastRain1h >= 0.08 || pastRain3h >= 0.1 || (pastRain6h >= 0.3 && slowDry)
         return when {
             condition == WeatherCondition.SLEET -> if (tempC <= 0) "Icy" else "Slushy"
             condition == WeatherCondition.SNOW -> "Snowy"
             condition == WeatherCondition.FOG && tempC <= 0 -> "Icy"
-            tempC <= 0 && (eff >= 0.08 || isLiquidPrecip) -> "Icy"
+            tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || recentWet || recentDamp) -> "Icy"
             eff >= 7.0 -> "Standing Water"
             eff >= 1.8 || condition == WeatherCondition.HEAVY_RAIN || condition == WeatherCondition.THUNDERSTORM -> "Wet"
             eff >= 0.8 && condition == WeatherCondition.RAIN -> "Wet"
+            recentWet && (slowDry || pastRain1h >= 0.2) -> "Wet"
             eff >= 0.08 || condition == WeatherCondition.DRIZZLE || condition == WeatherCondition.RAIN -> "Damp"
+            recentWet || recentDamp -> "Damp"
             condition == WeatherCondition.FOG && tempC <= 2 -> "Damp"
             else -> "Dry"
         }

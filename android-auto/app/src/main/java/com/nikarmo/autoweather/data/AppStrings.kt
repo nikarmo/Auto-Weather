@@ -264,8 +264,8 @@ object AppStrings {
                     "No rain expected this hour",
                     "Brak deszczu w tej godzinie",
                 ) to tr(
-                    "Dry pavement expected across $cityName for the next 60 minutes.",
-                    "Sucha nawierzchnia w $cityName przez najbliższe 60 minut.",
+                    "No precipitation expected across $cityName for the next 60 minutes.",
+                    "Brak opadów w $cityName przez najbliższe 60 minut.",
                 )
             }
         }
@@ -392,6 +392,18 @@ object AppStrings {
             "Wet tarmac with moderate spray; allow extra braking distance.",
             "Mokry asfalt; zachowaj większy odstęp przy hamowaniu.",
         )
+        road == "Damp" && tempC <= 2 -> tr(
+            "Damp road near freezing; watch for slick patches on bridges.",
+            "Wilgotna nawierzchnia blisko 0°C; uwaga na lokalną śliskość i mosty.",
+        )
+        road == "Damp" &&
+            condition != WeatherCondition.DRIZZLE &&
+            condition != WeatherCondition.RAIN &&
+            condition != WeatherCondition.HEAVY_RAIN &&
+            condition != WeatherCondition.THUNDERSTORM -> tr(
+            "Damp road surface after recent precipitation; allow extra braking distance.",
+            "Wilgotna nawierzchnia po wcześniejszych opadach; zachowaj ostrożność.",
+        )
         road == "Damp" -> tr(
             "Slightly slick road markings; intermittent wipers recommended.",
             "Lekko śliska nawierzchnia; zalecane wycieraczki przerywane.",
@@ -400,6 +412,19 @@ object AppStrings {
             "Good driving visibility and dry road surface along main routes.",
             "Dobra widoczność i sucha nawierzchnia na głównych trasach.",
         )
+    }
+
+    fun cleanRegionName(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val stripped = trimmed.replace(
+            Regex("^(?:wojew[oó]dztwo|woj\\.?)\\s+", RegexOption.IGNORE_CASE),
+            "",
+        ).trim()
+        if (stripped.isEmpty()) return trimmed
+        return stripped.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(locale()) else ch.toString()
+        }
     }
 
     fun placeType(raw: String): String {

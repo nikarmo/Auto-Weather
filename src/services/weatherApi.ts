@@ -17,6 +17,7 @@ import type {
 } from '../types/weather';
 import { classifyRainIntensity, getWiperForRain } from '../data/weatherData';
 import {
+  cleanRegionName,
   deriveLocalizedDrivingAdvisory,
   deriveLocalizedRainHeadline,
   getApiLang,
@@ -168,7 +169,11 @@ function deriveRoadCondition(
   rainMmH: number,
   peak60m: number,
   tempC = 10,
-  condition: WeatherCondition = 'cloudy'
+  condition: WeatherCondition = 'cloudy',
+  pastRain1h = 0,
+  pastRain3h = 0,
+  pastRain6h = 0,
+  humidity = 70
 ): RoadCondition {
   const eff = Math.max(rainMmH, peak60m * 0.75);
   const isLiquidPrecip =
@@ -176,14 +181,19 @@ function deriveRoadCondition(
     condition === 'rain' ||
     condition === 'heavy-rain' ||
     condition === 'thunderstorm';
+  const slowDry = tempC <= 8 || humidity >= 78;
+  const recentWet = pastRain1h >= 0.2 || pastRain3h >= 0.8 || (pastRain6h >= 2.0 && slowDry);
+  const recentDamp = pastRain1h >= 0.08 || pastRain3h >= 0.1 || (pastRain6h >= 0.3 && slowDry);
   if (condition === 'sleet') return tempC <= 0 ? 'Icy' : 'Slushy';
   if (condition === 'snow') return 'Snowy';
   if (condition === 'fog' && tempC <= 0) return 'Icy';
-  if (tempC <= 0 && (eff >= 0.08 || isLiquidPrecip)) return 'Icy';
+  if (tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || recentWet || recentDamp)) return 'Icy';
   if (eff >= 7.0) return 'Standing Water';
   if (eff >= 1.8 || condition === 'heavy-rain' || condition === 'thunderstorm') return 'Wet';
   if (eff >= 0.8 && condition === 'rain') return 'Wet';
+  if (recentWet && (slowDry || pastRain1h >= 0.2)) return 'Wet';
   if (eff >= 0.08 || condition === 'drizzle' || condition === 'rain') return 'Damp';
+  if (recentWet || recentDamp) return 'Damp';
   if (condition === 'fog' && tempC <= 2) return 'Damp';
   return 'Dry';
 }
@@ -443,7 +453,28 @@ function normalizeOpenMeteo(
     };
   });
 
-  const roadCondition = deriveRoadCondition(currentRainMmH, peak60m, tempC, wmo.condition);
+  let pastRain1h = 0;
+  let pastRain3h = 0;
+  let pastRain6h = 0;
+  for (let hBack = 1; hBack <= 6; hBack++) {
+    const pIdx = startHrIdx - hBack;
+    if (pIdx < 0 || pIdx >= (hr.precipitation?.length ?? 0)) break;
+    const mm = Math.max(0, Number(hr.precipitation?.[pIdx] ?? 0));
+    if (hBack <= 1) pastRain1h += mm;
+    if (hBack <= 3) pastRain3h += mm;
+    pastRain6h += mm;
+  }
+
+  const roadCondition = deriveRoadCondition(
+    currentRainMmH,
+    peak60m,
+    tempC,
+    wmo.condition,
+    pastRain1h,
+    pastRain3h,
+    pastRain6h,
+    humidity
+  );
   const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition, visibilityKm);
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
 
@@ -1199,6 +1230,7 @@ async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<st
   url.searchParams.set('longitude', lng.toFixed(4));
   url.searchParams.set('timezone', 'auto');
   url.searchParams.set('forecast_days', '7');
+  url.searchParams.set('past_hours', '6');
   url.searchParams.set(
     'current',
     'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index'
@@ -1274,7 +1306,22 @@ function applyImgwStationOverlay(
     : base.current.condition;
 
   const peak60mBase = Math.max(...base.nowcast60m.map((p) => p.mmPerHour), 0);
-  const updatedRoad: RoadCondition = deriveRoadCondition(liveRainMmH, peak60mBase, liveTemp, updatedCondition);
+  const derivedRoad: RoadCondition = deriveRoadCondition(
+    liveRainMmH,
+    peak60mBase,
+    liveTemp,
+    updatedCondition,
+    0,
+    0,
+    0,
+    liveHumidity
+  );
+  const updatedRoad: RoadCondition =
+    derivedRoad === 'Dry' && base.current.roadCondition !== 'Dry'
+      ? liveTemp <= 0
+        ? 'Icy'
+        : base.current.roadCondition
+      : derivedRoad;
   const updatedWipers: WiperSpeed = getWiperForRain(Math.max(liveRainMmH, peak60mBase * 0.65), updatedCondition);
 
   const updatedNowcast =
@@ -1370,9 +1417,56 @@ export async function fetchLiveWeatherForCity(
       const imgwWarnings = Array.isArray(json.imgwWarnings) ? json.imgwWarnings : [];
       const airQuality = json.airQuality ?? null;
 
+      const finalizeCity = (normalizedCity: WeatherCityData): WeatherCityData => {
+        const hasIcingWarning = imgwWarnings.some((w) => {
+          const folded = `${w.event} ${w.description}`
+            .toLowerCase()
+            .replace(/ł/g, 'l')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          return folded.includes('oblodzen') || folded.includes('gololed') || folded.includes('marznac');
+        });
+        let adjustedRoad = normalizedCity.current.roadCondition;
+        let adjustedAdvisory = normalizedCity.current.drivingAdvisory;
+        if (hasIcingWarning && normalizedCity.current.tempC <= 3) {
+          if (
+            normalizedCity.current.tempC <= 0 &&
+            (adjustedRoad === 'Dry' || adjustedRoad === 'Damp' || adjustedRoad === 'Wet')
+          ) {
+            adjustedRoad = 'Icy';
+            adjustedAdvisory = tr(
+              'Icing risk on damp roads (IMGW warning); watch for black ice on bridges and slow down.',
+              'Ryzyko oblodzenia nawierzchni (ostrzeżenie IMGW); uwaga na gołoledź na mostach, zwolnij.'
+            );
+          } else if (adjustedRoad === 'Dry') {
+            adjustedRoad = 'Damp';
+            adjustedAdvisory = tr(
+              'Possible freezing of damp road surfaces (IMGW); watch for slick bridges and overpasses.',
+              'Możliwe zamarzanie wilgotnej nawierzchni (IMGW); uwaga na śliskość i mosty.'
+            );
+          } else if (adjustedRoad === 'Damp' || adjustedRoad === 'Wet') {
+            adjustedAdvisory = tr(
+              'Wet road near freezing with active IMGW icing warning; watch for slick bridges.',
+              'Wilgotna nawierzchnia blisko 0°C przy ostrzeżeniu IMGW o oblodzeniu; zwolnij na mostach.'
+            );
+          }
+        }
+        return {
+          ...normalizedCity,
+          region: cleanRegionName(normalizedCity.region),
+          current: {
+            ...normalizedCity.current,
+            roadCondition: adjustedRoad,
+            drivingAdvisory: adjustedAdvisory,
+          },
+          imgwWarnings,
+          airQuality,
+        };
+      };
+
       if (provider === 'open-meteo' && json.payload) {
         return {
-          city: { ...normalizeOpenMeteo(json.payload, city), imgwWarnings, airQuality },
+          city: finalizeCity(normalizeOpenMeteo(json.payload, city)),
           provider: 'open-meteo',
           apiVersion: 'Open-Meteo + RainViewer',
         };
@@ -1381,7 +1475,7 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'imgw' && json.payload) {
         const normalized = normalizeOpenMeteo(json.payload, city);
         return {
-          city: { ...applyImgwStationOverlay(normalized, json.imgwStation), imgwWarnings, airQuality },
+          city: finalizeCity(applyImgwStationOverlay(normalized, json.imgwStation)),
           provider: 'imgw',
           apiVersion: 'IMGW-PIB (RainGRS)',
         };
@@ -1389,18 +1483,16 @@ export async function fetchLiveWeatherForCity(
 
       if (provider === 'google-weather' && json.payload) {
         return {
-          city: {
-            ...normalizeGoogleWeather(
+          city: finalizeCity(
+            normalizeGoogleWeather(
               json.payload as {
                 current?: Record<string, unknown>;
                 hours?: Record<string, unknown>;
                 days?: Record<string, unknown>;
               },
               city
-            ),
-            imgwWarnings,
-            airQuality,
-          },
+            )
+          ),
           provider: 'google-weather',
           apiVersion: 'Google Maps Weather',
         };
@@ -1409,20 +1501,18 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'openweathermap' && json.payload) {
         if (json.apiVersion === 'onecall-3.0') {
           return {
-            city: { ...normalizeOpenWeatherOneCall(json.payload, city), imgwWarnings, airQuality },
+            city: finalizeCity(normalizeOpenWeatherOneCall(json.payload, city)),
             provider: 'openweathermap',
             apiVersion: 'OpenWeatherMap One Call 3.0',
           };
         }
         return {
-          city: {
-            ...normalizeOpenWeather25(
+          city: finalizeCity(
+            normalizeOpenWeather25(
               json.payload as { current: Record<string, unknown>; forecast: Record<string, unknown> },
               city
-            ),
-            imgwWarnings,
-            airQuality,
-          },
+            )
+          ),
           provider: 'openweathermap',
           apiVersion: 'OpenWeatherMap 2.5',
         };

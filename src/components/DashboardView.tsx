@@ -27,6 +27,7 @@ import { WeatherIcon } from './WeatherIcon';
 import { RainNowcastCard } from './RainNowcastCard';
 import { RainRadarCanvas } from './RainRadarCanvas';
 import {
+  cleanRegionName,
   tr,
   translateCondition,
   translateHourLabel,
@@ -198,12 +199,12 @@ export function DashboardView({
           )}
 
           {/* Top Location & Route Selector Trigger */}
-          <div className="relative z-10 flex items-start justify-between gap-3">
-            <div className="min-w-0">
+          <div className="relative z-10 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('locations')}
-                className="group inline-flex items-center gap-1.5 text-left min-h-[44px] -ml-2 px-2 rounded-[14px] hover:bg-white/10 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+                className="group inline-flex items-center gap-1.5 text-left min-w-0 min-h-[40px] -ml-2 px-2 rounded-[14px] hover:bg-white/10 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
               >
                 <Navigation className="w-4 h-4 text-sky-200 shrink-0" />
                 <span className="font-display text-2xl font-semibold tracking-tight truncate">
@@ -211,71 +212,75 @@ export function DashboardView({
                 </span>
                 <ChevronRight className="w-5 h-5 text-white/70 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </button>
-              <p className="text-sm text-sky-100/80 truncate">
-                {city.routeCorridor}
-              </p>
+              <div className="text-sm font-medium text-white/90 shrink-0 truncate max-w-[44%]">
+                {cleanRegionName(city.region)}
+              </div>
             </div>
-
-            <div className="text-right shrink-0">
-              <div className="text-sm font-medium text-white/90">{city.region}</div>
-              <div className="text-xs text-sky-100/75 tabular-nums">{city.localTimeLabel}</div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-sky-100/80 truncate">
+                {city.isCurrentLocation
+                  ? `GPS · ${city.coordinates.lat.toFixed(2)}°, ${city.coordinates.lng.toFixed(2)}°`
+                  : city.routeCorridor}
+              </p>
+              <div className="text-xs text-sky-100/75 tabular-nums shrink-0">{city.localTimeLabel}</div>
             </div>
           </div>
 
           {/* Center One UI Big Temperature & Condition */}
-          <div className="relative z-10 flex items-center justify-between gap-4 my-1">
-            <div>
-              <div className="font-display text-[76px] sm:text-[86px] font-medium leading-none tracking-tight tabular-nums">
-                {formatTemp(current.tempC, units)}
+          <div className="relative z-10 flex flex-col gap-2.5 my-1">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="font-display text-[76px] sm:text-[86px] font-medium leading-none tracking-tight tabular-nums">
+                  {formatTemp(current.tempC, units)}
+                </div>
+                <div className="mt-2 text-lg font-medium text-white">
+                  {translateCondition(current.condition, current.conditionLabel)}
+                </div>
               </div>
-              <div className="mt-2 text-lg font-medium text-white">
-                {translateCondition(current.condition, current.conditionLabel)}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sky-100/85 tabular-nums">
-                <span>{tr('Feels', 'Odczuw.')} {formatTemp(current.feelsLikeC, units)}</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {tr('H', 'Maks.')} {formatTemp(current.highC, units)} / {tr('L', 'Min.')} {formatTemp(current.lowC, units)}
-                </span>
+
+              <div className="shrink-0">
+                <WeatherIcon condition={current.condition} size={86} />
               </div>
             </div>
 
-            <div className="shrink-0 flex flex-col items-end">
-              <WeatherIcon condition={current.condition} size={city.airQuality ? 82 : 92} />
-              {city.airQuality && (
-                <div className="mt-1.5 text-right">
-                  <div className="inline-flex items-center justify-end gap-1.5 text-xs font-semibold text-white">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        city.airQuality.level <= 1
-                          ? 'bg-emerald-400'
-                          : city.airQuality.level === 2
-                          ? 'bg-yellow-400'
-                          : city.airQuality.level === 3
-                          ? 'bg-orange-400'
-                          : city.airQuality.level === 4
-                          ? 'bg-red-400'
-                          : 'bg-purple-400'
-                      }`}
-                    />
-                    <span>
-                      {tr('Air', 'Powietrze')}: {tr(city.airQuality.labelEn, city.airQuality.labelPl)}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-sky-100/80 tabular-nums">
-                    {city.airQuality.source === 'GIOŚ'
-                      ? city.airQuality.pm25 != null
-                        ? `GIOŚ · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
-                        : 'GIOŚ'
-                      : city.airQuality.eaqi != null && city.airQuality.pm25 != null
-                      ? `AQI ${city.airQuality.eaqi} · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
-                      : city.airQuality.eaqi != null
-                      ? `AQI ${city.airQuality.eaqi}`
-                      : city.airQuality.source}
-                  </div>
-                </div>
-              )}
+            <div className="text-sm text-sky-100/85 tabular-nums truncate">
+              {tr('Feels', 'Odczuw.')} {formatTemp(current.feelsLikeC, units)} · {tr('H', 'Maks.')}{' '}
+              {formatTemp(current.highC, units)} / {tr('L', 'Min.')} {formatTemp(current.lowC, units)}
             </div>
+
+            {city.airQuality && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      city.airQuality.level <= 1
+                        ? 'bg-emerald-400'
+                        : city.airQuality.level === 2
+                        ? 'bg-yellow-400'
+                        : city.airQuality.level === 3
+                        ? 'bg-orange-400'
+                        : city.airQuality.level === 4
+                        ? 'bg-red-400'
+                        : 'bg-purple-400'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {tr('Air', 'Powietrze')}: {tr(city.airQuality.labelEn, city.airQuality.labelPl)}
+                  </span>
+                </div>
+                <div className="text-[11px] text-sky-100/80 tabular-nums shrink-0">
+                  {city.airQuality.source === 'GIOŚ'
+                    ? city.airQuality.pm25 != null
+                      ? `GIOŚ · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                      : 'GIOŚ'
+                    : city.airQuality.eaqi != null && city.airQuality.pm25 != null
+                    ? `AQI ${city.airQuality.eaqi} · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                    : city.airQuality.eaqi != null
+                    ? `AQI ${city.airQuality.eaqi}`
+                    : city.airQuality.source}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Bottom Driving Road Advisory Line (with woven IMGW warning when active) */}

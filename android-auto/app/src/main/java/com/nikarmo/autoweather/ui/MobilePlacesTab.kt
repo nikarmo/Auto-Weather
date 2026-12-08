@@ -146,7 +146,7 @@ fun MobilePlacesTab(
                     )
                     Text(
                         text = if (currentGpsCity != null) {
-                            "${currentGpsCity.region} · ${AppStrings.localizeRainHeadline(currentGpsCity.rainSummaryHeadline)}"
+                            "${AppStrings.cleanRegionName(currentGpsCity.region)} · ${AppStrings.localizeRainHeadline(currentGpsCity.rainSummaryHeadline)}"
                         } else {
                             AppStrings.tr(
                                 "Check weather here & sync GPS row to Android Auto",

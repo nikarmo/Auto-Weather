@@ -836,15 +836,16 @@ object MockWeatherRepository {
                                 placeType = AppStrings.tr("Current Location", "Bieżąca lokalizacja"),
                             )
                         }
-                        val regionText = resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
+                        val regionText = AppStrings.cleanRegionName(
+                            resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
+                        )
                         val baseGps = buildPlaceholderCity(
                             id = CURRENT_LOCATION_ID,
                             name = resolved.name,
                             region = regionText,
                             routeCorridor = String.format(
                                 Locale.US,
-                                "%s · %.2f°, %.2f°",
-                                AppStrings.tr("Current GPS", "Bieżący GPS"),
+                                "GPS · %.2f°, %.2f°",
                                 lat,
                                 lng,
                             ),
