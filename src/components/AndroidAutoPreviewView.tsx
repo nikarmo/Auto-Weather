@@ -386,7 +386,7 @@ export function AndroidAutoPreviewView({
       hideControlsTimerRef.current = window.setTimeout(() => {
         setControlsVisible(false);
         hideControlsTimerRef.current = null;
-      }, 6000);
+      }, 4000);
     }
   };
 

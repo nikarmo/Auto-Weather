@@ -76,9 +76,11 @@ object AppStrings {
     }
 
     fun rainIntensity(label: String): String {
-        if (!isPolish) return label
+        if (!isPolish) {
+            return if (label == "Dry") "No rain" else label
+        }
         return when (label) {
-            "Dry" -> "Sucho"
+            "Dry" -> "Brak opadów"
             "Light Rain" -> "Lekki deszcz"
             "Moderate Rain" -> "Umiark. deszcz"
             "Heavy Rain" -> "Silny deszcz"

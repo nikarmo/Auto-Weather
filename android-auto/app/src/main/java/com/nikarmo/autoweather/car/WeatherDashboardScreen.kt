@@ -38,7 +38,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     companion object {
-        private const val AUTO_HIDE_CONTROLS_MS = 6_000L
+        private const val AUTO_HIDE_CONTROLS_MS = 4_000L
         private const val HOST_WAKE_COOLDOWN_MS = 1_800L
     }
 
@@ -275,7 +275,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         MockWeatherRepository.isMapActionStripVisible = nextMapStripVisible
 
         // NavigationTemplate requires an ActionStrip with >= 1 action.
-        // When idle (after 6s), collapse the top strip to a single subtle menu icon (•••)
+        // When idle (after 4s), collapse the top strip to a single subtle menu icon (•••)
         // and hide the side MapActionStrip completely so weather widgets fill the full window;
         // clicking the icon or touching the screen immediately restores all controls.
         val actionStrip = if (!controlsExpanded) {
@@ -401,7 +401,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             .setActionStrip(actionStrip)
 
         // Touchpad / Rotary / Touch MapActionStrip (Car API Level 2+):
-        // Auto-hides after 6s of inactivity so weather widgets fill the entire Coolwalk tile,
+        // Auto-hides after 4s of inactivity so weather widgets fill the entire Coolwalk tile,
         // and immediately reappears when the screen or touchpad is used.
         if (shouldShowMapStrip && carContext.carAppApiLevel >= 2) {
             val panIcon = tintedIcon(R.drawable.ic_pan_steer)

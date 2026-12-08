@@ -120,7 +120,7 @@ export function translateIntensity(intensity: RainIntensity): string {
   if (!isPolishLocale()) {
     switch (intensity) {
       case 'none':
-        return 'Dry';
+        return 'No rain';
       case 'light':
         return 'Light Rain';
       case 'moderate':
@@ -131,7 +131,7 @@ export function translateIntensity(intensity: RainIntensity): string {
   }
   switch (intensity) {
     case 'none':
-      return 'Sucho';
+      return 'Brak opadów';
     case 'light':
       return 'Lekki deszcz';
     case 'moderate':
