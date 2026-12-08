@@ -1,4 +1,5 @@
 import type {
+  AirQualityInfo,
   DailyForecastItem,
   DayRainSlot,
   DayTempSlot,
@@ -170,13 +171,19 @@ function deriveRoadCondition(
   condition: WeatherCondition = 'cloudy'
 ): RoadCondition {
   const eff = Math.max(rainMmH, peak60m * 0.75);
+  const isLiquidPrecip =
+    condition === 'drizzle' ||
+    condition === 'rain' ||
+    condition === 'heavy-rain' ||
+    condition === 'thunderstorm';
   if (condition === 'sleet') return tempC <= 0 ? 'Icy' : 'Slushy';
   if (condition === 'snow') return 'Snowy';
   if (condition === 'fog' && tempC <= 0) return 'Icy';
-  if (tempC <= 0 && eff >= 0.15) return 'Icy';
+  if (tempC <= 0 && (eff >= 0.08 || isLiquidPrecip)) return 'Icy';
   if (eff >= 7.0) return 'Standing Water';
-  if (eff >= 1.8) return 'Wet';
-  if (eff >= 0.15) return 'Damp';
+  if (eff >= 1.8 || condition === 'heavy-rain' || condition === 'thunderstorm') return 'Wet';
+  if (eff >= 0.8 && condition === 'rain') return 'Wet';
+  if (eff >= 0.08 || condition === 'drizzle' || condition === 'rain') return 'Damp';
   if (condition === 'fog' && tempC <= 2) return 'Damp';
   return 'Dry';
 }
@@ -321,6 +328,8 @@ function normalizeOpenMeteo(
   const wmo = mapWmoCode(Number(cur.weather_code ?? 3));
 
   // Build 13 points (0..60m in 5-min steps) by linearly interpolating 15-minute precipitation
+  const intervalSec = Math.min(3600, Math.max(60, Number(cur.interval ?? 900)));
+  const curPrecipMmH = Math.max(0, Number(cur.precipitation ?? 0)) * (3600 / intervalSec);
   const p15 = (min15.precipitation || []).map((v) => Math.max(0, Number(v || 0) * 4)); // mm per 15m -> mm/h
   const nowcast60m: RainMinutePoint[] = [];
   for (let i = 0; i <= 12; i++) {
@@ -329,10 +338,10 @@ function normalizeOpenMeteo(
     const i0 = Math.floor(fIdx);
     const i1 = Math.min(Math.max(p15.length - 1, 0), i0 + 1);
     const frac = fIdx - i0;
-    const v0 = p15[i0] ?? Number(cur.precipitation ?? 0);
+    const v0 = p15[i0] ?? curPrecipMmH;
     const v1 = p15[i1] ?? v0;
     const mmPerHour = Number((v0 + (v1 - v0) * frac).toFixed(2));
-    const prob = mmPerHour >= 0.1 ? Math.min(98, Math.round(45 + mmPerHour * 10)) : Math.min(25, Math.round(Number(hr.precipitation_probability?.[0] ?? 10) * 0.5));
+    const prob = mmPerHour >= 0.08 ? Math.min(98, Math.round(45 + mmPerHour * 10)) : Math.min(25, Math.round(Number(hr.precipitation_probability?.[0] ?? 10) * 0.5));
     nowcast60m.push({
       minuteOffset: minOff,
       label: minOff === 0 ? 'Now' : `+${minOff}m`,
@@ -342,7 +351,7 @@ function normalizeOpenMeteo(
     });
   }
 
-  const currentRainMmH = Number(Math.max(Number(cur.precipitation ?? 0), nowcast60m[0]?.mmPerHour ?? 0).toFixed(1));
+  const currentRainMmH = Number(Math.max(curPrecipMmH, nowcast60m[0]?.mmPerHour ?? 0).toFixed(2));
   const peak60m = Math.max(...nowcast60m.map((p) => p.mmPerHour), 0);
 
   // Locate current hour index in hourly array
@@ -464,7 +473,7 @@ function normalizeOpenMeteo(
       rainSummaryHeadline: headline,
       rainSummarySubtext: subtext,
       roadCondition,
-      wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65)),
+      wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65), wmo.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, wmo.condition),
     },
     nowcast60m,
@@ -641,7 +650,7 @@ function normalizeOpenWeatherOneCall(
       rainSummaryHeadline: headline,
       rainSummarySubtext: subtext,
       roadCondition,
-      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
     },
     nowcast60m,
@@ -829,7 +838,7 @@ function normalizeOpenWeather25(
       rainSummaryHeadline: headline,
       rainSummarySubtext: subtext,
       roadCondition,
-      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
     },
     nowcast60m,
@@ -1140,7 +1149,7 @@ function normalizeGoogleWeather(
       rainSummaryHeadline: headline,
       rainSummarySubtext: subtext,
       roadCondition,
-      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65)),
+      wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), gCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, gCond.condition),
     },
     nowcast60m,
@@ -1264,31 +1273,9 @@ function applyImgwStationOverlay(
     ? 'drizzle'
     : base.current.condition;
 
-  const updatedRoad: RoadCondition =
-    updatedCondition === 'sleet'
-      ? liveTemp <= 0
-        ? 'Icy'
-        : 'Slushy'
-      : updatedCondition === 'snow'
-      ? 'Snowy'
-      : liveRainMmH >= 0.2 && liveTemp <= 0
-      ? 'Icy'
-      : liveRainMmH >= 5.5
-      ? 'Standing Water'
-      : liveRainMmH >= 1.5
-      ? 'Wet'
-      : liveRainMmH >= 0.2
-      ? 'Damp'
-      : base.current.roadCondition;
-
-  const updatedWipers: WiperSpeed =
-    liveRainMmH >= 5.5
-      ? 'High'
-      : liveRainMmH >= 1.5
-      ? 'Normal'
-      : liveRainMmH >= 0.2
-      ? 'Intermittent'
-      : base.current.wiperRecommendation;
+  const peak60mBase = Math.max(...base.nowcast60m.map((p) => p.mmPerHour), 0);
+  const updatedRoad: RoadCondition = deriveRoadCondition(liveRainMmH, peak60mBase, liveTemp, updatedCondition);
+  const updatedWipers: WiperSpeed = getWiperForRain(Math.max(liveRainMmH, peak60mBase * 0.65), updatedCondition);
 
   const updatedNowcast =
     station.rain10MinMm !== null && base.nowcast60m.length > 0
@@ -1370,6 +1357,7 @@ export async function fetchLiveWeatherForCity(
         payload?: Record<string, unknown>;
         imgwStation?: ImgwStationPayload | null;
         imgwWarnings?: ImgwWarning[];
+        airQuality?: AirQualityInfo | null;
       };
 
       if (!res.ok) {
@@ -1380,10 +1368,11 @@ export async function fetchLiveWeatherForCity(
       }
 
       const imgwWarnings = Array.isArray(json.imgwWarnings) ? json.imgwWarnings : [];
+      const airQuality = json.airQuality ?? null;
 
       if (provider === 'open-meteo' && json.payload) {
         return {
-          city: { ...normalizeOpenMeteo(json.payload, city), imgwWarnings },
+          city: { ...normalizeOpenMeteo(json.payload, city), imgwWarnings, airQuality },
           provider: 'open-meteo',
           apiVersion: 'Open-Meteo + RainViewer',
         };
@@ -1392,7 +1381,7 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'imgw' && json.payload) {
         const normalized = normalizeOpenMeteo(json.payload, city);
         return {
-          city: { ...applyImgwStationOverlay(normalized, json.imgwStation), imgwWarnings },
+          city: { ...applyImgwStationOverlay(normalized, json.imgwStation), imgwWarnings, airQuality },
           provider: 'imgw',
           apiVersion: 'IMGW-PIB (RainGRS)',
         };
@@ -1410,6 +1399,7 @@ export async function fetchLiveWeatherForCity(
               city
             ),
             imgwWarnings,
+            airQuality,
           },
           provider: 'google-weather',
           apiVersion: 'Google Maps Weather',
@@ -1419,7 +1409,7 @@ export async function fetchLiveWeatherForCity(
       if (provider === 'openweathermap' && json.payload) {
         if (json.apiVersion === 'onecall-3.0') {
           return {
-            city: { ...normalizeOpenWeatherOneCall(json.payload, city), imgwWarnings },
+            city: { ...normalizeOpenWeatherOneCall(json.payload, city), imgwWarnings, airQuality },
             provider: 'openweathermap',
             apiVersion: 'OpenWeatherMap One Call 3.0',
           };
@@ -1431,6 +1421,7 @@ export async function fetchLiveWeatherForCity(
               city
             ),
             imgwWarnings,
+            airQuality,
           },
           provider: 'openweathermap',
           apiVersion: 'OpenWeatherMap 2.5',
@@ -1458,8 +1449,11 @@ export async function fetchLiveWeatherForCity(
     );
   }
 
-  const directPayload = await fetchDirectOpenMeteo(lat, lng);
-  const baseCity = normalizeOpenMeteo(directPayload, city);
+  const [directPayload, directAq] = await Promise.all([
+    fetchDirectOpenMeteo(lat, lng),
+    fetchDirectOpenMeteoAirQuality(lat, lng).catch(() => null),
+  ]);
+  const baseCity = { ...normalizeOpenMeteo(directPayload, city), airQuality: directAq };
   if (provider === 'imgw') {
     return {
       city: applyImgwStationOverlay(baseCity, null),
@@ -1471,6 +1465,41 @@ export async function fetchLiveWeatherForCity(
     city: baseCity,
     provider: 'open-meteo',
     apiVersion: 'Open-Meteo + RainViewer',
+  };
+}
+
+async function fetchDirectOpenMeteoAirQuality(lat: number, lng: number): Promise<AirQualityInfo | null> {
+  const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(
+    4
+  )}&longitude=${lng.toFixed(4)}&current=european_aqi,pm2_5,pm10`;
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    current?: { european_aqi?: number; pm2_5?: number; pm10?: number };
+  };
+  const rawEaqi = Number(data.current?.european_aqi);
+  if (!Number.isFinite(rawEaqi) || rawEaqi < 0) return null;
+  const eaqi = Math.round(rawEaqi);
+  const rawPm25 = Number(data.current?.pm2_5);
+  const rawPm10 = Number(data.current?.pm10);
+  const level: 0 | 1 | 2 | 3 | 4 | 5 =
+    eaqi <= 20 ? 0 : eaqi <= 40 ? 1 : eaqi <= 60 ? 2 : eaqi <= 80 ? 3 : eaqi <= 100 ? 4 : 5;
+  const labels: ReadonlyArray<{ pl: string; en: string }> = [
+    { pl: 'Bardzo dobry', en: 'Very Good' },
+    { pl: 'Dobry', en: 'Good' },
+    { pl: 'Umiarkowany', en: 'Moderate' },
+    { pl: 'Dostateczny', en: 'Fair' },
+    { pl: 'Zły', en: 'Poor' },
+    { pl: 'Bardzo zły', en: 'Very Poor' },
+  ];
+  return {
+    level,
+    labelPl: labels[level].pl,
+    labelEn: labels[level].en,
+    eaqi,
+    pm25: Number.isFinite(rawPm25) && rawPm25 >= 0 ? Math.round(rawPm25 * 10) / 10 : null,
+    pm10: Number.isFinite(rawPm10) && rawPm10 >= 0 ? Math.round(rawPm10 * 10) / 10 : null,
+    source: 'Open-Meteo',
   };
 }
 

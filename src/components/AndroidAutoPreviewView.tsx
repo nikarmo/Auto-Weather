@@ -1730,9 +1730,11 @@ function drawHero(
   ctx.textAlign = 'right';
   drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 600, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
 
-  const iconSize = isTallHero
+  const aq = city.airQuality ?? null;
+  const baseIconSize = isTallHero
     ? clamp(Math.min(h * 0.26, w * 0.3), 44, m.u(96))
     : clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
+  const iconSize = aq ? Math.max(32, baseIconSize * 0.86) : baseIconSize;
   const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
   const topImgw = city.imgwWarnings?.[0] ?? null;
   const imgwCount = city.imgwWarnings?.length ?? 0;
@@ -1752,29 +1754,78 @@ function drawHero(
   }
 
   const condLbl = translateCondition(current.condition, current.conditionLabel);
+  const tempText = formatTemp(current.tempC, units);
+
+  const drawHeroAq = (topY: number, bottomY: number, tempWidth: number) => {
+    if (!aq) return;
+    const maxAqW = Math.max(innerW * 0.44, innerW - tempWidth - 12);
+    if (maxAqW < 52) return;
+    const availH = Math.max(subSize * 1.7, bottomY - topY);
+    const dotColors = ['#4ADE80', '#4ADE80', '#FACC15', '#FB923C', '#F87171', '#C084FC'];
+    const dotColor = dotColors[Math.max(0, Math.min(5, aq.level))] ?? '#4ADE80';
+    const labelText = `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
+    const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)}` : null;
+    const metaText =
+      aq.source === 'GIOŚ' && pmPart
+        ? `GIOŚ · ${pmPart}`
+        : aq.source === 'GIOŚ'
+        ? 'GIOŚ'
+        : aq.eaqi != null && pmPart
+        ? `AQI ${aq.eaqi} · ${pmPart}`
+        : aq.eaqi != null
+        ? `AQI ${aq.eaqi}`
+        : pmPart ?? aq.source;
+
+    const line1Size = Math.max(m.sp(10.5, 10), Math.min(subSize * 0.96, availH * 0.46));
+    const line2Size = Math.max(m.sp(9.5, 9), Math.min(subSize * 0.82, availH * 0.38));
+    const dotR = clamp(line1Size * 0.28, 3, 5.5);
+    const dotGap = dotR * 2.1;
+    const textMaxW = Math.max(36, maxAqW - dotR * 2 - dotGap);
+
+    const rightX = x + w - p;
+    const line2Y = bottomY - 1;
+    const line1Y = Math.max(topY + line1Size * 0.85, line2Y - line2Size * 1.24);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFFFFF';
+    const fittedL1Size = fitCanvasFontSize(ctx, labelText, 600, line1Size, '"Plus Jakarta Sans", sans-serif', textMaxW, m.sp(9.5, 9.5));
+    const finalLabel = ellipsizeCanvasText(ctx, labelText, textMaxW);
+    const labelW = ctx.measureText(finalLabel).width;
+    ctx.fillText(finalLabel, rightX, line1Y);
+
+    ctx.beginPath();
+    ctx.arc(rightX - labelW - dotGap * 0.72, line1Y - fittedL1Size * 0.33, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+    drawFittedText(ctx, metaText, rightX, line2Y, 500, line2Size, '"Plus Jakarta Sans", sans-serif', maxAqW, m.sp(8.8, 8.8));
+    ctx.textAlign = 'left';
+  };
 
   if (isTallHero) {
     const midY = y + h * 0.5;
+    const tempColW = Math.max(70, innerW - iconSize * 1.05);
+    const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, tempSize, '"Outfit", sans-serif', tempColW, m.sp(28, 26));
+    const tempW = ctx.measureText(tempText).width;
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'left';
-    drawFittedText(
-      ctx,
-      formatTemp(current.tempC, units),
-      x + p,
-      midY + tempSize * 0.3,
-      500,
-      tempSize,
-      '"Outfit", sans-serif',
-      Math.max(70, innerW - iconSize * 1.05),
-      m.sp(28, 26)
-    );
-    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, midY - 2, iconSize, current.condition, false);
+    ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
+    ctx.fillText(tempText, x + p, midY + tempSize * 0.3);
+
+    const iconCy = aq ? midY - iconSize * 0.16 : midY - 2;
+    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, iconCy, iconSize, current.condition, false);
 
     const advBoxH = showAdvisory ? clamp(m.u(48), 38, 60) : 0;
     const infoBottomY = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
+    const condBaseline = infoBottomY - subSize * 1.45;
+    if (aq) {
+      drawHeroAq(iconCy + iconSize * 0.48 + 3, Math.max(iconCy + iconSize * 0.48 + 24, condBaseline - m.sp(15, 13.5) * 1.05), tempW);
+    }
+
     const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
     ctx.fillStyle = '#FFFFFF';
-    drawFittedText(ctx, condLbl, x + p, infoBottomY - subSize * 1.45, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    drawFittedText(ctx, condLbl, x + p, condBaseline, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
     drawFittedText(ctx, rangeLine, x + p, infoBottomY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
@@ -1810,8 +1861,13 @@ function drawHero(
   } else {
     const bottomLineY = y + h - p * 0.68;
     const tempY = bottomLineY - subSize * 1.48;
+    const tempColW = Math.max(70, innerW - iconSize * 1.05);
+    const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, tempSize, '"Outfit", sans-serif', tempColW, m.sp(26, 24));
+    const tempW = ctx.measureText(tempText).width;
     ctx.fillStyle = '#FFFFFF';
-    drawFittedText(ctx, formatTemp(current.tempC, units), x + p, tempY, 500, tempSize, '"Outfit", sans-serif', Math.max(70, innerW - iconSize * 1.05), m.sp(26, 24));
+    ctx.textAlign = 'left';
+    ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
+    ctx.fillText(tempText, x + p, tempY);
 
     const detailLine =
       innerW < 270
@@ -1820,7 +1876,12 @@ function drawHero(
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
     drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
-    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, y + h * 0.52, iconSize, current.condition, false);
+    const iconCy = aq ? Math.max(subRowY + iconSize * 0.45, y + h * 0.44) : y + h * 0.52;
+    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, iconCy, iconSize, current.condition, false);
+
+    if (aq) {
+      drawHeroAq(iconCy + iconSize * 0.42 + 2, Math.max(iconCy + iconSize * 0.42 + 20, bottomLineY - subSize * 1.05), tempW);
+    }
   }
 }
 

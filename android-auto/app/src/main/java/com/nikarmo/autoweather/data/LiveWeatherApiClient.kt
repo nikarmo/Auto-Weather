@@ -178,6 +178,18 @@ object LiveWeatherApiClient {
     @Volatile
     private var cachedImgwIncaAtMs: Long = 0L
 
+    private data class GiosStationRecord(
+        val id: Int,
+        val name: String,
+        val lat: Double,
+        val lng: Double,
+    )
+
+    @Volatile
+    private var cachedGiosStations: List<GiosStationRecord> = emptyList()
+    @Volatile
+    private var cachedGiosStationsAtMs: Long = 0L
+
     private val COMPASS_DIRS = listOf(
         "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
         "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
@@ -220,7 +232,10 @@ object LiveWeatherApiClient {
         val warnings = runCatching {
             fetchImgwWarningsForLocation(fetched.lat, fetched.lng, fetched.name, fetched.region)
         }.getOrDefault(emptyList())
-        return fetched.copy(imgwWarnings = warnings)
+        val airQuality = runCatching {
+            fetchAirQualityForLocation(fetched.lat, fetched.lng)
+        }.getOrNull()
+        return fetched.copy(imgwWarnings = warnings, airQuality = airQuality)
     }
 
     /**
@@ -668,6 +683,127 @@ object LiveWeatherApiClient {
         return deduped
     }
 
+    private fun airQualityLabelsForLevel(level: Int): Pair<String, String> = when (level.coerceIn(0, 5)) {
+        0 -> "Bardzo dobry" to "Very Good"
+        1 -> "Dobry" to "Good"
+        2 -> "Umiarkowany" to "Moderate"
+        3 -> "Dostateczny" to "Fair"
+        4 -> "Zły" to "Poor"
+        else -> "Bardzo zły" to "Very Poor"
+    }
+
+    private fun mapEaqiToLevel(eaqi: Int): Int = when {
+        eaqi <= 20 -> 0
+        eaqi <= 40 -> 1
+        eaqi <= 60 -> 2
+        eaqi <= 80 -> 3
+        eaqi <= 100 -> 4
+        else -> 5
+    }
+
+    private fun fetchGiosStationsCached(): List<GiosStationRecord> {
+        val nowMs = System.currentTimeMillis()
+        if (cachedGiosStations.isNotEmpty() && (nowMs - cachedGiosStationsAtMs) < 21_600_000L) {
+            return cachedGiosStations
+        }
+        val resp = httpGetText("https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?size=500&page=0")
+        if (resp.first !in 200..299) return cachedGiosStations
+        val root = runCatching { JSONObject(resp.second) }.getOrNull() ?: return cachedGiosStations
+        val arr = root.optJSONArray("Lista stacji pomiarowych") ?: return cachedGiosStations
+        val parsed = ArrayList<GiosStationRecord>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optInt("Identyfikator stacji", -1)
+            val lat = obj.optString("WGS84 φ N", "").toDoubleOrNull()
+            val lng = obj.optString("WGS84 λ E", "").toDoubleOrNull()
+            val name = obj.optString("Nazwa stacji", "").trim().take(80)
+            if (id <= 0 || lat == null || lng == null) continue
+            parsed.add(GiosStationRecord(id = id, name = name, lat = lat, lng = lng))
+        }
+        if (parsed.isNotEmpty()) {
+            cachedGiosStations = parsed
+            cachedGiosStationsAtMs = nowMs
+        }
+        return cachedGiosStations
+    }
+
+    private fun fetchAirQualityForLocation(lat: Double, lng: Double): AirQualityInfo? {
+        var eaqi: Int? = null
+        var pm25: Double? = null
+        var pm10: Double? = null
+
+        val omUrl = String.format(
+            Locale.US,
+            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f&current=european_aqi,pm2_5,pm10",
+            lat,
+            lng,
+        )
+        runCatching {
+            val resp = httpGetText(omUrl)
+            if (resp.first in 200..299) {
+                val cur = JSONObject(resp.second).optJSONObject("current")
+                if (cur != null) {
+                    val rawEaqi = cur.optDouble("european_aqi", Double.NaN)
+                    val rawPm25 = cur.optDouble("pm2_5", Double.NaN)
+                    val rawPm10 = cur.optDouble("pm10", Double.NaN)
+                    if (!rawEaqi.isNaN() && rawEaqi >= 0.0) eaqi = rawEaqi.roundToInt()
+                    if (!rawPm25.isNaN() && rawPm25 >= 0.0) pm25 = (rawPm25 * 10.0).roundToInt() / 10.0
+                    if (!rawPm10.isNaN() && rawPm10 >= 0.0) pm10 = (rawPm10 * 10.0).roundToInt() / 10.0
+                }
+            }
+        }
+
+        if (isInsidePoland(lat, lng)) {
+            val giosMatch = runCatching {
+                val stations = fetchGiosStationsCached()
+                var nearest: GiosStationRecord? = null
+                var bestDist = 45.0
+                for (st in stations) {
+                    val d = haversineKm(lat, lng, st.lat, st.lng)
+                    if (d < bestDist) {
+                        bestDist = d
+                        nearest = st
+                    }
+                }
+                if (nearest == null) return@runCatching null
+                val idxResp = httpGetText("https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/${nearest.id}")
+                if (idxResp.first !in 200..299) return@runCatching null
+                val aqIndex = JSONObject(idxResp.second).optJSONObject("AqIndex") ?: return@runCatching null
+                if (aqIndex.isNull("Wartość indeksu")) return@runCatching null
+                val rawLevel = aqIndex.optInt("Wartość indeksu", -1)
+                if (rawLevel !in 0..5) return@runCatching null
+                Pair(rawLevel, nearest.name)
+            }.getOrNull()
+
+            if (giosMatch != null) {
+                val (labelPl, labelEn) = airQualityLabelsForLevel(giosMatch.first)
+                return AirQualityInfo(
+                    level = giosMatch.first,
+                    labelPl = labelPl,
+                    labelEn = labelEn,
+                    eaqi = eaqi,
+                    pm25 = pm25,
+                    pm10 = pm10,
+                    source = "GIOŚ",
+                    stationName = giosMatch.second,
+                )
+            }
+        }
+
+        val fallbackEaqi = eaqi ?: return null
+        val level = mapEaqiToLevel(fallbackEaqi)
+        val (labelPl, labelEn) = airQualityLabelsForLevel(level)
+        return AirQualityInfo(
+            level = level,
+            labelPl = labelPl,
+            labelEn = labelEn,
+            eaqi = fallbackEaqi,
+            pm25 = pm25,
+            pm10 = pm10,
+            source = "Open-Meteo",
+        )
+    }
+
     /**
      * IMGW-PIB (Poland) live 10-minute telemetry + RainGRS/INCA precipitation radar provider.
      * Blends the nearest live IMGW-PIB telemetry station (within 85 km) with 7-day forecast curves.
@@ -715,21 +851,9 @@ object LiveWeatherApiClient {
             liveRainMmH >= 0.2 -> WeatherCondition.DRIZZLE
             else -> baseForecast.condition
         }
-        val updatedRoad = when {
-            updatedCondition == WeatherCondition.SLEET -> if (liveTemp <= 0) "Icy" else "Slushy"
-            updatedCondition == WeatherCondition.SNOW -> "Snowy"
-            liveRainMmH >= 0.2 && liveTemp <= 0 -> "Icy"
-            liveRainMmH >= 5.5 -> "Standing Water"
-            liveRainMmH >= 1.5 -> "Wet"
-            liveRainMmH >= 0.2 -> "Damp"
-            else -> baseForecast.roadCondition
-        }
-        val updatedWipers = when {
-            liveRainMmH >= 5.5 -> "High"
-            liveRainMmH >= 1.5 -> "Normal"
-            liveRainMmH >= 0.2 -> "Intermittent"
-            else -> baseForecast.wiperRecommendation
-        }
+        val peak60mBase = baseForecast.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
+        val updatedRoad = deriveRoadCondition(liveRainMmH, peak60mBase, liveTemp, updatedCondition)
+        val updatedWipers = deriveWiper(max(liveRainMmH, peak60mBase * 0.65), updatedCondition)
 
         val updatedNowcast = if (baseForecast.nowcast60m.isNotEmpty() && nearest.rain10MinMm != null) {
             baseForecast.nowcast60m.mapIndexed { idx, pt ->
@@ -830,7 +954,8 @@ object LiveWeatherApiClient {
                 p15Rates.add(max(0.0, p15Arr.optDouble(i, 0.0) * 4.0))
             }
         }
-        val curPrecip = max(0.0, cur.optDouble("precipitation", 0.0))
+        val intervalSec = cur.optDouble("interval", 900.0).coerceIn(60.0, 3600.0)
+        val curPrecip = max(0.0, cur.optDouble("precipitation", 0.0)) * (3600.0 / intervalSec)
         val hrProbs = hr.optJSONArray("precipitation_probability")
         val baseProb = hrProbs?.optInt(0, 15) ?: 15
 
@@ -843,7 +968,7 @@ object LiveWeatherApiClient {
             val v0 = p15Rates.getOrElse(i0) { curPrecip }
             val v1 = p15Rates.getOrElse(i1) { v0 }
             val rate = max(0.0, v0 + (v1 - v0) * frac)
-            val prob = if (rate >= 0.1) min(98, (45 + rate * 10).roundToInt()) else min(25, baseProb / 2)
+            val prob = if (rate >= 0.08) min(98, (45 + rate * 10).roundToInt()) else min(25, baseProb / 2)
             buildRainMinutePoint(minOff, rate, prob)
         }
 
@@ -977,7 +1102,7 @@ object LiveWeatherApiClient {
             rainSummaryHeadline = headline,
             rainSummarySubtext = subtext,
             roadCondition = road,
-            wiperRecommendation = deriveWiper(max(currentRain, peak60m * 0.65)),
+            wiperRecommendation = deriveWiper(max(currentRain, peak60m * 0.65), condition),
             drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
@@ -1139,7 +1264,7 @@ object LiveWeatherApiClient {
             rainSummaryHeadline = headline,
             rainSummarySubtext = subtext,
             roadCondition = road,
-            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
+            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65), condition),
             drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
@@ -1284,7 +1409,7 @@ object LiveWeatherApiClient {
             rainSummaryHeadline = headline,
             rainSummarySubtext = subtext,
             roadCondition = road,
-            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
+            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65), condition),
             drivingAdvisory = deriveDrivingAdvisory(road, visibilityKm, windGustKmh, tempC, condition),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
@@ -1750,7 +1875,7 @@ object LiveWeatherApiClient {
             rainSummaryHeadline = headline,
             rainSummarySubtext = subtext,
             roadCondition = roadCondition,
-            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65)),
+            wiperRecommendation = deriveWiper(max(curRain1h, peak60m * 0.65), cond),
             drivingAdvisory = deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, cond),
             visibilityKm = visibilityKm,
             windKmh = windKmh,
@@ -1898,7 +2023,7 @@ object LiveWeatherApiClient {
 
     private fun buildRainMinutePoint(offset: Int, rate: Double, prob: Int): RainMinutePoint {
         val intensity = when {
-            rate < 0.15 -> "Dry"
+            rate < 0.08 -> "Dry"
             rate < 2.2 -> "Light Rain"
             rate < 6.5 -> "Moderate Rain"
             else -> "Heavy Rain"
@@ -1913,11 +2038,20 @@ object LiveWeatherApiClient {
         )
     }
 
-    private fun deriveWiper(rate: Double): String = when {
-        rate < 0.15 -> "Off"
-        rate < 2.2 -> "Intermittent"
-        rate < 6.5 -> "Normal"
-        else -> "High"
+    private fun deriveWiper(rate: Double, condition: WeatherCondition? = null): String {
+        val byRate = when {
+            rate >= 6.5 -> "High"
+            rate >= 2.2 -> "Normal"
+            rate >= 0.08 -> "Intermittent"
+            else -> "Off"
+        }
+        return when (condition) {
+            WeatherCondition.HEAVY_RAIN, WeatherCondition.THUNDERSTORM ->
+                if (byRate == "High") "High" else "Normal"
+            WeatherCondition.DRIZZLE, WeatherCondition.RAIN, WeatherCondition.SLEET, WeatherCondition.SNOW ->
+                if (byRate == "Off") "Intermittent" else byRate
+            else -> byRate
+        }
     }
 
     private fun deriveRoadCondition(
@@ -1927,14 +2061,19 @@ object LiveWeatherApiClient {
         condition: WeatherCondition = WeatherCondition.CLOUDY,
     ): String {
         val eff = max(curRate, peak60m * 0.75)
+        val isLiquidPrecip = condition == WeatherCondition.DRIZZLE ||
+            condition == WeatherCondition.RAIN ||
+            condition == WeatherCondition.HEAVY_RAIN ||
+            condition == WeatherCondition.THUNDERSTORM
         return when {
             condition == WeatherCondition.SLEET -> if (tempC <= 0) "Icy" else "Slushy"
             condition == WeatherCondition.SNOW -> "Snowy"
             condition == WeatherCondition.FOG && tempC <= 0 -> "Icy"
-            tempC <= 0 && eff >= 0.15 -> "Icy"
+            tempC <= 0 && (eff >= 0.08 || isLiquidPrecip) -> "Icy"
             eff >= 7.0 -> "Standing Water"
-            eff >= 1.8 -> "Wet"
-            eff >= 0.15 -> "Damp"
+            eff >= 1.8 || condition == WeatherCondition.HEAVY_RAIN || condition == WeatherCondition.THUNDERSTORM -> "Wet"
+            eff >= 0.8 && condition == WeatherCondition.RAIN -> "Wet"
+            eff >= 0.08 || condition == WeatherCondition.DRIZZLE || condition == WeatherCondition.RAIN -> "Damp"
             condition == WeatherCondition.FOG && tempC <= 2 -> "Damp"
             else -> "Dry"
         }
@@ -1949,8 +2088,8 @@ object LiveWeatherApiClient {
         val cur = nowcast.firstOrNull()?.mmPerHour ?: 0.0
         val peakPt = nowcast.maxByOrNull { it.mmPerHour }
         val peak = peakPt?.mmPerHour ?: 0.0
-        val startMin = nowcast.firstOrNull { it.mmPerHour >= 0.15 }?.minuteOffset
-        val endMin = nowcast.drop(1).firstOrNull { it.mmPerHour < 0.15 }?.minuteOffset
+        val startMin = nowcast.firstOrNull { it.mmPerHour >= 0.08 }?.minuteOffset
+        val endMin = nowcast.drop(1).firstOrNull { it.mmPerHour < 0.08 }?.minuteOffset
         return AppStrings.deriveRainHeadline(
             cur = cur,
             peak = peak,

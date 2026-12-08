@@ -70,6 +70,9 @@ const IMGW_METEO_URL = 'https://danepubliczne.imgw.pl/api/data/meteo';
 const IMGW_WARNINGS_URL = 'https://danepubliczne.imgw.pl/api/data/warningsmeteo';
 const IMGW_TMS_XML_URL = 'https://tilesources-a.imgw.pl/vector/tms.xml';
 const IMGW_GRS_BASE_URL = 'https://modele.imgw.pl/wp-content/uploads/production/GRS';
+const OPEN_METEO_AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const GIOS_STATIONS_URL = 'https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?size=500&page=0';
+const GIOS_AQINDEX_BASE = 'https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex';
 const GOOGLE_WEATHER_CURRENT_BASE = 'https://weather.googleapis.com/v1/currentConditions:lookup';
 const GOOGLE_WEATHER_HOURS_BASE = 'https://weather.googleapis.com/v1/forecast/hours:lookup';
 const GOOGLE_WEATHER_DAYS_BASE = 'https://weather.googleapis.com/v1/forecast/days:lookup';
@@ -118,6 +121,24 @@ interface PublicImgwWarning {
   description: string;
   comment: string;
   office: string;
+}
+
+interface GiosStationRecord {
+  id: number;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+interface PublicAirQuality {
+  level: 0 | 1 | 2 | 3 | 4 | 5;
+  labelPl: string;
+  labelEn: string;
+  eaqi: number | null;
+  pm25: number | null;
+  pm10: number | null;
+  source: 'GIOŚ' | 'Open-Meteo';
+  stationName?: string;
 }
 
 const POLAND_TERYT_ANCHORS: ReadonlyArray<{
@@ -533,6 +554,144 @@ async function getImgwRadarManifestCached() {
   cachedImgwRadarManifest = { incaFrames, grsFrames, fetchedAt: now };
   return cachedImgwRadarManifest;
 }
+
+const AIR_QUALITY_LABELS: ReadonlyArray<{ pl: string; en: string }> = [
+  { pl: 'Bardzo dobry', en: 'Very Good' },
+  { pl: 'Dobry', en: 'Good' },
+  { pl: 'Umiarkowany', en: 'Moderate' },
+  { pl: 'Dostateczny', en: 'Fair' },
+  { pl: 'Zły', en: 'Poor' },
+  { pl: 'Bardzo zły', en: 'Very Poor' },
+];
+
+function mapEaqiToLevel(eaqi: number): 0 | 1 | 2 | 3 | 4 | 5 {
+  if (eaqi <= 20) return 0;
+  if (eaqi <= 40) return 1;
+  if (eaqi <= 60) return 2;
+  if (eaqi <= 80) return 3;
+  if (eaqi <= 100) return 4;
+  return 5;
+}
+
+let cachedGiosStations: GiosStationRecord[] = [];
+let cachedGiosStationsAt = 0;
+
+async function getGiosStationsCached(): Promise<GiosStationRecord[]> {
+  const now = Date.now();
+  if (cachedGiosStations.length > 0 && now - cachedGiosStationsAt < 6 * 60 * 60_000) {
+    return cachedGiosStations;
+  }
+  const resp = await fetchJsonWithTimeout(GIOS_STATIONS_URL, 6500);
+  if (resp.status < 200 || resp.status >= 300 || !resp.data || typeof resp.data !== 'object') {
+    return cachedGiosStations;
+  }
+  const list = (resp.data as Record<string, unknown>)['Lista stacji pomiarowych'];
+  if (!Array.isArray(list)) return cachedGiosStations;
+
+  const parsed: GiosStationRecord[] = [];
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r['Identyfikator stacji']);
+    const lat = Number(r['WGS84 φ N']);
+    const lng = Number(r['WGS84 λ E']);
+    const name = sanitizeShortText(r['Nazwa stacji'], 80);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    parsed.push({ id, name, lat, lng });
+  }
+  if (parsed.length > 0) {
+    cachedGiosStations = parsed;
+    cachedGiosStationsAt = now;
+  }
+  return cachedGiosStations;
+}
+
+async function fetchAirQualityForLocation(lat: number, lng: number): Promise<PublicAirQuality | null> {
+  const aqUrl = new URL(OPEN_METEO_AIR_QUALITY_BASE);
+  aqUrl.searchParams.set('latitude', lat.toFixed(4));
+  aqUrl.searchParams.set('longitude', lng.toFixed(4));
+  aqUrl.searchParams.set('current', 'european_aqi,pm2_5,pm10');
+
+  const openMeteoPromise = fetchJsonWithTimeout(aqUrl.toString(), 5000).catch(() => null);
+
+  const giosPromise: Promise<{ level: 0 | 1 | 2 | 3 | 4 | 5; stationName: string } | null> =
+    isInsidePolandBounds(lat, lng)
+      ? getGiosStationsCached()
+          .then(async (stations) => {
+            let nearest: GiosStationRecord | null = null;
+            let bestDist = 45;
+            for (const st of stations) {
+              const d = haversineKm(lat, lng, st.lat, st.lng);
+              if (d < bestDist) {
+                bestDist = d;
+                nearest = st;
+              }
+            }
+            if (!nearest) return null;
+            const idxRes = await fetchJsonWithTimeout(`${GIOS_AQINDEX_BASE}/${nearest.id}`, 4500);
+            if (idxRes.status < 200 || idxRes.status >= 300 || !idxRes.data || typeof idxRes.data !== 'object') {
+              return null;
+            }
+            const aqIndex = (idxRes.data as Record<string, unknown>)['AqIndex'];
+            if (!aqIndex || typeof aqIndex !== 'object') return null;
+            const rawVal = Number((aqIndex as Record<string, unknown>)['Wartość indeksu']);
+            if (!Number.isInteger(rawVal) || rawVal < 0 || rawVal > 5) return null;
+            return {
+              level: rawVal as 0 | 1 | 2 | 3 | 4 | 5,
+              stationName: nearest.name,
+            };
+          })
+          .catch(() => null)
+      : Promise.resolve(null);
+
+  const [omRes, gios] = await Promise.all([openMeteoPromise, giosPromise]);
+
+  let eaqi: number | null = null;
+  let pm25: number | null = null;
+  let pm10: number | null = null;
+  if (omRes && omRes.status >= 200 && omRes.status < 300 && omRes.data && typeof omRes.data === 'object') {
+    const cur = (omRes.data as Record<string, unknown>).current as Record<string, unknown> | undefined;
+    if (cur && typeof cur === 'object') {
+      const rawEaqi = Number(cur.european_aqi);
+      const rawPm25 = Number(cur.pm2_5);
+      const rawPm10 = Number(cur.pm10);
+      if (Number.isFinite(rawEaqi) && rawEaqi >= 0) eaqi = Math.round(rawEaqi);
+      if (Number.isFinite(rawPm25) && rawPm25 >= 0) pm25 = Math.round(rawPm25 * 10) / 10;
+      if (Number.isFinite(rawPm10) && rawPm10 >= 0) pm10 = Math.round(rawPm10 * 10) / 10;
+    }
+  }
+
+  if (gios) {
+    const lbl = AIR_QUALITY_LABELS[gios.level];
+    return {
+      level: gios.level,
+      labelPl: lbl.pl,
+      labelEn: lbl.en,
+      eaqi,
+      pm25,
+      pm10,
+      source: 'GIOŚ',
+      stationName: gios.stationName || undefined,
+    };
+  }
+
+  if (eaqi !== null) {
+    const level = mapEaqiToLevel(eaqi);
+    const lbl = AIR_QUALITY_LABELS[level];
+    return {
+      level,
+      labelPl: lbl.pl,
+      labelEn: lbl.en,
+      eaqi,
+      pm25,
+      pm10,
+      source: 'Open-Meteo',
+    };
+  }
+
+  return null;
+}
+
 function parseLang(raw: unknown): 'pl' | 'en' {
   return raw === 'pl' ? 'pl' : 'en';
 }
@@ -636,6 +795,10 @@ async function startServer() {
           .catch(() => [])
       : Promise.resolve([]);
 
+    const airQualityPromise: Promise<PublicAirQuality | null> = fetchAirQualityForLocation(lat, lng).catch(
+      () => null
+    );
+
     try {
       if (provider === 'open-meteo' || provider === 'imgw') {
         const url = new URL(OPEN_METEO_WEATHER_BASE);
@@ -672,10 +835,11 @@ async function startServer() {
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
         );
 
-        const [upstream, imgwStations, imgwWarnings] = await Promise.all([
+        const [upstream, imgwStations, imgwWarnings, airQuality] = await Promise.all([
           fetchJsonWithTimeout(url.toString()),
           provider === 'imgw' ? getImgwStationsCached().catch(() => []) : Promise.resolve([]),
           imgwWarningsPromise,
+          airQualityPromise,
         ]);
         if (upstream.status < 200 || upstream.status >= 300) {
           res.status(502).json({ error: 'Open-Meteo service unavailable.' });
@@ -700,6 +864,7 @@ async function startServer() {
           payload: upstream.data,
           imgwStation,
           imgwWarnings,
+          airQuality,
         });
         return;
       }
@@ -779,7 +944,7 @@ async function startServer() {
           return;
         }
 
-        const imgwWarnings = await imgwWarningsPromise;
+        const [imgwWarnings, airQuality] = await Promise.all([imgwWarningsPromise, airQualityPromise]);
         res.setHeader('Cache-Control', 'public, max-age=180');
         res.json({
           provider: 'google-weather',
@@ -790,6 +955,7 @@ async function startServer() {
             days: dyRes.data,
           },
           imgwWarnings,
+          airQuality,
         });
         return;
       }
@@ -814,13 +980,14 @@ async function startServer() {
 
       const oneCall = await fetchJsonWithTimeout(oneCallUrl.toString());
       if (oneCall.status >= 200 && oneCall.status < 300) {
-        const imgwWarnings = await imgwWarningsPromise;
+        const [imgwWarnings, airQuality] = await Promise.all([imgwWarningsPromise, airQualityPromise]);
         res.setHeader('Cache-Control', 'public, max-age=180');
         res.json({
           provider: 'openweathermap',
           apiVersion: 'onecall-3.0',
           payload: oneCall.data,
           imgwWarnings,
+          airQuality,
         });
         return;
       }
@@ -840,10 +1007,11 @@ async function startServer() {
       forecastUrl.searchParams.set('lang', lang);
       forecastUrl.searchParams.set('appid', apiKey);
 
-      const [curRes, fcRes, imgwWarnings] = await Promise.all([
+      const [curRes, fcRes, imgwWarnings, airQuality] = await Promise.all([
         fetchJsonWithTimeout(currentUrl.toString()),
         fetchJsonWithTimeout(forecastUrl.toString()),
         imgwWarningsPromise,
+        airQualityPromise,
       ]);
 
       if (curRes.status === 401 || fcRes.status === 401) {
@@ -867,6 +1035,7 @@ async function startServer() {
           forecast: fcRes.data,
         },
         imgwWarnings,
+        airQuality,
       });
     } catch {
       res.status(502).json({ error: 'Unable to fetch weather data from upstream provider.' });

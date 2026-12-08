@@ -123,6 +123,17 @@ data class ImgwWarning(
     val office: String = "",
 )
 
+data class AirQualityInfo(
+    val level: Int,
+    val labelPl: String,
+    val labelEn: String,
+    val eaqi: Int? = null,
+    val pm25: Double? = null,
+    val pm10: Double? = null,
+    val source: String = "Open-Meteo",
+    val stationName: String = "",
+)
+
 data class WeatherCityData(
     val id: String,
     val name: String,
@@ -155,6 +166,7 @@ data class WeatherCityData(
     val isCurrentLocation: Boolean = false,
     val pressureHpa: Int = 1013,
     val imgwWarnings: List<ImgwWarning> = emptyList(),
+    val airQuality: AirQualityInfo? = null,
 )
 
 object WeatherFormatters {

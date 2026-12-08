@@ -22,6 +22,7 @@ import androidx.car.app.annotations.RequiresCarApi
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import com.nikarmo.autoweather.data.AirQualityInfo
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.ImgwWarning
@@ -143,13 +144,18 @@ class OneUiCarSurfaceRenderer(
     lifecycle: Lifecycle,
 ) : DefaultLifecycleObserver, SurfaceCallback {
 
+    companion object {
+        private val sessionUnoccludedRightsBySize = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
+        private val observedRightStripInsetBySize = mutableMapOf<Pair<Int, Int>, Int>()
+        private const val HIDE_SETTLE_GRACE_MS = 550L
+    }
+
     private var surface: Surface? = null
     private var surfaceWidth: Int = 0
     private var surfaceHeight: Int = 0
     private var dpi: Int = 160
     private val visibleArea = Rect()
     private val stableArea = Rect()
-    private val knownUnoccludedRights = mutableListOf<Int>()
     private var surfaceUsesHardware: Boolean? = null
     private var isRendering: Boolean = false
 
@@ -217,6 +223,12 @@ class OneUiCarSurfaceRenderer(
         return if (maxVal <= minVal) minVal else coerceIn(minVal, maxVal)
     }
 
+    private fun currentSurfaceKey(): Pair<Int, Int> = Pair(surfaceWidth, surfaceHeight)
+
+    private fun knownRightsForCurrentSurface(): MutableList<Int> {
+        return sessionUnoccludedRightsBySize.getOrPut(currentSurfaceKey()) { mutableListOf() }
+    }
+
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
         try {
             val nextSurface = surfaceContainer.surface
@@ -229,7 +241,6 @@ class OneUiCarSurfaceRenderer(
             dpi = surfaceContainer.dpi.coerceAtLeast(120)
             visibleArea.set(0, 0, surfaceWidth, surfaceHeight)
             stableArea.set(0, 0, surfaceWidth, surfaceHeight)
-            knownUnoccludedRights.clear()
             scheduleRender()
             startLoop()
         } catch (_: Throwable) {
@@ -239,23 +250,31 @@ class OneUiCarSurfaceRenderer(
 
     private fun recordKnownRightEdge(rightPx: Int, confirmedUnoccluded: Boolean) {
         if (rightPx <= 64 || surfaceWidth <= 0) return
+        // Never pollute known un-occluded edges while MapActionStrip is visible.
+        if (!confirmedUnoccluded) return
+
         val clamped = rightPx.coerceIn(64, surfaceWidth)
         val maxInset = maxRightStripInsetPx()
+        val knownRights = knownRightsForCurrentSurface()
+        val sinceHideMs = System.currentTimeMillis() - MockWeatherRepository.lastMapStripHiddenMs
 
-        // If an already-known un-occluded edge sits within [1..maxInset] to the right of this
-        // incoming edge while MapActionStrip is visible, keep the known larger edge untouched.
-        if (!confirmedUnoccluded && knownUnoccludedRights.any { it in (clamped + 1)..(clamped + maxInset) }) {
+        // During the ~350–500ms slide-out animation right after MapActionStrip hides, Android Auto
+        // may still emit intermediate shrunk visibleArea.right values. Ignore them if a larger
+        // known edge already sits within maxInset to the right.
+        if (sinceHideMs in 0..HIDE_SETTLE_GRACE_MS &&
+            knownRights.any { it in (clamped + 1)..(clamped + maxInset) }
+        ) {
             return
         }
 
-        // Remove any smaller edge within maxInset below this one (it was the strip-occluded
-        // version of this exact same Coolwalk card), plus any near-duplicate within +-20px.
-        knownUnoccludedRights.removeAll { existing ->
+        // Remove any smaller edge within maxInset below this one (it was an intermediate or
+        // strip-occluded version of this exact Coolwalk card), plus near-duplicates within +-20px.
+        knownRights.removeAll { existing ->
             (existing in (clamped - maxInset)..clamped) || kotlin.math.abs(existing - clamped) <= 20
         }
-        knownUnoccludedRights.add(clamped)
-        if (knownUnoccludedRights.size > 6) {
-            knownUnoccludedRights.removeAt(0)
+        knownRights.add(clamped)
+        if (knownRights.size > 6) {
+            knownRights.removeAt(0)
         }
     }
 
@@ -263,11 +282,22 @@ class OneUiCarSurfaceRenderer(
         try {
             if (!visibleArea.isEmpty) {
                 val prevTop = this.visibleArea.top
+                val prevRight = this.visibleArea.right
                 val hadPrev = !this.visibleArea.isEmpty
                 this.visibleArea.set(visibleArea)
 
-                // Record this Coolwalk card's right edge without overwriting edges of other
-                // layouts (e.g., Fullscreen vs Coolwalk Split-Screen beside Spotify).
+                // If visibleArea.right shrank cleanly while MapActionStrip is visible, learn the
+                // exact pixel width of the host's MapActionStrip for this display size.
+                if (hadPrev && MockWeatherRepository.isMapActionStripVisible) {
+                    val delta = prevRight - visibleArea.right
+                    val maxInset = maxRightStripInsetPx()
+                    if (delta in 48..maxInset) {
+                        observedRightStripInsetBySize[currentSurfaceKey()] = delta
+                    }
+                }
+
+                // Record this Coolwalk card's true un-occluded right edge without overwriting edges
+                // of other layouts (e.g., Fullscreen vs Coolwalk Split-Screen beside Spotify).
                 recordKnownRightEdge(
                     rightPx = visibleArea.right,
                     confirmedUnoccluded = !MockWeatherRepository.isMapActionStripVisible,
@@ -305,12 +335,10 @@ class OneUiCarSurfaceRenderer(
                 handler.removeCallbacks(immediateRenderRunnable)
                 surface = null
                 surfaceUsesHardware = null
-                knownUnoccludedRights.clear()
             }
         } catch (_: Throwable) {
             surface = null
             surfaceUsesHardware = null
-            knownUnoccludedRights.clear()
         }
     }
 
@@ -432,32 +460,40 @@ class OneUiCarSurfaceRenderer(
         handler.removeCallbacks(frameRunnable)
     }
 
+    private fun maxBezelPx(): Int {
+        return (24f * (dpi / 160f)).toInt().coerceIn(24, 48)
+    }
+
     private fun maxRightStripInsetPx(): Int {
         if (surfaceWidth <= 0) return 180
-        val heightBased = (surfaceHeight * 0.24f).toInt().coerceAtLeast(150)
-        val dpiBased = (160f * (dpi / 160f)).toInt().coerceAtLeast(150)
-        val widthCapped = (surfaceWidth * 0.22f).toInt().coerceAtLeast(120)
+        val heightBased = (surfaceHeight * 0.28f).toInt().coerceAtLeast(160)
+        val dpiBased = (180f * (dpi / 160f)).toInt().coerceAtLeast(160)
+        val widthCapped = (surfaceWidth * 0.26f).toInt().coerceAtLeast(140)
         return min(max(heightBased, dpiBased), widthCapped)
     }
 
     private fun inferCoolwalkBezelPx(): Int {
+        val maxBezel = maxBezelPx()
         val bottomMargin = (surfaceHeight - visibleArea.bottom).coerceAtLeast(0)
         val leftMargin = visibleArea.left.coerceAtLeast(0)
         val rightMargin = (surfaceWidth - visibleArea.right).coerceAtLeast(0)
         val topMargin = visibleArea.top.coerceAtLeast(0)
-        val smallMargins = listOf(topMargin, bottomMargin, leftMargin, rightMargin).filter { it in 1..24 }
+        val smallMargins = listOf(topMargin, bottomMargin, leftMargin, rightMargin).filter { it in 1..maxBezel }
         return smallMargins.minOrNull() ?: 0
     }
 
     private fun inferCoolwalkTopEdge(): Float {
         if (surfaceHeight <= 0) return 0f
         val rawTop = visibleArea.top
-        // If visibleArea.top is already small (<= 24px), it is the exact Coolwalk card top edge.
-        if (rawTop <= 24) return rawTop.coerceAtLeast(0).toFloat()
-        // If another app sits above us on a tall/portrait screen (> 26% height), respect it.
-        if (rawTop > (surfaceHeight * 0.26f).toInt()) return rawTop.toFloat()
-        // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip (~64–140px).
-        // Match the Coolwalk card's outer bezel (0..24px) inferred from any non-taskbar edge.
+        val maxBezel = maxBezelPx()
+        // If visibleArea.top is already within the Coolwalk card bezel, keep it exact.
+        if (rawTop <= maxBezel) return rawTop.coerceAtLeast(0).toFloat()
+        // On portrait/tall displays another app may sit above us; on landscape head units the
+        // floating ActionStrip + bezel can reach up to ~38% on 480px displays.
+        val maxTopFraction = if (surfaceWidth >= surfaceHeight) 0.40f else 0.28f
+        if (rawTop > (surfaceHeight * maxTopFraction).toInt()) return rawTop.toFloat()
+        // Otherwise visibleArea.top was pushed down by our own floating top ActionStrip.
+        // Match the Coolwalk card's outer bezel inferred from any non-taskbar edge.
         return inferCoolwalkBezelPx().toFloat()
     }
 
@@ -465,20 +501,38 @@ class OneUiCarSurfaceRenderer(
         if (surfaceWidth <= 0) return visibleArea.right.toFloat()
         val rawRight = visibleArea.right.coerceIn(0, surfaceWidth)
         val rightMargin = (surfaceWidth - rawRight).coerceAtLeast(0)
+        val maxBezel = maxBezelPx()
 
         // Already flush with the right Coolwalk bezel.
-        if (rightMargin <= 24) return rawRight.toFloat()
+        if (rightMargin <= maxBezel) return rawRight.toFloat()
 
         val maxInset = maxRightStripInsetPx()
+        val knownRights = knownRightsForCurrentSurface()
 
-        // Match against any previously observed un-occluded Coolwalk card right edge within
-        // [rawRight + 1 .. rawRight + maxInset] so Fullscreen, Coolwalk split-screen next to
-        // Spotify, and RHD taskbar layouts never clobber each other across view switches.
-        val matchedKnownRight = knownUnoccludedRights
+        // Match against the largest previously observed un-occluded Coolwalk card right edge
+        // within [rawRight + 1 .. rawRight + maxInset] so Fullscreen, Coolwalk split-screen next
+        // to Spotify, and RHD taskbar layouts never shrink or clobber each other.
+        val matchedKnownRight = knownRights
             .filter { it in (rawRight + 1)..surfaceWidth && (it - rawRight) <= maxInset }
-            .minByOrNull { it - rawRight }
+            .maxOrNull()
         if (matchedKnownRight != null) {
+            if (MockWeatherRepository.isMapActionStripVisible) {
+                val delta = matchedKnownRight - rawRight
+                if (delta in 48..maxInset) {
+                    observedRightStripInsetBySize[currentSurfaceKey()] = delta
+                }
+            }
             return matchedKnownRight.toFloat()
+        }
+
+        // If MapActionStrip is visible on a newly entered Coolwalk split-screen card whose
+        // un-occluded edge hasn't been seen yet, reclaim the learned host strip width cleanly.
+        val learnedInset = observedRightStripInsetBySize[currentSurfaceKey()]
+        if (MockWeatherRepository.isMapActionStripVisible && learnedInset != null && learnedInset in 48..maxInset) {
+            val reclaimed = (rawRight + learnedInset).coerceAtMost(surfaceWidth - inferCoolwalkBezelPx())
+            if (reclaimed > rawRight) {
+                return reclaimed.toFloat()
+            }
         }
 
         // If another app (e.g. Spotify in Coolwalk split-screen) occupies the right side
@@ -487,7 +541,7 @@ class OneUiCarSurfaceRenderer(
 
         // On initial frame while MapActionStrip is visible on LHD cars (taskbar is on the left
         // or bottom), reclaim the right MapActionStrip inset immediately just like the top strip.
-        val hasLeftOrBottomTaskbar = visibleArea.left > 24 || (surfaceHeight - visibleArea.bottom) > 24
+        val hasLeftOrBottomTaskbar = visibleArea.left > maxBezel || (surfaceHeight - visibleArea.bottom) > maxBezel
         if (hasLeftOrBottomTaskbar || MockWeatherRepository.isMapActionStripVisible) {
             val reclaimed = (surfaceWidth - inferCoolwalkBezelPx()).coerceAtLeast(rawRight)
             if ((reclaimed - rawRight) <= maxInset) {
@@ -1126,7 +1180,9 @@ class OneUiCarSurfaceRenderer(
         drawFittedText(canvas, city.name, tx, topY, cityPaint, (innerW - rateW).coerceAtLeast(40f), m.sp(15f, 14f))
         canvas.drawText(rateStr, rect.right - p, topY, ratePaint)
 
-        val iconSize = (if (isTallHero) min(h * 0.26f, rect.width() * 0.30f) else min(h * 0.42f, rect.width() * 0.26f)).coerceAtLeast(36f)
+        val aq: AirQualityInfo? = city.airQuality
+        val baseIconSize = (if (isTallHero) min(h * 0.26f, rect.width() * 0.30f) else min(h * 0.42f, rect.width() * 0.26f)).coerceAtLeast(36f)
+        val iconSize = if (aq != null) (baseIconSize * 0.86f).coerceAtLeast(32f) else baseIconSize
         val textColW = (innerW - iconSize - m.u(8f)).coerceAtLeast(innerW * 0.56f)
         val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
 
@@ -1155,22 +1211,27 @@ class OneUiCarSurfaceRenderer(
         val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
         val highLbl = AppStrings.tr("H", "Max")
         val lowLbl = AppStrings.tr("L", "Min")
+        val tempText = WeatherFormatters.formatTempShort(city.tempC, units)
 
         if (isTallHero) {
             val midY = rect.top + h * 0.49f
+            val tempProbe = Paint(tempPaint)
+            fitTextSize(tempText, tempProbe, textColW, m.sp(32f, 28f))
+            val tempW = tempProbe.measureText(tempText)
             drawFittedText(
                 canvas,
-                WeatherFormatters.formatTempShort(city.tempC, units),
+                tempText,
                 tx,
                 midY + tempPaint.textSize * 0.30f,
                 tempPaint,
                 textColW,
                 m.sp(32f, 28f),
             )
+            val iconCy = if (aq != null) midY - iconSize * 0.16f else midY - m.u(2f)
             drawOneUiWeatherGlyph(
                 canvas,
                 rect.right - p - iconSize * 0.50f,
-                midY - m.u(2f),
+                iconCy,
                 iconSize,
                 city.condition,
                 onLightSurface = false,
@@ -1183,12 +1244,21 @@ class OneUiCarSurfaceRenderer(
             }
             val advBoxH = if (showAdvisory) m.u(56f).coerceIn(44f, 86f) else 0f
             val infoBottomY = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
+            val condBaseline = infoBottomY - subPaint.textSize * 1.38f
+
+            if (aq != null) {
+                val aqTop = iconCy + iconSize * 0.48f + m.u(4f)
+                val aqBottom = (condBaseline - condPrimaryPaint.textSize * 1.05f).coerceAtLeast(aqTop + m.sp(24f, 22f))
+                val aqMaxW = (innerW - tempW - m.u(12f)).coerceAtLeast(innerW * 0.44f)
+                drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
+            }
+
             val rangeLine = "${AppStrings.tr("Feels", "Odczuw.")} ${
                 WeatherFormatters.formatTempShort(city.feelsLikeC, units)
             } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
                 WeatherFormatters.formatTempShort(city.lowC, units)
             }"
-            drawFittedText(canvas, condLabel, tx, infoBottomY - subPaint.textSize * 1.38f, condPrimaryPaint, innerW, m.sp(15f, 13.5f))
+            drawFittedText(canvas, condLabel, tx, condBaseline, condPrimaryPaint, innerW, m.sp(15f, 13.5f))
             drawFittedText(canvas, rangeLine, tx, infoBottomY, subPaint, innerW, m.sp(13f, 12f))
 
             if (showAdvisory) {
@@ -1220,7 +1290,10 @@ class OneUiCarSurfaceRenderer(
             }
         } else {
             val tempY = rect.bottom - p - subPaint.textSize * 1.35f
-            drawFittedText(canvas, WeatherFormatters.formatTempShort(city.tempC, units), tx, tempY, tempPaint, textColW, m.sp(30f, 26f))
+            val tempProbe = Paint(tempPaint)
+            fitTextSize(tempText, tempProbe, textColW, m.sp(30f, 26f))
+            val tempW = tempProbe.measureText(tempText)
+            drawFittedText(canvas, tempText, tx, tempY, tempPaint, textColW, m.sp(30f, 26f))
 
             val condY = rect.bottom - p * 0.68f
             val feelsLine = if (m.isCompact) {
@@ -1236,15 +1309,102 @@ class OneUiCarSurfaceRenderer(
             }
             drawFittedText(canvas, feelsLine, tx, condY, subPaint, innerW, m.sp(12.5f, 11.5f))
 
+            val iconCy = if (aq != null) {
+                max(topY + subPaint.textSize * 1.55f + iconSize * 0.42f, rect.centerY() - iconSize * 0.16f)
+            } else {
+                rect.centerY() - m.u(2f)
+            }
             drawOneUiWeatherGlyph(
                 canvas,
                 rect.right - p - iconSize * 0.52f,
-                rect.centerY() - m.u(2f),
+                iconCy,
                 iconSize,
                 city.condition,
                 onLightSurface = false,
             )
+
+            if (aq != null) {
+                val aqTop = iconCy + iconSize * 0.42f + m.u(2f)
+                val aqBottom = (condY - subPaint.textSize * 1.05f).coerceAtLeast(aqTop + m.sp(20f, 18f))
+                val aqMaxW = (innerW - tempW - m.u(12f)).coerceAtLeast(innerW * 0.44f)
+                drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
+            }
         }
+    }
+
+    private fun airQualityDotColor(level: Int): Int = when (level.coerceIn(0, 5)) {
+        0, 1 -> Color.parseColor("#4ADE80")
+        2 -> Color.parseColor("#FACC15")
+        3 -> Color.parseColor("#FB923C")
+        4 -> Color.parseColor("#F87171")
+        else -> Color.parseColor("#C084FC")
+    }
+
+    private fun drawHeroAirQuality(
+        canvas: Canvas,
+        aq: AirQualityInfo,
+        rightX: Float,
+        topY: Float,
+        bottomY: Float,
+        maxWidth: Float,
+        baseSubSize: Float,
+        m: CarMetrics,
+    ) {
+        if (maxWidth < 48f) return
+        val availH = (bottomY - topY).coerceAtLeast(baseSubSize * 1.6f)
+        val dotColor = airQualityDotColor(aq.level)
+        val labelText = "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
+        val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)}" }
+        val metaText = when {
+            aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
+            aq.source == "GIOŚ" -> "GIOŚ"
+            aq.eaqi != null && pmPart != null -> "AQI ${aq.eaqi} · $pmPart"
+            aq.eaqi != null -> "AQI ${aq.eaqi}"
+            pmPart != null -> pmPart
+            else -> aq.source
+        }
+
+        val line1Size = min(baseSubSize * 0.96f, availH * 0.46f).coerceAtLeast(m.sp(11.5f, 11f))
+        val line2Size = min(baseSubSize * 0.80f, availH * 0.38f).coerceAtLeast(m.sp(10f, 9.5f))
+
+        val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = line1Size
+            typeface = boldTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val dotRadius = (line1Size * 0.28f).coerceIn(3.5f, 6.5f)
+        val dotGap = dotRadius * 2.1f
+        val textMaxW = (maxWidth - dotRadius * 2f - dotGap).coerceAtLeast(36f)
+        fitTextSize(labelText, line1Paint, textMaxW, m.sp(10.5f, 10f))
+        val finalLabel = if (line1Paint.measureText(labelText) > textMaxW) {
+            ellipsizeToWidth(labelText, line1Paint, textMaxW)
+        } else {
+            labelText
+        }
+        val labelW = line1Paint.measureText(finalLabel)
+
+        val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(215, 224, 242, 254)
+            textSize = line2Size
+            typeface = regularTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        fitTextSize(metaText, line2Paint, maxWidth, m.sp(9.5f, 9f))
+        val finalMeta = if (line2Paint.measureText(metaText) > maxWidth) {
+            ellipsizeToWidth(metaText, line2Paint, maxWidth)
+        } else {
+            metaText
+        }
+
+        val line2Baseline = bottomY - m.u(1f)
+        val line1Baseline = (line2Baseline - line2Paint.textSize * 1.24f).coerceAtLeast(topY + line1Paint.textSize * 0.85f)
+
+        val dotCx = rightX - labelW - dotGap * 0.72f
+        val dotCy = line1Baseline - line1Paint.textSize * 0.34f
+        canvas.drawCircle(dotCx, dotCy, dotRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor })
+        canvas.drawText(finalLabel, rightX, line1Baseline, line1Paint)
+        canvas.drawText(finalMeta, rightX, line2Baseline, line2Paint)
     }
 
     private fun drawNowcastTile(

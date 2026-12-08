@@ -240,8 +240,41 @@ export function DashboardView({
               </div>
             </div>
 
-            <div className="shrink-0">
-              <WeatherIcon condition={current.condition} size={92} />
+            <div className="shrink-0 flex flex-col items-end">
+              <WeatherIcon condition={current.condition} size={city.airQuality ? 82 : 92} />
+              {city.airQuality && (
+                <div className="mt-1.5 text-right">
+                  <div className="inline-flex items-center justify-end gap-1.5 text-xs font-semibold text-white">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        city.airQuality.level <= 1
+                          ? 'bg-emerald-400'
+                          : city.airQuality.level === 2
+                          ? 'bg-yellow-400'
+                          : city.airQuality.level === 3
+                          ? 'bg-orange-400'
+                          : city.airQuality.level === 4
+                          ? 'bg-red-400'
+                          : 'bg-purple-400'
+                      }`}
+                    />
+                    <span>
+                      {tr('Air', 'Powietrze')}: {tr(city.airQuality.labelEn, city.airQuality.labelPl)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-sky-100/80 tabular-nums">
+                    {city.airQuality.source === 'GIOŚ'
+                      ? city.airQuality.pm25 != null
+                        ? `GIOŚ · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                        : 'GIOŚ'
+                      : city.airQuality.eaqi != null && city.airQuality.pm25 != null
+                      ? `AQI ${city.airQuality.eaqi} · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                      : city.airQuality.eaqi != null
+                      ? `AQI ${city.airQuality.eaqi}`
+                      : city.airQuality.source}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

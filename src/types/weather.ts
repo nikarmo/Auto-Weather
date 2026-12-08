@@ -139,6 +139,18 @@ export interface ImgwWarning {
   office: string;
 }
 
+export interface AirQualityInfo {
+  /** 0 = Very Good / Bardzo dobry ... 5 = Very Poor / Bardzo zły */
+  level: 0 | 1 | 2 | 3 | 4 | 5;
+  labelPl: string;
+  labelEn: string;
+  eaqi?: number | null;
+  pm25?: number | null;
+  pm10?: number | null;
+  source: 'GIOŚ' | 'Open-Meteo';
+  stationName?: string;
+}
+
 export interface WeatherCityData {
   id: string;
   name: string;
@@ -184,5 +196,6 @@ export interface WeatherCityData {
   mapRoads: RadarRoadSegment[];
   waterPolygon?: Array<[number, number]>;
   imgwWarnings?: ImgwWarning[];
+  airQuality?: AirQualityInfo | null;
 }
 

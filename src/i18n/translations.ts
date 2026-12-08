@@ -288,6 +288,11 @@ export function deriveLocalizedRainHeadline(
   const isSnow = condition === 'snow';
   const isSleet = condition === 'sleet';
   const isFog = condition === 'fog';
+  const isDrizzleOrRain =
+    condition === 'drizzle' ||
+    condition === 'rain' ||
+    condition === 'heavy-rain' ||
+    condition === 'thunderstorm';
   const current = nowcast[0]?.mmPerHour ?? 0;
   const peakPoint = nowcast.reduce(
     (best, pt) => (pt.mmPerHour > best.mmPerHour ? pt : best),
@@ -295,7 +300,7 @@ export function deriveLocalizedRainHeadline(
   );
   const peak = peakPoint?.mmPerHour ?? 0;
 
-  if (peak < 0.15) {
+  if (peak < 0.08) {
     if (isFog && visibilityKm < 1.0) {
       return {
         headline: tr('Dense fog · low visibility', 'Gęsta mgła · słaba widoczność'),
@@ -332,6 +337,15 @@ export function deriveLocalizedRainHeadline(
         ),
       };
     }
+    if (isDrizzleOrRain) {
+      return {
+        headline: tr('Light drizzle this hour', 'Lekka mżawka w tej godzinie'),
+        subtext: tr(
+          `Damp pavement across ${cityName}; intermittent wipers recommended.`,
+          `Wilgotna nawierzchnia w ${cityName}; zalecane wycieraczki przerywane.`
+        ),
+      };
+    }
     return {
       headline: tr('No rain expected this hour', 'Brak deszczu w tej godzinie'),
       subtext: tr(
@@ -341,8 +355,8 @@ export function deriveLocalizedRainHeadline(
     };
   }
 
-  if (current < 0.15) {
-    const startPt = nowcast.find((p) => p.mmPerHour >= 0.15);
+  if (current < 0.08) {
+    const startPt = nowcast.find((p) => p.mmPerHour >= 0.08);
     const startMin = startPt?.minuteOffset ?? 15;
     return {
       headline: isSleet
@@ -357,7 +371,7 @@ export function deriveLocalizedRainHeadline(
     };
   }
 
-  const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.15);
+  const endPt = nowcast.find((p, idx) => idx > 0 && p.mmPerHour < 0.08);
   if (endPt) {
     if (isSleet) {
       return {

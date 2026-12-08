@@ -46,8 +46,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private val iconCache = mutableMapOf<Int, CarIcon>()
     private var lastRenderedGroup: ActionStripGroup? = null
     private var lastRenderedVoiceActive: Boolean = false
-    private var lastRenderedMapStripVisible: Boolean = true
-    private var showMapActionStrip: Boolean = true
+    private var lastRenderedMapStripVisible: Boolean = false
+    private var showMapActionStrip: Boolean = false
     private var isPanModeActive: Boolean = false
     private var lastAutoHideMs: Long = 0L
     private var lastInvalidateMs: Long = 0L
@@ -66,7 +66,9 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private val autoHideControlsRunnable = Runnable {
         if (!isPanModeActive && !GeminiVoiceBriefingManager.isActive() && showMapActionStrip) {
             showMapActionStrip = false
-            lastAutoHideMs = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            lastAutoHideMs = now
+            MockWeatherRepository.lastMapStripHiddenMs = now
             requestSafeInvalidate()
         }
     }
@@ -103,7 +105,9 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 MockWeatherRepository.addChangeListener(repoModeListener)
                 MockWeatherRepository.addCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.addStateListener(voiceStateListener)
-                registerUserActivity(fromHostWake = false)
+                if (showMapActionStrip || isPanModeActive || GeminiVoiceBriefingManager.isActive()) {
+                    scheduleControlsAutoHide()
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -264,7 +268,11 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         lastRenderedGroup = stripGroupFor(mode)
         lastRenderedVoiceActive = voiceActive
         lastRenderedMapStripVisible = controlsExpanded
-        MockWeatherRepository.isMapActionStripVisible = shouldShowMapStrip && carContext.carAppApiLevel >= 2
+        val nextMapStripVisible = shouldShowMapStrip && carContext.carAppApiLevel >= 2
+        if (MockWeatherRepository.isMapActionStripVisible && !nextMapStripVisible) {
+            MockWeatherRepository.lastMapStripHiddenMs = System.currentTimeMillis()
+        }
+        MockWeatherRepository.isMapActionStripVisible = nextMapStripVisible
 
         // NavigationTemplate requires an ActionStrip with >= 1 action.
         // When idle (after 6s), collapse the top strip to a single subtle menu icon (•••)

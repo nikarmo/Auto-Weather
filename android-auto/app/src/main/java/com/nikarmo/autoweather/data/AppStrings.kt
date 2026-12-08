@@ -222,8 +222,12 @@ object AppStrings {
         val isSnow = condition == WeatherCondition.SNOW
         val isSleet = condition == WeatherCondition.SLEET
         val isFog = condition == WeatherCondition.FOG
+        val isDrizzleOrRain = condition == WeatherCondition.DRIZZLE ||
+            condition == WeatherCondition.RAIN ||
+            condition == WeatherCondition.HEAVY_RAIN ||
+            condition == WeatherCondition.THUNDERSTORM
 
-        if (peak < 0.15) {
+        if (peak < 0.08) {
             return when {
                 isFog && visibilityKm < 1.0 -> tr(
                     "Dense fog · low visibility",
@@ -250,6 +254,10 @@ object AppStrings {
                     "Cold conditions across $cityName; watch for slick patches.",
                     "Zimowe warunki w $cityName; uwaga na śliskie odcinki.",
                 )
+                isDrizzleOrRain -> tr("Light drizzle this hour", "Lekka mżawka w tej godzinie") to tr(
+                    "Damp pavement across $cityName; intermittent wipers recommended.",
+                    "Wilgotna nawierzchnia w $cityName; zalecane wycieraczki przerywane.",
+                )
                 else -> tr(
                     "No rain expected this hour",
                     "Brak deszczu w tej godzinie",
@@ -259,7 +267,7 @@ object AppStrings {
                 )
             }
         }
-        if (cur < 0.15) {
+        if (cur < 0.08) {
             val s = startMin ?: 15
             val startHeadline = when {
                 isSleet -> tr("Rain & snow in $s min", "Śnieg z deszczem za $s min")

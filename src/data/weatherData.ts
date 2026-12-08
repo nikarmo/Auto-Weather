@@ -7,17 +7,25 @@ import type {
 } from '../types/weather';
 
 export function classifyRainIntensity(mmPerHour: number): RainIntensity {
-  if (mmPerHour < 0.15) return 'none';
+  if (mmPerHour < 0.08) return 'none';
   if (mmPerHour < 2.2) return 'light';
   if (mmPerHour < 6.5) return 'moderate';
   return 'heavy';
 }
 
-export function getWiperForRain(mmPerHour: number): 'Off' | 'Intermittent' | 'Normal' | 'High' {
-  if (mmPerHour < 0.15) return 'Off';
-  if (mmPerHour < 2.2) return 'Intermittent';
-  if (mmPerHour < 6.5) return 'Normal';
-  return 'High';
+export function getWiperForRain(
+  mmPerHour: number,
+  condition?: WeatherCondition
+): 'Off' | 'Intermittent' | 'Normal' | 'High' {
+  const byRate: 'Off' | 'Intermittent' | 'Normal' | 'High' =
+    mmPerHour >= 6.5 ? 'High' : mmPerHour >= 2.2 ? 'Normal' : mmPerHour >= 0.08 ? 'Intermittent' : 'Off';
+  if (condition === 'heavy-rain' || condition === 'thunderstorm') {
+    return byRate === 'High' ? 'High' : 'Normal';
+  }
+  if (condition === 'drizzle' || condition === 'rain' || condition === 'sleet' || condition === 'snow') {
+    return byRate === 'Off' ? 'Intermittent' : byRate;
+  }
+  return byRate;
 }
 
 export function formatTemp(tempC: number, units: UnitSystem): string {

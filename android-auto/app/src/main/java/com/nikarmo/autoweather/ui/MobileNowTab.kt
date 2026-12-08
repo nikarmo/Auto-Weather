@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nikarmo.autoweather.data.AirQualityInfo
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.LiveRadarBitmapBundle
@@ -272,11 +273,57 @@ fun MobileNowTab(
                             color = Color(0xD9E0F2FE),
                         )
                     }
-                    WeatherGlyphIcon(
-                        condition = city.condition,
-                        size = 86.dp,
-                        onLightSurface = false,
-                    )
+                    val aq: AirQualityInfo? = city.airQuality
+                    Column(horizontalAlignment = Alignment.End) {
+                        WeatherGlyphIcon(
+                            condition = city.condition,
+                            size = if (aq != null) 76.dp else 86.dp,
+                            onLightSurface = false,
+                        )
+                        if (aq != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val dotColor = when (aq.level.coerceIn(0, 5)) {
+                                0, 1 -> Color(0xFF4ADE80)
+                                2 -> Color(0xFFFACC15)
+                                3 -> Color(0xFFFB923C)
+                                4 -> Color(0xFFF87171)
+                                else -> Color(0xFFC084FC)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                                Text(
+                                    text = "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                            val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)} µg/m³" }
+                            val meta = when {
+                                aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
+                                aq.source == "GIOŚ" -> "GIOŚ"
+                                aq.eaqi != null && pmPart != null -> "AQI ${aq.eaqi} · $pmPart"
+                                aq.eaqi != null -> "AQI ${aq.eaqi}"
+                                pmPart != null -> pmPart
+                                else -> aq.source
+                            }
+                            Text(
+                                text = meta,
+                                fontSize = 11.sp,
+                                color = Color(0xCCE0F2FE),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = Color(0x28FFFFFF))

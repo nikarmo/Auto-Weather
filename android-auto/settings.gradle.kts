@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OneUiAutoWeather"
+rootProject.name = "AutoWeather"
 include(":app")
