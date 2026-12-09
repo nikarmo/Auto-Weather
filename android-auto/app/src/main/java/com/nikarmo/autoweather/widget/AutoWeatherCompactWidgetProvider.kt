@@ -71,7 +71,22 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
                 "$titlePrefix${city.name} · $condShort",
             )
 
-            val (statusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city)
+            val (rawStatusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city)
+            val hasImgw = city.imgwWarnings.isNotEmpty()
+            val hasActiveOrIncomingRain = city.rainRateMmH >= 0.2 ||
+                city.nowcast60m.any { it.mmPerHour >= 0.3 }
+            val sunEvent = AutoWeatherWidgetProvider.nextSunEventLabel(city)
+            val statusText = if (!hasImgw && !hasActiveOrIncomingRain && sunEvent.isNotEmpty()) {
+                val roadLabel = AppStrings.tr("Road", "Droga")
+                val pressureArrow = when (city.pressureTrend) {
+                    "Rising" -> "↗"
+                    "Falling" -> "↘"
+                    else -> "→"
+                }
+                "$roadLabel: ${AppStrings.roadCondition(city.roadCondition)} · $sunEvent · ${city.pressureHpa}$pressureArrow"
+            } else {
+                rawStatusText
+            }
             views.setTextViewText(R.id.widget_compact_status, statusText)
             views.setTextColor(R.id.widget_compact_status, statusColor)
 

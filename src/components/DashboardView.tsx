@@ -465,7 +465,7 @@ export function DashboardView({
                       </div>
                       <div className={`text-xs tabular-nums ${windshield?.high ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-slate-500 dark:text-slate-400'}`}>
                         {windshield
-                          ? `${windshield.label} · ${formatTemp(current.dewPointC, units)}`
+                          ? `${windshield.label} · ${tr('dew', 'rosa')} ${formatTemp(current.dewPointC, units)}`
                           : `${tr('Dew pt', 'Punkt rosy')} ${formatTemp(current.dewPointC, units)}`}
                       </div>
                     </div>

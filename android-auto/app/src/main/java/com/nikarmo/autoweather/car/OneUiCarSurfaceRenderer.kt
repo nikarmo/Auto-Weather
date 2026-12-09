@@ -1250,8 +1250,10 @@ class OneUiCarSurfaceRenderer(
         val lowLbl = AppStrings.tr("L", "Min")
         val tempText = WeatherFormatters.formatTempShort(city.tempC, units)
 
+        val hasDaylight = city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()
+
         if (isTallHero) {
-            val midY = rect.top + h * 0.49f
+            val midY = rect.top + h * 0.45f
             val tempProbe = Paint(tempPaint)
             fitTextSize(tempText, tempProbe, textColW, m.sp(32f, 28f))
             val tempW = tempProbe.measureText(tempText)
@@ -1280,9 +1282,12 @@ class OneUiCarSurfaceRenderer(
                 textSize = m.sp(20f, 16f)
                 typeface = boldTypeface
             }
-            val advBoxH = if (showAdvisory) m.u(56f).coerceIn(44f, 86f) else 0f
-            val infoBottomY = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
-            val condBaseline = infoBottomY - subPaint.textSize * 1.38f
+            val advBoxH = if (showAdvisory) m.u(54f).coerceIn(42f, 82f) else 0f
+            val dayBarH = if (hasDaylight) m.u(18f).coerceIn(14f, 24f) else 0f
+            val dayBarGap = if (hasDaylight) m.u(6f).coerceIn(4f, 9f) else 0f
+            val dayBarBottom = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(7f) else 0f)
+            val infoBottomY = dayBarBottom - (if (hasDaylight) dayBarH + dayBarGap else 0f)
+            val condBaseline = infoBottomY - subPaint.textSize * 1.32f
 
             if (aq != null) {
                 val aqTop = iconCy + iconSize * 0.48f + m.u(4f)
@@ -1291,25 +1296,18 @@ class OneUiCarSurfaceRenderer(
                 drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
             }
 
-            val daylightTag = if (city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()) {
-                val minsLeft = city.daylightMinutesLeft
-                if (minsLeft != null && minsLeft <= 120) {
-                    " · ${AppStrings.formatDaylightCountdown(minsLeft, city.isDay)}"
-                } else if (city.isDay) {
-                    " · ${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
-                } else {
-                    " · ${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
-                }
-            } else {
-                ""
-            }
             val rangeLine = "${AppStrings.tr("Feels", "Odczuw.")} ${
                 WeatherFormatters.formatTempShort(city.feelsLikeC, units)
             } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
                 WeatherFormatters.formatTempShort(city.lowC, units)
-            }$daylightTag"
+            }"
             drawFittedText(canvas, condLabel, tx, condBaseline, condPrimaryPaint, innerW, m.sp(15f, 13.5f))
             drawFittedText(canvas, rangeLine, tx, infoBottomY, subPaint, innerW, m.sp(12.5f, 11.5f))
+
+            if (hasDaylight) {
+                val barRect = RectF(tx, dayBarBottom - dayBarH, rect.right - p, dayBarBottom)
+                drawHeroDaylightBar(canvas, barRect, city, m)
+            }
 
             if (showAdvisory) {
                 val advRect = RectF(tx, rect.bottom - p - advBoxH, rect.right - p, rect.bottom - p)
@@ -1339,30 +1337,47 @@ class OneUiCarSurfaceRenderer(
                 )
             }
         } else {
-            val tempY = rect.bottom - p - subPaint.textSize * 1.35f
+            val showWideDayBar = hasDaylight && h >= m.u(156f)
+            val dayBarH = if (showWideDayBar) m.u(17f).coerceIn(13f, 22f) else 0f
+            val dayBarReserve = if (showWideDayBar) dayBarH + m.u(5f).coerceIn(4f, 8f) else 0f
+
+            val condY = rect.bottom - p * 0.68f - dayBarReserve
+            val tempY = condY - subPaint.textSize * 1.32f
             val tempProbe = Paint(tempPaint)
             fitTextSize(tempText, tempProbe, textColW, m.sp(30f, 26f))
             val tempW = tempProbe.measureText(tempText)
             drawFittedText(canvas, tempText, tx, tempY, tempPaint, textColW, m.sp(30f, 26f))
 
-            val condY = rect.bottom - p * 0.68f
+            val compactSunTag = if (hasDaylight && !showWideDayBar) {
+                if (city.isDay) " · ${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+                else " · ${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
+            } else {
+                ""
+            }
             val feelsLine = if (m.isCompact) {
                 "$condLabel · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
                     WeatherFormatters.formatTempShort(city.lowC, units)
-                }"
+                }$compactSunTag"
             } else {
                 "$condLabel · ${AppStrings.tr("Feels", "Odczuw.")} ${
                     WeatherFormatters.formatTempShort(city.feelsLikeC, units)
                 } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
                     WeatherFormatters.formatTempShort(city.lowC, units)
-                }"
+                }$compactSunTag"
             }
             drawFittedText(canvas, feelsLine, tx, condY, subPaint, innerW, m.sp(12.5f, 11.5f))
 
+            if (showWideDayBar) {
+                val barBottom = rect.bottom - p * 0.56f
+                val barRect = RectF(tx, barBottom - dayBarH, rect.right - p, barBottom)
+                drawHeroDaylightBar(canvas, barRect, city, m)
+            }
+
+            val iconMidY = rect.centerY() - dayBarReserve * 0.45f
             val iconCy = if (aq != null) {
-                max(topY + subPaint.textSize * 1.55f + iconSize * 0.42f, rect.centerY() - iconSize * 0.16f)
+                max(topY + subPaint.textSize * 1.55f + iconSize * 0.40f, iconMidY - iconSize * 0.16f)
             } else {
-                rect.centerY() - m.u(2f)
+                iconMidY - m.u(2f)
             }
             drawOneUiWeatherGlyph(
                 canvas,
@@ -1375,11 +1390,74 @@ class OneUiCarSurfaceRenderer(
             )
 
             if (aq != null) {
-                val aqTop = iconCy + iconSize * 0.42f + m.u(2f)
+                val aqTop = iconCy + iconSize * 0.40f + m.u(2f)
                 val aqBottom = (condY - subPaint.textSize * 1.05f).coerceAtLeast(aqTop + m.sp(20f, 18f))
                 val aqMaxW = (innerW - tempW - m.u(12f)).coerceAtLeast(innerW * 0.44f)
                 drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
             }
+        }
+    }
+
+    private fun drawHeroDaylightBar(
+        canvas: Canvas,
+        rect: RectF,
+        city: WeatherCityData,
+        m: CarMetrics,
+    ) {
+        val textSize = (rect.height() * 0.72f).coerceIn(m.sp(11f, 10.5f), m.sp(14.5f, 12.5f))
+        val leftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(230, 254, 243, 199)
+            this.textSize = textSize
+            typeface = boldTypeface
+            textAlign = Paint.Align.LEFT
+        }
+        val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(230, 224, 242, 254)
+            this.textSize = textSize
+            typeface = boldTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val sunriseLabel = "☀ ${city.sunriseTime}"
+        val sunsetLabel = "${city.sunsetTime} ☾"
+        val baseline = rect.centerY() + textSize * 0.34f
+        canvas.drawText(sunriseLabel, rect.left, baseline, leftPaint)
+        canvas.drawText(sunsetLabel, rect.right, baseline, rightPaint)
+
+        val padGap = m.u(7f).coerceIn(5f, 12f)
+        val trackLeft = rect.left + leftPaint.measureText(sunriseLabel) + padGap
+        val trackRight = rect.right - rightPaint.measureText(sunsetLabel) - padGap
+        val trackW = trackRight - trackLeft
+        if (trackW < m.u(28f)) return
+
+        val trackH = m.u(4.5f).coerceIn(3.5f, 6.5f)
+        val cy = rect.centerY()
+        val trackRect = RectF(trackLeft, cy - trackH * 0.5f, trackRight, cy + trackH * 0.5f)
+        val trackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(65, 255, 255, 255)
+        }
+        canvas.drawRoundRect(trackRect, trackH, trackH, trackBgPaint)
+
+        val progress = city.daylightProgress?.coerceIn(0f, 1f)
+        if (progress != null) {
+            val fillRight = (trackLeft + trackW * progress).coerceAtLeast(trackLeft + trackH)
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    trackLeft,
+                    cy,
+                    trackRight,
+                    cy,
+                    intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#FDE047"), Color.parseColor("#FB923C")),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRoundRect(RectF(trackLeft, cy - trackH * 0.5f, fillRight, cy + trackH * 0.5f), trackH, trackH, fillPaint)
+
+            val dotX = (trackLeft + trackW * progress).coerceIn(trackLeft + trackH, trackRight - trackH)
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 253, 224, 71) }
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FEF08A") }
+            canvas.drawCircle(dotX, cy, trackH * 1.45f, glowPaint)
+            canvas.drawCircle(dotX, cy, trackH * 0.90f, dotPaint)
         }
     }
 
@@ -1606,10 +1684,20 @@ class OneUiCarSurfaceRenderer(
             "Falling" -> "↘"
             else -> "→"
         }
-        val humidityDetail = if (windshield != null) {
-            "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+        val pressureBadge = if (tileW < 155f) {
+            "${city.pressureHpa}$pressureArrow"
         } else {
-            "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)} · ${city.pressureHpa}$pressureArrow"
+            "${city.pressureHpa} hPa $pressureArrow"
+        }
+        val pressureBadgeColor = when (city.pressureTrend) {
+            "Falling" -> theme.warnStatus
+            "Rising" -> theme.dryStatus
+            else -> theme.textSecondary
+        }
+        val humidityDetail = if (windshield != null) {
+            "${windshield.first} · ${AppStrings.tr("dew", "rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+        } else {
+            "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
         }
 
         val tiles = listOf(
@@ -1656,7 +1744,22 @@ class OneUiCarSurfaceRenderer(
             val valMinSize = m.sp(11f, 10.5f)
             fitTextSize(info.second, valuePaint, availW, valMinSize)
 
-            drawFittedText(canvas, info.first, tr.left + pad, tr.top + pad + labelPaint.textSize * 0.85f, labelPaint, availW, m.sp(10.5f, 10f))
+            val labelBaseline = tr.top + pad + labelPaint.textSize * 0.85f
+            if (idx == 3) {
+                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = pressureBadgeColor
+                    textSize = (labelPaint.textSize * 0.88f).coerceAtLeast(m.sp(11.5f, 11f))
+                    typeface = boldTypeface
+                    textAlign = Paint.Align.RIGHT
+                }
+                val badgeMaxW = availW * 0.52f
+                fitTextSize(pressureBadge, badgePaint, badgeMaxW, m.sp(10f, 9.5f))
+                val badgeW = badgePaint.measureText(pressureBadge) + m.u(6f)
+                drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, (availW - badgeW).coerceAtLeast(28f), m.sp(10.5f, 10f))
+                canvas.drawText(pressureBadge, tr.right - pad, labelBaseline, badgePaint)
+            } else {
+                drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
+            }
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(10.5f, 10f))
         }

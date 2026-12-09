@@ -797,7 +797,7 @@ fun MobileNowTab(
                     label = AppStrings.tr("Humidity", "Wilgotność"),
                     value = "${city.humidity}%",
                     subtext = if (windshield != null) {
-                        "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+                        "${windshield.first} · ${AppStrings.tr("dew", "rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
                     } else {
                         "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
                     },

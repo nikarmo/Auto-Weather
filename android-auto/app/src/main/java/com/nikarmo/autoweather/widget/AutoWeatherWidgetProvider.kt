@@ -92,6 +92,27 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             return text to color
         }
 
+        internal fun nextSunEventLabel(city: WeatherCityData): String {
+            return if (city.isDay && city.sunsetTime.isNotEmpty()) {
+                "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+            } else if (!city.isDay && city.sunriseTime.isNotEmpty()) {
+                "${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
+            } else if (city.sunsetTime.isNotEmpty()) {
+                "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+            } else {
+                ""
+            }
+        }
+
+        internal fun compactPressureTrend(city: WeatherCityData): String {
+            val arrow = when (city.pressureTrend) {
+                "Rising" -> "↗"
+                "Falling" -> "↘"
+                else -> "→"
+            }
+            return "${city.pressureHpa} hPa $arrow"
+        }
+
         private fun buildRemoteViews(
             context: Context,
             city: WeatherCityData,
@@ -99,18 +120,20 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather)
 
-            // City + cleaned region
+            // City + cleaned region + barometric pressure with trend
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
             views.setTextViewText(R.id.widget_city, "$titlePrefix${city.name}")
             val cleanedRegion = AppStrings.cleanRegionName(city.region)
-            if (cleanedRegion.isNotBlank()) {
-                views.setTextViewText(R.id.widget_region, cleanedRegion)
-                views.setViewVisibility(R.id.widget_region, View.VISIBLE)
+            val pressureText = compactPressureTrend(city)
+            val subHeader = if (cleanedRegion.isNotBlank()) {
+                "$cleanedRegion · $pressureText"
             } else {
-                views.setViewVisibility(R.id.widget_region, View.GONE)
+                pressureText
             }
+            views.setTextViewText(R.id.widget_region, subHeader)
+            views.setViewVisibility(R.id.widget_region, View.VISIBLE)
 
-            // Hero temp, condition, feels-like / hi-lo
+            // Hero temp, condition, feels-like / hi-lo + next sunrise or sunset
             views.setTextViewText(
                 R.id.widget_temp,
                 WeatherFormatters.formatTempShort(city.tempC, units),
@@ -120,8 +143,9 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 AppStrings.conditionLabel(city.condition, city.conditionLabel),
             )
             val feelsText = AppStrings.tr("Feels", "Odczuw.")
+            val sunPart = nextSunEventLabel(city).let { if (it.isNotEmpty()) " · $it" else "" }
             val hiLo = "$feelsText ${WeatherFormatters.formatTempShort(city.feelsLikeC, units)} · " +
-                "${WeatherFormatters.formatTempShort(city.highC, units)} / ${WeatherFormatters.formatTempShort(city.lowC, units)}"
+                "${WeatherFormatters.formatTempShort(city.highC, units)}/${WeatherFormatters.formatTempShort(city.lowC, units)}$sunPart"
             views.setTextViewText(R.id.widget_hi_lo, hiLo)
 
             // Day / Night weather icon
