@@ -71,8 +71,9 @@ import com.nikarmo.autoweather.ui.resolveMobilePalette
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MockWeatherRepository.init(this)
-        MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(this)
+        runCatching { MockWeatherRepository.setPhoneActivityForeground(true, this) }
+        runCatching { MockWeatherRepository.init(this) }
+        runCatching { MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(this) }
         setContent {
             val isDark by MockWeatherRepository.isDarkTheme.collectAsState()
             val palette = resolveMobilePalette(isDark)

@@ -70,7 +70,21 @@ function loadInitialCities(): WeatherCityData[] {
     const raw = localStorage.getItem(STORAGE_KEYS.CITIES);
     if (!raw) return INITIAL_CITIES;
     const parsed = JSON.parse(raw) as WeatherCityData[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_CITIES;
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_CITIES;
+    const valid = parsed
+      .filter((c) => c && typeof c.id === 'string' && c.current && typeof c.current.tempC === 'number')
+      .map((c) => ({
+        ...c,
+        current: {
+          ...c.current,
+          pressureHpa: typeof c.current.pressureHpa === 'number' ? c.current.pressureHpa : 1013,
+          pressureTrend: c.current.pressureTrend ?? 'Steady',
+          sunriseTime: c.current.sunriseTime ?? '',
+          sunsetTime: c.current.sunsetTime ?? '',
+          isDay: c.current.isDay ?? true,
+        },
+      }));
+    return valid.length > 0 ? valid : INITIAL_CITIES;
   } catch {
     return INITIAL_CITIES;
   }

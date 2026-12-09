@@ -119,7 +119,7 @@ fun MobileRadarTab(
             city.rainRateMmH
         } else {
             val clampedMin = roundedOffset.coerceIn(0, 55)
-            val idx = (clampedMin / 5).coerceIn(0, city.nowcast60m.size - 1)
+            val idx = (clampedMin / 5).coerceIn(0, (city.nowcast60m.size - 1).coerceAtLeast(0))
             city.nowcast60m[idx].mmPerHour
         }
     }

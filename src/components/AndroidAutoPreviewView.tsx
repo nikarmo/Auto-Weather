@@ -2271,14 +2271,14 @@ function drawDrivingGrid(
 
       ctx.textAlign = 'left';
       ctx.fillStyle = current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;
-      drawFittedText(ctx, `${current.pressureHpa} hPa`, tx + compactPad, pressValY, 600, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
+      drawFittedText(ctx, `${current.pressureHpa ?? 1013} hPa`, tx + compactPad, pressValY, 600, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
       return;
     }
 
     if (idx === 3) {
       // Ultra-short tile fallback (< 86px, e.g. 800x480 Coolwalk Split): dual titled columns
       const pressTitle = tr('Pressure', 'Ciśnienie');
-      const pressVal = `${current.pressureHpa} hPa ${pressureArrow}`;
+      const pressVal = `${current.pressureHpa ?? 1013} hPa ${pressureArrow}`;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
       drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));

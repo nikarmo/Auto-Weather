@@ -186,6 +186,7 @@ fun MobileNowTab(
                 }
             } else if (isFoggy) {
                 Canvas(modifier = Modifier.matchParentSize()) {
+                    if (size.width <= 0f || size.height <= 0f) return@Canvas
                     val bands = listOf(
                         Triple(0.22f, 0.18f, 0.14f),
                         Triple(0.45f, 0.24f, 0.18f),
@@ -863,6 +864,7 @@ fun MobileNowTab(
                             .fillMaxWidth()
                             .height(14.dp),
                     ) {
+                        if (size.width <= 0f || size.height <= 0f) return@Canvas
                         val trackY = size.height * 0.5f
                         val trackH = 5.dp.toPx()
                         val trackColor = if (palette.isDark) Color(0x3394A3B8) else Color(0x261E293B)

@@ -1452,7 +1452,7 @@ class OneUiCarSurfaceRenderer(
 
         val progress = city.daylightProgress?.coerceIn(0f, 1f)
         if (progress != null) {
-            val fillRight = (trackLeft + trackW * progress).coerceAtLeast(trackLeft + trackH)
+            val fillRight = (trackLeft + trackW * progress).safeCoerceIn(trackLeft + trackH, trackRight)
             val gradColors = if (isDay) {
                 intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#FDE047"), Color.parseColor("#FB923C"))
             } else {
@@ -1471,7 +1471,7 @@ class OneUiCarSurfaceRenderer(
             }
             canvas.drawRoundRect(RectF(trackLeft, cy - trackH * 0.5f, fillRight, cy + trackH * 0.5f), trackH, trackH, fillPaint)
 
-            val dotX = (trackLeft + trackW * progress).coerceIn(trackLeft + trackH, trackRight - trackH)
+            val dotX = (trackLeft + trackW * progress).safeCoerceIn(trackLeft + trackH, trackRight - trackH)
             val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isDay) Color.argb(115, 253, 224, 71) else Color.argb(115, 125, 211, 252)
             }
