@@ -427,7 +427,7 @@ function normalizeOpenMeteo(
   const windGustKmh = Math.round(Number(cur.wind_gusts_10m ?? Math.max(windKmh + 8, windKmh * 1.35)));
   const windDeg = Math.round(Number(cur.wind_direction_10m ?? 225));
   const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
-  const pressureHpa = Math.round(Number(cur.surface_pressure ?? 1013));
+  const pressureHpa = Math.round(Number(cur.pressure_msl ?? cur.surface_pressure ?? 1013));
   const uvIndex = Math.round(Number(cur.uv_index ?? 1));
   const isDay = Number(cur.is_day ?? 1) === 1;
   const wmo = mapWmoCode(Number(cur.weather_code ?? 3));
@@ -791,7 +791,11 @@ function normalizeOpenWeatherOneCall(
       windDeg,
       visibilityKm,
       pressureHpa,
-      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
+      pressureTrend: (() => {
+        const owmHr = (raw.hourly as Array<{ pressure?: number }>) || [];
+        const nextP = Number(owmHr[Math.min(3, Math.max(0, owmHr.length - 1))]?.pressure ?? pressureHpa);
+        return derivePressureTrend(nextP, pressureHpa);
+      })(),
       uvIndex,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,
@@ -996,7 +1000,10 @@ function normalizeOpenWeather25(
       windDeg,
       visibilityKm,
       pressureHpa,
-      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
+      pressureTrend: (() => {
+        const nextP = Number((list[1]?.main as { pressure?: number } | undefined)?.pressure ?? pressureHpa);
+        return derivePressureTrend(nextP, pressureHpa);
+      })(),
       uvIndex: 1,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,
@@ -1325,7 +1332,14 @@ function normalizeGoogleWeather(
       windDeg,
       visibilityKm,
       pressureHpa,
-      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
+      pressureTrend: (() => {
+        const nextP = Number(
+          (forecastHours[Math.min(3, Math.max(0, forecastHours.length - 1))]?.airPressure as
+            | { meanSeaLevelMillibars?: number }
+            | undefined)?.meanSeaLevelMillibars ?? pressureHpa
+        );
+        return derivePressureTrend(nextP, pressureHpa);
+      })(),
       uvIndex,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,

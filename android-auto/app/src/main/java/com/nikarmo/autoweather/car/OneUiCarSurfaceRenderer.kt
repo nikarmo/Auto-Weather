@@ -1706,15 +1706,21 @@ class OneUiCarSurfaceRenderer(
             "Falling" -> "↘"
             else -> "→"
         }
-        val pressureBadge = if (tileW < 155f) {
-            "${city.pressureHpa}$pressureArrow"
-        } else {
-            "${city.pressureHpa} hPa $pressureArrow"
-        }
+        val pressureTrendWord = AppStrings.pressureTrendLabel(city.pressureTrend)
         val pressureBadgeColor = when (city.pressureTrend) {
             "Falling" -> theme.warnStatus
-            "Rising" -> theme.dryStatus
-            else -> theme.textSecondary
+            "Rising" -> theme.rainAccent
+            else -> theme.textDetail
+        }
+        val humidityTag = if (windshield != null) {
+            "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+        } else {
+            "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+        }
+        val humidityTagColor = when {
+            windshield == null -> theme.textSecondary
+            windshield.second -> theme.warnStatus
+            else -> theme.rainAccent
         }
         val humidityDetail = if (windshield != null) {
             "${windshield.first} · ${AppStrings.tr("dew", "rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
@@ -1764,24 +1770,96 @@ class OneUiCarSurfaceRenderer(
             }
 
             val valMinSize = m.sp(11f, 10.5f)
-            fitTextSize(info.second, valuePaint, availW, valMinSize)
-
             val labelBaseline = tr.top + pad + labelPaint.textSize * 0.85f
-            if (idx == 3) {
-                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+            if (idx == 3 && tileH >= m.u(86f)) {
+                val cPad = m.u(9.5f).safeCoerceIn(7f, tileH * 0.095f)
+                val stackW = (tileW - cPad * 2f).coerceAtLeast(32f)
+                val topLblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = theme.textSecondary
+                    textSize = (tileH * 0.155f).coerceIn(m.sp(12f, 11f), m.sp(16f, 13.5f))
+                    typeface = boldTypeface
+                }
+                val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = humidityTagColor
+                    textSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
+                    typeface = if (windshield != null) boldTypeface else regularTypeface
+                    textAlign = Paint.Align.RIGHT
+                }
+                val humValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accent
+                    textSize = (tileH * 0.265f).coerceIn(m.sp(17f, 15f), m.sp(27f, 21f))
+                    typeface = boldTypeface
+                }
+                val pressValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (city.pressureTrend == "Falling") theme.warnStatus else theme.textPrimary
+                    textSize = (tileH * 0.235f).coerceIn(m.sp(15.5f, 14f), m.sp(24f, 19f))
+                    typeface = boldTypeface
+                }
+
+                val topHeaderY = tr.top + cPad + topLblPaint.textSize * 0.85f
+                val divY = tr.top + tileH * 0.53f
+                val humValY = min(divY - max(5f, tileH * 0.06f), topHeaderY + humValPaint.textSize * 1.12f)
+
+                val humTagMaxW = stackW * 0.54f
+                fitTextSize(humidityTag, tagPaint, humTagMaxW, m.sp(9.5f, 9f))
+                val humTagText = ellipsizeToWidth(humidityTag, tagPaint, humTagMaxW)
+                val humTagW = tagPaint.measureText(humTagText) + m.u(6f)
+                drawFittedText(canvas, info.first, tr.left + cPad, topHeaderY, topLblPaint, (stackW - humTagW).coerceAtLeast(28f), m.sp(10f, 9.5f))
+                canvas.drawText(humTagText, tr.right - cPad, topHeaderY, tagPaint)
+                drawFittedText(canvas, info.second, tr.left + cPad, humValY, humValPaint, stackW, m.sp(13f, 12f))
+
+                val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = theme.divider
+                    strokeWidth = m.u(1f).coerceAtLeast(1f)
+                }
+                canvas.drawLine(tr.left + cPad, divY, tr.right - cPad, divY, divPaint)
+
+                val pressLblY = divY + max(5f, tileH * 0.055f) + topLblPaint.textSize * 0.85f
+                val pressValY = tr.bottom - cPad * 0.72f
+                val pressTitle = AppStrings.tr("Pressure", "Ciśnienie")
+                val trendDisplay = if (tileW < m.u(150f)) pressureArrow else pressureTrendWord
+                val trendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = pressureBadgeColor
-                    textSize = (labelPaint.textSize * 0.88f).coerceAtLeast(m.sp(11.5f, 11f))
+                    textSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
                     typeface = boldTypeface
                     textAlign = Paint.Align.RIGHT
                 }
-                val badgeMaxW = availW * 0.52f
-                fitTextSize(pressureBadge, badgePaint, badgeMaxW, m.sp(10f, 9.5f))
-                val badgeW = badgePaint.measureText(pressureBadge) + m.u(6f)
-                drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, (availW - badgeW).coerceAtLeast(28f), m.sp(10.5f, 10f))
-                canvas.drawText(pressureBadge, tr.right - pad, labelBaseline, badgePaint)
-            } else {
-                drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
+                val trendMaxW = stackW * 0.54f
+                fitTextSize(trendDisplay, trendPaint, trendMaxW, m.sp(9.5f, 9f))
+                val trendText = ellipsizeToWidth(trendDisplay, trendPaint, trendMaxW)
+                val trendW = trendPaint.measureText(trendText) + m.u(6f)
+
+                drawFittedText(canvas, pressTitle, tr.left + cPad, pressLblY, topLblPaint, (stackW - trendW).coerceAtLeast(28f), m.sp(10f, 9.5f))
+                canvas.drawText(trendText, tr.right - cPad, pressLblY, trendPaint)
+                drawFittedText(canvas, "${city.pressureHpa} hPa", tr.left + cPad, pressValY, pressValPaint, stackW, m.sp(13f, 12f))
+                return@forEachIndexed
             }
+
+            if (idx == 3) {
+                val pressTitle = AppStrings.tr("Pressure", "Ciśnienie")
+                val pressVal = "${city.pressureHpa} hPa $pressureArrow"
+                val rightLblPaint = Paint(labelPaint).apply { textAlign = Paint.Align.RIGHT }
+                fitTextSize(pressTitle, rightLblPaint, availW * 0.48f, m.sp(10f, 9.5f))
+                drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW * 0.48f, m.sp(10f, 9.5f))
+                canvas.drawText(ellipsizeToWidth(pressTitle, rightLblPaint, availW * 0.48f), tr.right - pad, labelBaseline, rightLblPaint)
+
+                val humShortPaint = Paint(valuePaint).apply { textSize = valuePaint.textSize * 0.88f }
+                val pressShortPaint = Paint(valuePaint).apply {
+                    color = pressureBadgeColor
+                    textSize = valuePaint.textSize * 0.72f
+                    textAlign = Paint.Align.RIGHT
+                }
+                val midY = tr.centerY() + humShortPaint.textSize * 0.34f
+                drawFittedText(canvas, info.second, tr.left + pad, midY, humShortPaint, availW * 0.44f, m.sp(12f, 11.5f))
+                fitTextSize(pressVal, pressShortPaint, availW * 0.54f, m.sp(11f, 10.5f))
+                canvas.drawText(ellipsizeToWidth(pressVal, pressShortPaint, availW * 0.54f), tr.right - pad, midY, pressShortPaint)
+                drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.62f, detailPaint, availW, m.sp(10f, 9.5f))
+                return@forEachIndexed
+            }
+
+            fitTextSize(info.second, valuePaint, availW, valMinSize)
+            drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(10.5f, 10f))
         }

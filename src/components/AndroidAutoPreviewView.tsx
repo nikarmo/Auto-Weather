@@ -2179,14 +2179,26 @@ function drawDrivingGrid(
 
   const pressureArrow =
     current.pressureTrend === 'Rising' ? '↗' : current.pressureTrend === 'Falling' ? '↘' : '→';
-  const pressureBadge =
-    tileW < 155 ? `${current.pressureHpa}${pressureArrow}` : `${current.pressureHpa} hPa ${pressureArrow}`;
+  const pressureTrendWord =
+    current.pressureTrend === 'Rising'
+      ? tr('↗ Rising', '↗ Rośnie')
+      : current.pressureTrend === 'Falling'
+      ? tr('↘ Falling', '↘ Spada')
+      : tr('→ Steady', '→ Stabilne');
   const pressureBadgeColor =
     current.pressureTrend === 'Falling'
       ? palette.warnStatus
       : current.pressureTrend === 'Rising'
-      ? palette.dryStatus
-      : palette.textSecondary;
+      ? palette.rainAccent
+      : palette.textDetail;
+  const humidityTag = windshield
+    ? `${windshield.label} · ${formatTemp(current.dewPointC, units)}`
+    : `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`;
+  const humidityTagColor = windshield
+    ? windshield.high
+      ? palette.warnStatus
+      : palette.rainAccent
+    : palette.textSecondary;
 
   const tiles = [
     { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycieraczki:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
@@ -2209,22 +2221,87 @@ function drawDrivingGrid(
     const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(13.5, 11.5));
 
     const labelBaseline = ty + p + lblSize * 0.85;
-    if (idx === 3) {
-      const badgeSize = Math.max(m.sp(10, 9.5), lblSize * 0.88);
-      ctx.font = `600 ${badgeSize}px "JetBrains Mono", monospace`;
-      const badgeW = Math.min(ctx.measureText(pressureBadge).width, innerW * 0.52) + 6;
+    if (idx === 3 && tileH >= 86) {
+      const compactPad = clamp(m.u(9.5), 7, tileH * 0.095);
+      const stackInnerW = Math.max(40, tileW - compactPad * 2);
+      const topLblSize = clamp(tileH * 0.132, m.sp(10.5, 10), m.sp(13, 11.5));
+      const tagSize = clamp(topLblSize * 0.9, m.sp(9.5, 9), m.sp(11.5, 10.5));
+      const humValSize = clamp(tileH * 0.215, m.sp(14.5, 13.5), m.sp(22, 18.5));
+      const pressValSize = clamp(tileH * 0.195, m.sp(13.5, 12.5), m.sp(20, 17));
+
+      const topHeaderY = ty + compactPad + topLblSize * 0.85;
+      const divY = ty + tileH * 0.53;
+      const humValY = Math.min(divY - Math.max(5, tileH * 0.06), topHeaderY + humValSize * 1.15);
+
+      ctx.font = `500 ${tagSize}px "Plus Jakarta Sans", sans-serif`;
+      const humTagMaxW = stackInnerW * 0.54;
+      const humTagW = Math.min(ctx.measureText(humidityTag).width, humTagMaxW) + 6;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
-      drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', Math.max(28, innerW - badgeW), m.sp(10, 10));
+      drawFittedText(ctx, tile.label, tx + compactPad, topHeaderY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - humTagW), m.sp(9.5, 9.5));
+      ctx.textAlign = 'right';
+      ctx.fillStyle = humidityTagColor;
+      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, windshield ? 600 : 500, tagSize, '"Plus Jakarta Sans", sans-serif', humTagMaxW, m.sp(9, 8.8));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tile.valueColor;
+      drawFittedText(ctx, tile.value, tx + compactPad, humValY, 600, humValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
+
+      ctx.strokeStyle = palette.divider;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(tx + compactPad, divY);
+      ctx.lineTo(tx + tileW - compactPad, divY);
+      ctx.stroke();
+
+      const pressLblY = divY + Math.max(5, tileH * 0.055) + topLblSize * 0.85;
+      const pressValY = ty + tileH - compactPad * 0.72;
+      const pressTitle = tr('Pressure', 'Ciśnienie');
+      const trendDisplay = tileW < 150 ? pressureArrow : pressureTrendWord;
+      const trendMaxW = stackInnerW * 0.54;
+      ctx.font = `600 ${tagSize}px "Plus Jakarta Sans", sans-serif`;
+      const trendW = Math.min(ctx.measureText(trendDisplay).width, trendMaxW) + 6;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = palette.textSecondary;
+      drawFittedText(ctx, pressTitle, tx + compactPad, pressLblY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - trendW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = pressureBadgeColor;
-      drawFittedText(ctx, pressureBadge, tx + tileW - p, labelBaseline, 600, badgeSize, '"JetBrains Mono", monospace', innerW * 0.52, m.sp(9.5, 9));
+      drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 600, tagSize, '"Plus Jakarta Sans", sans-serif', trendMaxW, m.sp(9, 8.8));
+
       ctx.textAlign = 'left';
-    } else {
+      ctx.fillStyle = current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;
+      drawFittedText(ctx, `${current.pressureHpa} hPa`, tx + compactPad, pressValY, 600, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
+      return;
+    }
+
+    if (idx === 3) {
+      // Ultra-short tile fallback (< 86px, e.g. 800x480 Coolwalk Split): dual titled columns
+      const pressTitle = tr('Pressure', 'Ciśnienie');
+      const pressVal = `${current.pressureHpa} hPa ${pressureArrow}`;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
-      drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+      drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
+      ctx.textAlign = 'right';
+      drawFittedText(ctx, pressTitle, tx + tileW - p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
+
+      const midY = ty + tileH * 0.58 + valSize * 0.14;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tile.valueColor;
+      drawFittedText(ctx, tile.value, tx + p, midY, 600, valSize * 0.9, '"Outfit", sans-serif', innerW * 0.44, m.sp(12, 11.5));
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pressureBadgeColor;
+      drawFittedText(ctx, pressVal, tx + tileW - p, midY, 600, valSize * 0.72, '"Outfit", sans-serif', innerW * 0.54, m.sp(11, 10.5));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = palette.textDetail;
+      drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.62, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
+      return;
     }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.textSecondary;
+    drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valueColor;
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
