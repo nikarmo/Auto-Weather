@@ -488,7 +488,9 @@ export function DashboardView({
                     <div className="mt-4 pt-3.5 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-col gap-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-slate-500 dark:text-slate-400">
-                          {tr('Daylight', 'Światło dzienne')}
+                          {isDay
+                            ? tr('Daylight', 'Światło dzienne')
+                            : tr('Night until dawn', 'Noc do świtu')}
                         </span>
                         {daylightCountdown && (
                           <span className={`font-semibold tabular-nums ${isDay ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-sky-400'}`}>
@@ -501,11 +503,19 @@ export function DashboardView({
                         {daylightProgress !== null && (
                           <>
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-orange-500"
+                              className={`h-full rounded-full bg-gradient-to-r ${
+                                isDay
+                                  ? 'from-amber-500 via-amber-400 to-orange-500'
+                                  : 'from-indigo-500 via-sky-400 to-amber-300'
+                              }`}
                               style={{ width: `${Math.max(4, Math.round(daylightProgress * 100))}%` }}
                             />
                             <span
-                              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-amber-300 ring-2 ring-amber-500/40"
+                              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full ring-2 ${
+                                isDay
+                                  ? 'bg-amber-300 ring-amber-500/40'
+                                  : 'bg-sky-200 ring-sky-400/45'
+                              }`}
                               style={{ left: `${Math.max(2, Math.min(98, Math.round(daylightProgress * 100)))}%` }}
                             />
                           </>
@@ -513,14 +523,29 @@ export function DashboardView({
                       </div>
 
                       <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 tabular-nums">
-                        <span className="inline-flex items-center gap-1">
-                          <Sunrise className="w-3.5 h-3.5 text-amber-500" />
-                          {tr('Sunrise', 'Wschód')} {current.sunriseTime}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          {tr('Sunset', 'Zachód')} {current.sunsetTime}
-                          <Sunset className="w-3.5 h-3.5 text-orange-500" />
-                        </span>
+                        {isDay ? (
+                          <>
+                            <span className="inline-flex items-center gap-1">
+                              <Sunrise className="w-3.5 h-3.5 text-amber-500" />
+                              {tr('Sunrise', 'Wschód')} {current.sunriseTime}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              {tr('Sunset', 'Zachód')} {current.sunsetTime}
+                              <Sunset className="w-3.5 h-3.5 text-orange-500" />
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="inline-flex items-center gap-1">
+                              <Sunset className="w-3.5 h-3.5 text-indigo-400" />
+                              {tr('Sunset', 'Zachód')} {current.sunsetTime}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              {tr('Sunrise', 'Wschód')} {current.sunriseTime}
+                              <Sunrise className="w-3.5 h-3.5 text-amber-500" />
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {coldDuskWarn && (

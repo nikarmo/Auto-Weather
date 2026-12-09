@@ -283,15 +283,22 @@ function computeDaylightStats(
   if (sr === null || ss === null || cur === null) {
     return { daylightMinutesLeft: null, daylightProgress: null };
   }
-  const span = Math.max(60, ss - sr);
+  const daySpan = Math.max(60, ss - sr);
   if (isDay && cur >= sr && cur <= ss) {
     return {
       daylightMinutesLeft: Math.max(0, ss - cur),
-      daylightProgress: Math.min(1, Math.max(0, (cur - sr) / span)),
+      daylightProgress: Math.min(1, Math.max(0, (cur - sr) / daySpan)),
     };
   }
-  const leftUntilSunrise = cur < sr ? sr - cur : 24 * 60 - cur + sr;
-  return { daylightMinutesLeft: leftUntilSunrise, daylightProgress: null };
+  const nightSpan = Math.max(60, 24 * 60 - (ss - sr));
+  const leftUntilSunrise =
+    cur < sr ? sr - cur : cur >= ss ? 24 * 60 - cur + sr : 0;
+  const elapsedNight =
+    cur >= ss ? cur - ss : cur < sr ? 24 * 60 - ss + cur : cur - sr < ss - cur ? nightSpan : 0;
+  return {
+    daylightMinutesLeft: leftUntilSunrise,
+    daylightProgress: Math.min(1, Math.max(0, elapsedNight / nightSpan)),
+  };
 }
 
 function formatUtcOffsetHhMm(epochSec: number, tzOffsetSec: number): string {

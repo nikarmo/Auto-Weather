@@ -839,7 +839,11 @@ fun MobileNowTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = AppStrings.tr("Daylight", "Światło dzienne"),
+                            text = if (city.isDay) {
+                                AppStrings.tr("Daylight", "Światło dzienne")
+                            } else {
+                                AppStrings.tr("Night until dawn", "Noc do świtu")
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = palette.textSecondary,
@@ -870,22 +874,25 @@ fun MobileNowTab(
                         )
                         if (progress != null) {
                             val fillW = (size.width * progress).coerceAtLeast(trackH)
+                            val barColors = if (city.isDay) {
+                                listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFF97316))
+                            } else {
+                                listOf(Color(0xFF6366F1), Color(0xFF38BDF8), Color(0xFFFDE68A))
+                            }
                             drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFF97316))
-                                ),
+                                brush = Brush.horizontalGradient(barColors),
                                 topLeft = Offset(0f, trackY - trackH * 0.5f),
                                 size = Size(fillW, trackH),
                                 cornerRadius = CornerRadius(trackH, trackH),
                             )
                             val dotX = (size.width * progress).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
                             drawCircle(
-                                color = Color(0x55FBBF24),
+                                color = if (city.isDay) Color(0x55FBBF24) else Color(0x5538BDF8),
                                 radius = 7.dp.toPx(),
                                 center = Offset(dotX, trackY),
                             )
                             drawCircle(
-                                color = Color(0xFFFDE68A),
+                                color = if (city.isDay) Color(0xFFFDE68A) else Color(0xFFE0F2FE),
                                 radius = 4.2.dp.toPx(),
                                 center = Offset(dotX, trackY),
                             )
@@ -898,13 +905,21 @@ fun MobileNowTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}",
+                            text = if (city.isDay) {
+                                "${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
+                            } else {
+                                "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = palette.textPrimary,
                         )
                         Text(
-                            text = "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}",
+                            text = if (city.isDay) {
+                                "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+                            } else {
+                                "${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = palette.textPrimary,

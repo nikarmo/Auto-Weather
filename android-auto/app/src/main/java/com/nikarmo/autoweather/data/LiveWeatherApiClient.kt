@@ -2222,14 +2222,26 @@ object LiveWeatherApiClient {
         val sr = parseHhMmToMinutes(sunriseHhMm) ?: return null to null
         val ss = parseHhMmToMinutes(sunsetHhMm) ?: return null to null
         val cur = parseHhMmToMinutes(curHhMm) ?: return null to null
-        val span = (ss - sr).coerceAtLeast(60)
+        val daySpan = (ss - sr).coerceAtLeast(60)
         return if (isDay && cur in sr..ss) {
             val left = (ss - cur).coerceAtLeast(0)
-            val progress = ((cur - sr).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+            val progress = ((cur - sr).toFloat() / daySpan.toFloat()).coerceIn(0f, 1f)
             left to progress
         } else {
-            val leftUntilSunrise = if (cur < sr) sr - cur else (24 * 60 - cur) + sr
-            leftUntilSunrise to null
+            val nightSpan = (24 * 60 - (ss - sr)).coerceAtLeast(60)
+            val leftUntilSunrise = when {
+                cur < sr -> sr - cur
+                cur >= ss -> (24 * 60 - cur) + sr
+                else -> 0
+            }
+            val elapsedNight = when {
+                cur >= ss -> cur - ss
+                cur < sr -> (24 * 60 - ss) + cur
+                cur - sr < ss - cur -> nightSpan
+                else -> 0
+            }
+            val nightProgress = (elapsedNight.toFloat() / nightSpan.toFloat()).coerceIn(0f, 1f)
+            leftUntilSunrise to nightProgress
         }
     }
 
