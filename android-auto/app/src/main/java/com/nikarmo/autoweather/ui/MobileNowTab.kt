@@ -872,8 +872,8 @@ fun MobileNowTab(
                             size = Size(size.width, trackH),
                             cornerRadius = CornerRadius(trackH, trackH),
                         )
-                        if (progress != null) {
-                            val fillW = (size.width * progress).coerceAtLeast(trackH)
+                        if (progress != null && size.width > 0f) {
+                            val fillW = (size.width * progress).coerceIn(trackH.coerceAtMost(size.width), size.width)
                             val barColors = if (city.isDay) {
                                 listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFF97316))
                             } else {
@@ -885,7 +885,8 @@ fun MobileNowTab(
                                 size = Size(fillW, trackH),
                                 cornerRadius = CornerRadius(trackH, trackH),
                             )
-                            val dotX = (size.width * progress).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+                            val dotPad = 6.dp.toPx().coerceAtMost(size.width * 0.5f)
+                            val dotX = (size.width * progress).coerceIn(dotPad, (size.width - dotPad).coerceAtLeast(dotPad))
                             drawCircle(
                                 color = if (city.isDay) Color(0x55FBBF24) else Color(0x5538BDF8),
                                 radius = 7.dp.toPx(),
