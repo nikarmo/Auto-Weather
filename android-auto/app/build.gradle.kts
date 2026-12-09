@@ -67,8 +67,8 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "1.4.20"
+        versionCode = 43
+        versionName = "1.4.21"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")

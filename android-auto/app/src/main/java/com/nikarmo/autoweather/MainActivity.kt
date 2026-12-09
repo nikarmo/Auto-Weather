@@ -71,48 +71,54 @@ import com.nikarmo.autoweather.ui.resolveMobilePalette
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AutoWeatherApplication.installCrashHandler(this)
         runCatching { MockWeatherRepository.setPhoneActivityForeground(true, this) }
         runCatching { MockWeatherRepository.init(this) }
         runCatching { MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(this) }
-        setContent {
-            val isDark by MockWeatherRepository.isDarkTheme.collectAsState()
-            val palette = resolveMobilePalette(isDark)
-            val scheme = if (isDark) {
-                darkColorScheme(
-                    primary = palette.accentBlue,
-                    secondary = palette.accentSky,
-                    background = palette.bg,
-                    surface = palette.cardBg,
-                    onBackground = palette.textPrimary,
-                    onSurface = palette.textPrimary,
-                )
-            } else {
-                lightColorScheme(
-                    primary = palette.accentBlue,
-                    secondary = palette.accentSky,
-                    background = palette.bg,
-                    surface = palette.cardBg,
-                    onBackground = palette.textPrimary,
-                    onSurface = palette.textPrimary,
-                )
-            }
-            MaterialTheme(colorScheme = scheme) {
-                Surface(modifier = Modifier.fillMaxSize(), color = palette.bg) {
-                    OneUiMobileApp(palette = palette)
+        try {
+            setContent {
+                val isDark by MockWeatherRepository.isDarkTheme.collectAsState()
+                val palette = resolveMobilePalette(isDark)
+                val scheme = if (isDark) {
+                    darkColorScheme(
+                        primary = palette.accentBlue,
+                        secondary = palette.accentSky,
+                        background = palette.bg,
+                        surface = palette.cardBg,
+                        onBackground = palette.textPrimary,
+                        onSurface = palette.textPrimary,
+                    )
+                } else {
+                    lightColorScheme(
+                        primary = palette.accentBlue,
+                        secondary = palette.accentSky,
+                        background = palette.bg,
+                        surface = palette.cardBg,
+                        onBackground = palette.textPrimary,
+                        onSurface = palette.textPrimary,
+                    )
+                }
+                MaterialTheme(colorScheme = scheme) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = palette.bg) {
+                        OneUiMobileApp(palette = palette)
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            AutoWeatherApplication.reportAndShowCrash(this, t)
+            finish()
         }
     }
 
     override fun onStart() {
         super.onStart()
-        MockWeatherRepository.setPhoneActivityForeground(true, this)
-        MockWeatherRepository.registerAutoRefreshClient(this)
+        runCatching { MockWeatherRepository.setPhoneActivityForeground(true, this) }
+        runCatching { MockWeatherRepository.registerAutoRefreshClient(this) }
     }
 
     override fun onStop() {
-        MockWeatherRepository.unregisterAutoRefreshClient()
-        MockWeatherRepository.setPhoneActivityForeground(false, this)
+        runCatching { MockWeatherRepository.unregisterAutoRefreshClient() }
+        runCatching { MockWeatherRepository.setPhoneActivityForeground(false, this) }
         super.onStop()
     }
 }

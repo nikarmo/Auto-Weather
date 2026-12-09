@@ -11,6 +11,7 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <application
+        android:name=".AutoWeatherApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -36,6 +37,13 @@
             android:name=".MainActivity"
             android:exported="true"
             android:theme="@style/Theme.OneUiAutoWeather" />
+
+        <!-- Isolated pure-View crash report viewer (runs in :crash process, no Compose dependency) -->
+        <activity
+            android:name=".CrashReportActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <!-- Dynamic Weather Launcher Aliases (one active at a time) -->
         <activity-alias
