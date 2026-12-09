@@ -171,9 +171,6 @@ class OneUiCarSurfaceRenderer(
     private var radarFrameIndex: Int = 0
     private var lastRadarStepMs: Long = 0L
     private var lastRadarBundleIdentity: Int = 0
-    private var radarFrameIndex: Int = 0
-    private var lastRadarStepMs: Long = 0L
-    private var lastRadarBundleIdentity: Int = 0
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
