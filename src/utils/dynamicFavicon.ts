@@ -52,15 +52,22 @@ function buildWeatherFaviconSvg(condition: WeatherCondition): string {
 
     case 'snow':
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-        <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3A608C"/><stop offset="100%" stop-color="#244061"/></linearGradient></defs>
+        <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3B82C4"/><stop offset="100%" stop-color="#1D4E89"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#bg)"/>
         <g transform="translate(0, -1.2)">
-          <path transform="translate(-3.75, 0)" d="M16 37H46C50.4 37 54 33.4 54 29C54 24.9 50.9 21.5 46.8 21.1C45.5 15.9 40.9 12 35.3 12C28.8 12 23.5 17.3 23.5 23.8C23.5 24.2 23.5 24.6 23.6 25C20.1 25.9 17.5 29 17.5 32.7C17.5 35.1 15.4 37 16 37Z" fill="#F1F5F9"/>
-          <circle cx="21" cy="44" r="3" fill="#FFFFFF"/>
-          <circle cx="32" cy="47" r="3.4" fill="#E0F2FE"/>
-          <circle cx="43" cy="44" r="3" fill="#FFFFFF"/>
-          <circle cx="26" cy="53" r="2.4" fill="#BAE6FD"/>
-          <circle cx="38" cy="53" r="2.4" fill="#E0F2FE"/>
+          <path transform="translate(-3.75, 1.2)" d="M16 36H46C50.4 36 54 32.4 54 28C54 23.9 50.9 20.5 46.8 20.1C45.5 14.9 40.9 11 35.3 11C28.8 11 23.5 16.3 23.5 22.8C23.5 23.2 23.5 23.6 23.6 24C20.1 24.9 17.5 28 17.5 31.7C17.5 34.1 15.4 36 16 36Z" fill="#93C5FD" fill-opacity="0.45"/>
+          <path transform="translate(-3.75, 0)" d="M16 36H46C50.4 36 54 32.4 54 28C54 23.9 50.9 20.5 46.8 20.1C45.5 14.9 40.9 11 35.3 11C28.8 11 23.5 16.3 23.5 22.8C23.5 23.2 23.5 23.6 23.6 24C20.1 24.9 17.5 28 17.5 31.7C17.5 34.1 15.4 36 16 36Z" fill="#FFFFFF"/>
+          <circle cx="32" cy="46.5" r="7" fill="#BAE6FD" fill-opacity="0.28"/>
+          <g stroke="#FFFFFF" stroke-width="2" stroke-linecap="round">
+            <line x1="32" y1="41" x2="32" y2="52"/><line x1="27.2" y1="43.8" x2="36.8" y2="49.2"/><line x1="27.2" y1="49.2" x2="36.8" y2="43.8"/>
+          </g>
+          <circle cx="32" cy="46.5" r="1.6" fill="#E0F2FE"/>
+          <g stroke="#E0F2FE" stroke-width="1.7" stroke-linecap="round">
+            <line x1="19.5" y1="40" x2="19.5" y2="48"/><line x1="16" y1="42" x2="23" y2="46"/><line x1="16" y1="46" x2="23" y2="42"/>
+            <line x1="44.5" y1="40" x2="44.5" y2="48"/><line x1="41" y1="42" x2="48" y2="46"/><line x1="41" y1="46" x2="48" y2="42"/>
+          </g>
+          <circle cx="24.5" cy="54" r="1.6" fill="#BAE6FD"/>
+          <circle cx="39.5" cy="54" r="1.6" fill="#FFFFFF"/>
         </g>
       </svg>`;
 

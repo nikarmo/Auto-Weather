@@ -4,26 +4,58 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group android:translateY="-1.0">
+    <group android:translateY="-1.5">
+        <!-- Subtle cloud under-shadow for One UI depth -->
+        <group android:translateX="-4.0" android:translateY="1.6">
+            <path
+                android:fillColor="#93C5FD"
+                android:fillAlpha="0.45"
+                android:pathData="M34,58H72C78.1,58 83,53.1 83,47C83,41.3 78.7,36.6 73.1,36C71.3,28.9 64.9,23.7 57.3,23.7C48.3,23.7 41,31 41,40C41,40.5 41,41 41.1,41.5C36.4,42.7 33,47 33,52C33,55.3 33.4,58 34,58Z" />
+        </group>
+
+        <!-- Main crisp winter cloud -->
         <group android:translateX="-4.0">
             <path
-                android:fillColor="#F1F5F9"
-                android:pathData="M34,60H72C78.1,60 83,55.1 83,49C83,43.3 78.7,38.6 73.1,38C71.3,30.9 64.9,25.7 57.3,25.7C48.3,25.7 41,33 41,42C41,42.5 41,43 41.1,43.5C36.4,44.7 33,49 33,54C33,57.3 33.4,60 34,60Z" />
+                android:fillColor="#FFFFFF"
+                android:pathData="M34,58H72C78.1,58 83,53.1 83,47C83,41.3 78.7,36.6 73.1,36C71.3,28.9 64.9,23.7 57.3,23.7C48.3,23.7 41,31 41,40C41,40.5 41,41 41.1,41.5C36.4,42.7 33,47 33,52C33,55.3 33.4,58 34,58Z" />
         </group>
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M40,70m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
-        <path
-            android:fillColor="#E0F2FE"
-            android:pathData="M54,74m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M68,70m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+
+        <!-- Soft icy glow behind hero snowflake -->
         <path
             android:fillColor="#BAE6FD"
-            android:pathData="M46,81m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+            android:fillAlpha="0.28"
+            android:pathData="M54,72.5m-9.5,0a9.5,9.5 0,1 1,19 0a9.5,9.5 0,1 1,-19 0" />
+
+        <!-- Center hero 6-pointed snowflake -->
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:pathData="M54,65.3L54,79.7 M47.76,68.9L60.24,76.1 M47.76,76.1L60.24,68.9" />
         <path
             android:fillColor="#E0F2FE"
-            android:pathData="M62,81m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+            android:pathData="M54,72.5m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+
+        <!-- Left 6-pointed snowflake -->
+        <path
+            android:strokeColor="#E0F2FE"
+            android:strokeWidth="2.1"
+            android:strokeLineCap="round"
+            android:pathData="M37.5,63.3L37.5,73.7 M33.0,65.9L42.0,71.1 M33.0,71.1L42.0,65.9" />
+
+        <!-- Right 6-pointed snowflake -->
+        <path
+            android:strokeColor="#E0F2FE"
+            android:strokeWidth="2.1"
+            android:strokeLineCap="round"
+            android:pathData="M70.5,63.3L70.5,73.7 M66.0,65.9L75.0,71.1 M66.0,71.1L75.0,65.9" />
+
+        <!-- Delicate drifting lower snow crystals -->
+        <path
+            android:fillColor="#BAE6FD"
+            android:pathData="M44.5,82m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M63.5,82m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
     </group>
 </vector>
