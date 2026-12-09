@@ -841,11 +841,11 @@ async function startServer() {
         url.searchParams.set('forecast_minutely_15', '8');
         url.searchParams.set(
           'hourly',
-          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
+          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
         );
         url.searchParams.set(
           'daily',
-          'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
+          'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset'
         );
 
         const [upstream, imgwStations, imgwWarnings, airQuality] = await Promise.all([

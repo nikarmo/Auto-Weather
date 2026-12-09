@@ -51,6 +51,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private var isPanModeActive: Boolean = false
     private var lastAutoHideMs: Long = 0L
     private var lastInvalidateMs: Long = 0L
+    private var lastAlertSignature: String = ""
+    private var pendingClearAlertRunnable: Runnable? = null
 
     private val pendingInvalidateRunnable = Runnable {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -77,6 +79,34 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
         if (nextGroup != lastRenderedGroup) {
             requestSafeInvalidate()
+        }
+        evaluateInDriveAlertIfStarted()
+    }
+
+    private fun evaluateInDriveAlertIfStarted() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val city = MockWeatherRepository.selectedCity.value
+        val units = MockWeatherRepository.units.value
+        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}"
+        if (sig == lastAlertSignature) return
+        lastAlertSignature = sig
+
+        val alert = MockWeatherRepository.evaluateInDriveSafetyAlert(city, units) ?: return
+        MockWeatherRepository.postInDriveAlert(alert)
+        mainHandler.post {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
+            runCatching {
+                CarToast.makeText(carContext, alert.title, CarToast.LENGTH_LONG).show()
+            }
+            if (MockWeatherRepository.inDriveVoiceAlertsEnabled.value) {
+                GeminiVoiceBriefingManager.speakShortAlert(carContext, alert.spokenText)
+            }
+            pendingClearAlertRunnable?.let { mainHandler.removeCallbacks(it) }
+            val clearTask = Runnable {
+                MockWeatherRepository.clearInDriveAlert(alert.id)
+            }
+            pendingClearAlertRunnable = clearTask
+            mainHandler.postDelayed(clearTask, 12_200L)
         }
     }
 

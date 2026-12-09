@@ -39,6 +39,7 @@ object MockWeatherRepository {
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_DYNAMIC_APP_ICON = "dynamic_app_icon_enabled"
     private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
+    private const val KEY_IN_DRIVE_VOICE_ALERTS = "in_drive_voice_alerts"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
@@ -389,6 +390,15 @@ object MockWeatherRepository {
     private val _backgroundAlertsEnabled = MutableStateFlow(false)
     val backgroundAlertsEnabled: StateFlow<Boolean> = _backgroundAlertsEnabled.asStateFlow()
 
+    private val _inDriveVoiceAlertsEnabled = MutableStateFlow(false)
+    val inDriveVoiceAlertsEnabled: StateFlow<Boolean> = _inDriveVoiceAlertsEnabled.asStateFlow()
+
+    private val _activeInDriveAlert = MutableStateFlow<InDriveSafetyAlert?>(null)
+    val activeInDriveAlert: StateFlow<InDriveSafetyAlert?> = _activeInDriveAlert.asStateFlow()
+
+    private val lastInDriveAlertByKey = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val IN_DRIVE_ALERT_COOLDOWN_MS = 25L * 60L * 1000L
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val carInteractionListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
@@ -427,6 +437,7 @@ object MockWeatherRepository {
             _customGeminiApiKey.value = sp.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
             _backgroundAlertsEnabled.value = sp.getBoolean(KEY_BACKGROUND_ALERTS, false)
+            _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, false)
 
             restoreSavedPlaces(sp)
 
@@ -462,6 +473,143 @@ object MockWeatherRepository {
         if (ctx != null) {
             WeatherAlertScheduler.sync(ctx, enabled)
         }
+    }
+
+    fun setInDriveVoiceAlertsEnabled(enabled: Boolean) {
+        if (_inDriveVoiceAlertsEnabled.value != enabled) {
+            _inDriveVoiceAlertsEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_IN_DRIVE_VOICE_ALERTS, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun postInDriveAlert(alert: InDriveSafetyAlert) {
+        _activeInDriveAlert.value = alert
+        notifyListeners()
+    }
+
+    fun clearInDriveAlert(alertId: String? = null) {
+        val current = _activeInDriveAlert.value ?: return
+        if (alertId == null || current.id == alertId) {
+            _activeInDriveAlert.value = null
+            notifyListeners()
+        }
+    }
+
+    /**
+     * Evaluates live conditions for safe, driver-critical in-drive alerts (IMGW warning, near-0°C
+     * black-ice/slippery road, incoming rain in 5–15 min, or strong crosswinds >= 55 km/h).
+     * Rate-limited per hazard key (25 min cooldown) so it never spams the driver.
+     */
+    fun evaluateInDriveSafetyAlert(city: WeatherCityData, units: UnitSystem): InDriveSafetyAlert? {
+        if (city.dataSourceLabel == "Cached" || city.dataSourceLabel == "Loading…") return null
+        val now = System.currentTimeMillis()
+
+        fun canFire(key: String): Boolean {
+            val prev = lastInDriveAlertByKey[key] ?: 0L
+            return (now - prev) >= IN_DRIVE_ALERT_COOLDOWN_MS
+        }
+
+        fun markFired(key: String) {
+            lastInDriveAlertByKey[key] = now
+        }
+
+        // 1. Active IMGW warning
+        val topImgw = city.imgwWarnings.maxByOrNull { it.level }
+        if (topImgw != null) {
+            val key = "imgw:${city.id}:${topImgw.id.ifBlank { topImgw.event }}"
+            if (canFire(key)) {
+                markFired(key)
+                val title = "IMGW ${topImgw.level}° · ${topImgw.event}"
+                val detail = if (topImgw.validToShort.isNotBlank()) {
+                    AppStrings.tr(
+                        "${city.name} · valid until ${topImgw.validToShort}",
+                        "${city.name} · ważne do ${topImgw.validToShort}",
+                    )
+                } else {
+                    city.name
+                }
+                val spoken = AppStrings.tr(
+                    "Weather warning level ${topImgw.level} for ${city.name}: ${topImgw.event}.",
+                    "Uwaga, ostrzeżenie IMGW ${topImgw.level} stopnia dla ${city.name}: ${topImgw.event}.",
+                )
+                return InDriveSafetyAlert(key, topImgw.level.coerceIn(1, 3), title, detail, spoken, now)
+            }
+        }
+
+        // 2. Freezing / black-ice risk
+        val slickNearZero = city.tempC <= 1 && (
+            city.roadCondition == "Icy" ||
+                city.roadCondition == "Slushy" ||
+                city.roadCondition == "Wet" ||
+                city.roadCondition == "Damp" ||
+                city.roadCondition == "Standing Water"
+            )
+        if (slickNearZero) {
+            val key = "ice:${city.id}"
+            if (canFire(key)) {
+                markFired(key)
+                val tempTxt = WeatherFormatters.formatTemp(city.tempC, units)
+                val title = AppStrings.tr("Black Ice Risk · $tempTxt", "Ryzyko gołoledzi · $tempTxt")
+                val detail = AppStrings.tr(
+                    "${AppStrings.roadCondition(city.roadCondition)} road in ${city.name} — watch bridges & ramps",
+                    "Nawierzchnia: ${AppStrings.roadCondition(city.roadCondition)} (${city.name}) — uwaga na mostach",
+                )
+                val spoken = AppStrings.tr(
+                    "Caution, $tempTxt with ${AppStrings.roadCondition(city.roadCondition)} road in ${city.name}. Watch for black ice on bridges.",
+                    "Uwaga, $tempTxt i nawierzchnia ${AppStrings.roadCondition(city.roadCondition)} w ${city.name}. Możliwa gołoledź na mostach.",
+                )
+                return InDriveSafetyAlert(key, 2, title, detail, spoken, now)
+            }
+        }
+
+        // 3. Approaching moderate/heavy rain in 5–15 min when currently dry/light
+        if (city.rainRateMmH < 0.5) {
+            val incomingSlot = city.nowcast60m.firstOrNull { slot ->
+                slot.minuteOffset in 5..15 && slot.mmPerHour >= 2.2
+            }
+            if (incomingSlot != null) {
+                val key = "rain:${city.id}"
+                if (canFire(key)) {
+                    markFired(key)
+                    val rateTxt = WeatherFormatters.formatRainRate(incomingSlot.mmPerHour, units)
+                    val title = AppStrings.tr(
+                        "Rain in ${incomingSlot.minuteOffset} min",
+                        "Opady za ${incomingSlot.minuteOffset} min",
+                    )
+                    val detail = AppStrings.tr(
+                        "${city.name} · up to $rateTxt approaching",
+                        "${city.name} · nadciąga opad do $rateTxt",
+                    )
+                    val spoken = AppStrings.tr(
+                        "Rain arriving in ${incomingSlot.minuteOffset} minutes near ${city.name}.",
+                        "Uwaga, za ${incomingSlot.minuteOffset} minut spodziewane opady w okolicy ${city.name}.",
+                    )
+                    return InDriveSafetyAlert(key, 1, title, detail, spoken, now)
+                }
+            }
+        }
+
+        // 4. Strong crosswind gusts >= 55 km/h
+        if (city.windGustKmh >= 55) {
+            val key = "wind:${city.id}"
+            if (canFire(key)) {
+                markFired(key)
+                val gustTxt = WeatherFormatters.formatSpeed(city.windGustKmh, units)
+                val title = AppStrings.tr("Strong Crosswind · $gustTxt", "Silny wiatr boczny · $gustTxt")
+                val detail = AppStrings.tr(
+                    "${city.name} · keep firm grip on bridges & open roads",
+                    "${city.name} · uwaga na mostach i otwartych odcinkach",
+                )
+                val spoken = AppStrings.tr(
+                    "Caution, strong crosswind gusts up to $gustTxt near ${city.name}.",
+                    "Uwaga, silne podmuchy wiatru bocznego do $gustTxt w okolicy ${city.name}.",
+                )
+                return InDriveSafetyAlert(key, 1, title, detail, spoken, now)
+            }
+        }
+
+        return null
     }
 
     private fun syncHomeWidgets() {

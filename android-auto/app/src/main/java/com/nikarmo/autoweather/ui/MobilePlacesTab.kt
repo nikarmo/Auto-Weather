@@ -70,6 +70,7 @@ fun MobilePlacesTab(
     customGeminiApiKey: String,
     dynamicAppIconEnabled: Boolean,
     backgroundAlertsEnabled: Boolean,
+    inDriveVoiceAlertsEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
@@ -78,6 +79,7 @@ fun MobilePlacesTab(
     onSelectGpsIntervalMin: (Int) -> Unit,
     onToggleDynamicAppIcon: (Boolean) -> Unit,
     onToggleBackgroundAlerts: (Boolean) -> Unit,
+    onToggleInDriveVoiceAlerts: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -791,6 +793,52 @@ fun MobilePlacesTab(
                 Switch(
                     checked = backgroundAlertsEnabled,
                     onCheckedChange = onToggleBackgroundAlerts,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.accentBlue,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.cardBg,
+                    ),
+                )
+            }
+
+            // Spoken In-Drive Safety Alerts (Android Auto)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .clickable { onToggleInDriveVoiceAlerts(!inDriveVoiceAlertsEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = AppStrings.tr(
+                            "Spoken In-Drive Alerts (Android Auto)",
+                            "Głosowe alerty w trasie (Android Auto)",
+                        ),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = AppStrings.tr(
+                            "Read a short 1-sentence alert for IMGW warnings, black ice, rain in 15 min, or strong crosswinds",
+                            "Czytaj krótki komunikat o ostrzeżeniach IMGW, gołoledzi, opadach za 15 min lub silnym wietrze bocznym",
+                        ),
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = inDriveVoiceAlertsEnabled,
+                    onCheckedChange = onToggleInDriveVoiceAlerts,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = palette.accentBlue,

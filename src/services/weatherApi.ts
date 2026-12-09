@@ -255,6 +255,53 @@ function deriveDrivingAdvisory(
   return deriveLocalizedDrivingAdvisory(road, visKm, gustKmh, tempC, condition);
 }
 
+function derivePressureTrend(currentHpa: number, earlierHpa: number): 'Rising' | 'Falling' | 'Steady' {
+  const delta = currentHpa - earlierHpa;
+  if (delta >= 1.4) return 'Rising';
+  if (delta <= -1.4) return 'Falling';
+  return 'Steady';
+}
+
+function parseHhMmToMinutes(hhmm: string): number | null {
+  const parts = hhmm.trim().split(':');
+  if (parts.length < 2) return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function computeDaylightStats(
+  curHhMm: string,
+  sunriseHhMm: string,
+  sunsetHhMm: string,
+  isDay: boolean
+): { daylightMinutesLeft: number | null; daylightProgress: number | null } {
+  const sr = parseHhMmToMinutes(sunriseHhMm);
+  const ss = parseHhMmToMinutes(sunsetHhMm);
+  const cur = parseHhMmToMinutes(curHhMm);
+  if (sr === null || ss === null || cur === null) {
+    return { daylightMinutesLeft: null, daylightProgress: null };
+  }
+  const span = Math.max(60, ss - sr);
+  if (isDay && cur >= sr && cur <= ss) {
+    return {
+      daylightMinutesLeft: Math.max(0, ss - cur),
+      daylightProgress: Math.min(1, Math.max(0, (cur - sr) / span)),
+    };
+  }
+  const leftUntilSunrise = cur < sr ? sr - cur : 24 * 60 - cur + sr;
+  return { daylightMinutesLeft: leftUntilSunrise, daylightProgress: null };
+}
+
+function formatUtcOffsetHhMm(epochSec: number, tzOffsetSec: number): string {
+  if (!epochSec || !Number.isFinite(epochSec)) return '';
+  const d = new Date((epochSec + tzOffsetSec) * 1000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 function formatDayShort(isoDateStr: string, idx: number): { day: string; date: string } {
   const parts = isoDateStr.split('-').map(Number);
   const dt =
@@ -361,6 +408,8 @@ function normalizeOpenMeteo(
     precipitation_sum?: number[];
     precipitation_probability_max?: number[];
     wind_speed_10m_max?: number[];
+    sunrise?: string[];
+    sunset?: string[];
   };
 
   const tempC = Math.round(Number(cur.temperature_2m ?? baseCity.current.tempC));
@@ -523,6 +572,13 @@ function normalizeOpenMeteo(
   );
   const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition, visibilityKm);
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
+  const hrPressure = (hr as { pressure_msl?: number[] }).pressure_msl;
+  const prevPIdx = Math.max(0, startHrIdx - 3);
+  const prevPressure = Number(hrPressure?.[prevPIdx] ?? pressureHpa);
+  const pressureTrend = derivePressureTrend(pressureHpa, prevPressure);
+  const sunriseTime = typeof dy.sunrise?.[0] === 'string' && dy.sunrise[0].length >= 16 ? dy.sunrise[0].slice(11, 16) : '';
+  const sunsetTime = typeof dy.sunset?.[0] === 'string' && dy.sunset[0].length >= 16 ? dy.sunset[0].slice(11, 16) : '';
+  const { daylightMinutesLeft, daylightProgress } = computeDaylightStats(localTime, sunriseTime, sunsetTime, isDay);
 
   return {
     ...baseCity,
@@ -545,6 +601,7 @@ function normalizeOpenMeteo(
       windDeg,
       visibilityKm,
       pressureHpa,
+      pressureTrend,
       uvIndex,
       rainRateMmH: currentRainMmH,
       rainSummaryHeadline: headline,
@@ -553,6 +610,10 @@ function normalizeOpenMeteo(
       wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65), wmo.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, wmo.condition),
       isDay,
+      sunriseTime,
+      sunsetTime,
+      daylightMinutesLeft,
+      daylightProgress,
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -723,6 +784,7 @@ function normalizeOpenWeatherOneCall(
       windDeg,
       visibilityKm,
       pressureHpa,
+      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
       uvIndex,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,
@@ -730,10 +792,22 @@ function normalizeOpenWeatherOneCall(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
-      isDay:
-        Number(cur.sunrise ?? 0) > 0 && Number(cur.sunset ?? 0) > Number(cur.sunrise ?? 0)
-          ? Number(cur.dt ?? 0) >= Number(cur.sunrise) && Number(cur.dt ?? 0) < Number(cur.sunset)
-          : true,
+      ...(() => {
+        const dt = Number(cur.dt ?? 0);
+        const sr = Number(cur.sunrise ?? 0);
+        const ss = Number(cur.sunset ?? 0);
+        const tz = Number(raw.timezone_offset ?? 0);
+        const isDay = sr > 0 && ss > sr ? dt >= sr && dt < ss : true;
+        const sunriseTime = formatUtcOffsetHhMm(sr, tz);
+        const sunsetTime = formatUtcOffsetHhMm(ss, tz);
+        const curHhMm = formatUtcOffsetHhMm(dt, tz);
+        return {
+          isDay,
+          sunriseTime,
+          sunsetTime,
+          ...computeDaylightStats(curHhMm, sunriseTime, sunsetTime, isDay),
+        };
+      })(),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -915,6 +989,7 @@ function normalizeOpenWeather25(
       windDeg,
       visibilityKm,
       pressureHpa,
+      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
       uvIndex: 1,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,
@@ -922,12 +997,22 @@ function normalizeOpenWeather25(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
-      isDay: (() => {
+      ...(() => {
         const sys = (cur.sys || {}) as { sunrise?: number; sunset?: number };
         const dt = Number(cur.dt ?? 0);
-        return sys.sunrise && sys.sunset && sys.sunset > sys.sunrise
-          ? dt >= sys.sunrise && dt < sys.sunset
-          : true;
+        const sr = Number(sys.sunrise ?? 0);
+        const ss = Number(sys.sunset ?? 0);
+        const tz = Number(cur.timezone ?? 0);
+        const isDay = sr > 0 && ss > sr ? dt >= sr && dt < ss : true;
+        const sunriseTime = formatUtcOffsetHhMm(sr, tz);
+        const sunsetTime = formatUtcOffsetHhMm(ss, tz);
+        const curHhMm = formatUtcOffsetHhMm(dt, tz);
+        return {
+          isDay,
+          sunriseTime,
+          sunsetTime,
+          ...computeDaylightStats(curHhMm, sunriseTime, sunsetTime, isDay),
+        };
       })(),
     },
     nowcast60m,
@@ -1233,6 +1318,7 @@ function normalizeGoogleWeather(
       windDeg,
       visibilityKm,
       pressureHpa,
+      pressureTrend: pressureHpa <= 1004 ? 'Falling' : pressureHpa >= 1022 ? 'Rising' : 'Steady',
       uvIndex,
       rainRateMmH: Number(Math.max(curRain1h, nowcast60m[0]?.mmPerHour ?? 0).toFixed(1)),
       rainSummaryHeadline: headline,
@@ -1298,11 +1384,11 @@ async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<st
   url.searchParams.set('forecast_minutely_15', '8');
   url.searchParams.set(
     'hourly',
-    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
+    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
   );
   url.searchParams.set(
     'daily',
-    'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
+    'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset'
   );
   const res = await fetch(url.toString());
   if (!res.ok) throw new WeatherProviderError('UPSTREAM_ERROR', 'Open-Meteo request failed.');

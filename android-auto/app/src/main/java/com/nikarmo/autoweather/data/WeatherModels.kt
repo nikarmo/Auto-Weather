@@ -134,6 +134,15 @@ data class AirQualityInfo(
     val stationName: String = "",
 )
 
+data class InDriveSafetyAlert(
+    val id: String,
+    val severity: Int,
+    val title: String,
+    val detail: String,
+    val spokenText: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
 data class WeatherCityData(
     val id: String,
     val name: String,
@@ -165,9 +174,14 @@ data class WeatherCityData(
     val dataSourceLabel: String = "Cached",
     val isCurrentLocation: Boolean = false,
     val pressureHpa: Int = 1013,
+    val pressureTrend: String = "Steady",
     val imgwWarnings: List<ImgwWarning> = emptyList(),
     val airQuality: AirQualityInfo? = null,
     val isDay: Boolean = true,
+    val sunriseTime: String = "",
+    val sunsetTime: String = "",
+    val daylightMinutesLeft: Int? = null,
+    val daylightProgress: Float? = null,
 )
 
 object WeatherFormatters {

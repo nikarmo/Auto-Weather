@@ -1034,8 +1034,8 @@ object LiveWeatherApiClient {
             append("&timezone=auto&forecast_days=7&past_hours=12")
             append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,is_day")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
-            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day")
-            append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max")
+            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day")
+            append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset")
         }
 
         val (status, body) = httpGetText(url)
@@ -1100,6 +1100,7 @@ object LiveWeatherApiClient {
         val hrWind = hr.optJSONArray("wind_speed_10m") ?: JSONArray()
         val hrHumidity = hr.optJSONArray("relative_humidity_2m") ?: JSONArray()
         val hrDewPoint = hr.optJSONArray("dew_point_2m") ?: JSONArray()
+        val hrPressure = hr.optJSONArray("pressure_msl") ?: JSONArray()
         val hrIsDay = hr.optJSONArray("is_day") ?: JSONArray()
 
         var startHrIdx = 0
@@ -1237,6 +1238,21 @@ object LiveWeatherApiClient {
         )
         val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
+        // Barometric tendency over the last 3 hours
+        val prevPressureIdx = (startHrIdx - 3).coerceAtLeast(0)
+        val prevPressure = if (prevPressureIdx < hrPressure.length()) {
+            hrPressure.optDouble(prevPressureIdx, pressureHpa.toDouble())
+        } else {
+            pressureHpa.toDouble()
+        }
+        val pressureTrend = derivePressureTrend(pressureHpa.toDouble(), prevPressure)
+
+        // Today's sunrise / sunset & daylight progress
+        val sunriseStr = dy.optJSONArray("sunrise")?.optString(0, "")?.drop(11)?.take(5).orEmpty()
+        val sunsetStr = dy.optJSONArray("sunset")?.optString(0, "")?.drop(11)?.take(5).orEmpty()
+        val curHhMm = cur.optString("time", "").drop(11).take(5)
+        val (daylightLeft, daylightProg) = computeDaylightStats(curHhMm, sunriseStr, sunsetStr, isDay)
+
         return baseCity.copy(
             tempC = tempC,
             feelsLikeC = feelsLikeC,
@@ -1261,7 +1277,12 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "Open-Meteo + RainViewer",
             pressureHpa = pressureHpa,
+            pressureTrend = pressureTrend,
             isDay = isDay,
+            sunriseTime = sunriseStr,
+            sunsetTime = sunsetStr,
+            daylightMinutesLeft = daylightLeft,
+            daylightProgress = daylightProg,
         )
     }
 
@@ -1400,6 +1421,19 @@ object LiveWeatherApiClient {
         val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
         val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
+        val dtSec = cur.optLong("dt", 0L)
+        val srSec = cur.optLong("sunrise", 0L)
+        val ssSec = cur.optLong("sunset", 0L)
+        val isDay = if (dtSec > 0L && srSec > 0L && ssSec > srSec) dtSec in srSec until ssSec else true
+        val hhmmUtcFmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val sunriseStr = if (srSec > 0L) hhmmUtcFmt.format(Date((srSec + tzOffset) * 1000L)) else ""
+        val sunsetStr = if (ssSec > 0L) hhmmUtcFmt.format(Date((ssSec + tzOffset) * 1000L)) else ""
+        val curHhMm = if (dtSec > 0L) hhmmUtcFmt.format(Date((dtSec + tzOffset) * 1000L)) else ""
+        val (daylightLeft, daylightProg) = computeDaylightStats(curHhMm, sunriseStr, sunsetStr, isDay)
+        val next3hPressure = hrArr.optJSONObject(min(3, max(0, hrArr.length() - 1)))?.optDouble("pressure", pressureHpa.toDouble())
+            ?: pressureHpa.toDouble()
+        val pressureTrend = derivePressureTrend(next3hPressure, pressureHpa.toDouble())
+
         return baseCity.copy(
             tempC = tempC,
             feelsLikeC = feelsLikeC,
@@ -1424,12 +1458,12 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 3.0",
             pressureHpa = pressureHpa,
-            isDay = run {
-                val dt = cur.optLong("dt", 0L)
-                val sr = cur.optLong("sunrise", 0L)
-                val ss = cur.optLong("sunset", 0L)
-                if (dt > 0L && sr > 0L && ss > sr) dt in sr until ss else true
-            },
+            pressureTrend = pressureTrend,
+            isDay = isDay,
+            sunriseTime = sunriseStr,
+            sunsetTime = sunsetStr,
+            daylightMinutesLeft = daylightLeft,
+            daylightProgress = daylightProg,
         )
     }
 
@@ -1551,6 +1585,20 @@ object LiveWeatherApiClient {
         val road = deriveRoadCondition(curRain1h, peak60m, tempC, condition)
         val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
+        val dtSec = cur.optLong("dt", 0L)
+        val sys = cur.optJSONObject("sys")
+        val srSec = sys?.optLong("sunrise", 0L) ?: 0L
+        val ssSec = sys?.optLong("sunset", 0L) ?: 0L
+        val isDay = if (dtSec > 0L && srSec > 0L && ssSec > srSec) dtSec in srSec until ssSec else true
+        val hhmmUtcFmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val sunriseStr = if (srSec > 0L) hhmmUtcFmt.format(Date((srSec + tzOffset) * 1000L)) else ""
+        val sunsetStr = if (ssSec > 0L) hhmmUtcFmt.format(Date((ssSec + tzOffset) * 1000L)) else ""
+        val curHhMm = if (dtSec > 0L) hhmmUtcFmt.format(Date((dtSec + tzOffset) * 1000L)) else ""
+        val (daylightLeft, daylightProg) = computeDaylightStats(curHhMm, sunriseStr, sunsetStr, isDay)
+        val fcPressure = list.optJSONObject(1)?.optJSONObject("main")?.optDouble("pressure", pressureHpa.toDouble())
+            ?: pressureHpa.toDouble()
+        val pressureTrend = derivePressureTrend(fcPressure, pressureHpa.toDouble())
+
         return baseCity.copy(
             tempC = tempC,
             feelsLikeC = feelsLikeC,
@@ -1575,13 +1623,12 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 2.5",
             pressureHpa = pressureHpa,
-            isDay = run {
-                val dt = cur.optLong("dt", 0L)
-                val sys = cur.optJSONObject("sys")
-                val sr = sys?.optLong("sunrise", 0L) ?: 0L
-                val ss = sys?.optLong("sunset", 0L) ?: 0L
-                if (dt > 0L && sr > 0L && ss > sr) dt in sr until ss else true
-            },
+            pressureTrend = pressureTrend,
+            isDay = isDay,
+            sunriseTime = sunriseStr,
+            sunsetTime = sunsetStr,
+            daylightMinutesLeft = daylightLeft,
+            daylightProgress = daylightProg,
         )
     }
 
@@ -2024,6 +2071,18 @@ object LiveWeatherApiClient {
         val highC = dailyList.firstOrNull()?.highC ?: (tempC + 2)
         val lowC = dailyList.firstOrNull()?.lowC ?: (tempC - 2)
 
+        val isDay = cur.optBoolean("isDaytime", true)
+        val sunEvents = forecastDays.optJSONObject(0)?.optJSONObject("sunEvents")
+        val sunriseStr = extractIsoLocalHhMm(sunEvents?.optString("sunriseTime", ""))
+        val sunsetStr = extractIsoLocalHhMm(sunEvents?.optString("sunsetTime", ""))
+        val nowHhMm = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        val (daylightLeft, daylightProg) = computeDaylightStats(nowHhMm, sunriseStr, sunsetStr, isDay)
+        val pressureTrend = when {
+            pressureHpa <= 1004 -> "Falling"
+            pressureHpa >= 1022 -> "Rising"
+            else -> "Steady"
+        }
+
         return baseCity.copy(
             tempC = tempC,
             feelsLikeC = feelsLikeC,
@@ -2048,7 +2107,12 @@ object LiveWeatherApiClient {
             daily = dailyList.ifEmpty { baseCity.daily },
             dataSourceLabel = "Google Maps Weather",
             pressureHpa = pressureHpa,
-            isDay = cur.optBoolean("isDaytime", true),
+            pressureTrend = pressureTrend,
+            isDay = isDay,
+            sunriseTime = sunriseStr,
+            sunsetTime = sunsetStr,
+            daylightMinutesLeft = daylightLeft,
+            daylightProgress = daylightProg,
         )
     }
 
@@ -2117,6 +2181,56 @@ object LiveWeatherApiClient {
         val b = 237.7
         val alpha = (a * tempC) / (b + tempC) + ln(rh)
         return ((b * alpha) / (a - alpha)).roundToInt()
+    }
+
+    private fun derivePressureTrend(currentHpa: Double, earlierHpa: Double): String {
+        val delta = currentHpa - earlierHpa
+        return when {
+            delta >= 1.4 -> "Rising"
+            delta <= -1.4 -> "Falling"
+            else -> "Steady"
+        }
+    }
+
+    private fun parseHhMmToMinutes(hhmm: String): Int? {
+        val parts = hhmm.trim().split(":")
+        if (parts.size < 2) return null
+        val h = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return h * 60 + m
+    }
+
+    private fun extractIsoLocalHhMm(iso: String?): String {
+        if (iso.isNullOrBlank()) return ""
+        return runCatching {
+            val utcFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val cleaned = iso.substringBefore(".").substringBefore("Z").substringBefore("+")
+            val parsed = utcFmt.parse(cleaned) ?: return ""
+            SimpleDateFormat("HH:mm", Locale.US).format(parsed)
+        }.getOrDefault("")
+    }
+
+    private fun computeDaylightStats(
+        curHhMm: String,
+        sunriseHhMm: String,
+        sunsetHhMm: String,
+        isDay: Boolean,
+    ): Pair<Int?, Float?> {
+        val sr = parseHhMmToMinutes(sunriseHhMm) ?: return null to null
+        val ss = parseHhMmToMinutes(sunsetHhMm) ?: return null to null
+        val cur = parseHhMmToMinutes(curHhMm) ?: return null to null
+        val span = (ss - sr).coerceAtLeast(60)
+        return if (isDay && cur in sr..ss) {
+            val left = (ss - cur).coerceAtLeast(0)
+            val progress = ((cur - sr).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+            left to progress
+        } else {
+            val leftUntilSunrise = if (cur < sr) sr - cur else (24 * 60 - cur) + sr
+            leftUntilSunrise to null
+        }
     }
 
     private fun mapWmoCode(code: Int): Pair<WeatherCondition, String> = when {

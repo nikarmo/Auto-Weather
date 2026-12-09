@@ -171,6 +171,9 @@ class OneUiCarSurfaceRenderer(
     private var radarFrameIndex: Int = 0
     private var lastRadarStepMs: Long = 0L
     private var lastRadarBundleIdentity: Int = 0
+    private var radarFrameIndex: Int = 0
+    private var lastRadarStepMs: Long = 0L
+    private var lastRadarBundleIdentity: Int = 0
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -906,6 +909,14 @@ class OneUiCarSurfaceRenderer(
                     CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, layoutRect, city, units, theme)
                     CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, layoutRect, city, units, theme)
                 }
+
+                val activeAlert = MockWeatherRepository.activeInDriveAlert.value
+                if (activeAlert != null) {
+                    val ageMs = System.currentTimeMillis() - activeAlert.createdAtMs
+                    if (ageMs in 0L..12_000L) {
+                        drawInDriveSafetyBanner(canvas, layoutRect, activeAlert, theme)
+                    }
+                }
             }
         } catch (_: Throwable) {
             // Skip frame safely if surface transitions mid-draw
@@ -1283,13 +1294,25 @@ class OneUiCarSurfaceRenderer(
                 drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
             }
 
+            val daylightTag = if (city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()) {
+                val minsLeft = city.daylightMinutesLeft
+                if (minsLeft != null && minsLeft <= 120) {
+                    " · ${AppStrings.formatDaylightCountdown(minsLeft, city.isDay)}"
+                } else if (city.isDay) {
+                    " · ${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}"
+                } else {
+                    " · ${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}"
+                }
+            } else {
+                ""
+            }
             val rangeLine = "${AppStrings.tr("Feels", "Odczuw.")} ${
                 WeatherFormatters.formatTempShort(city.feelsLikeC, units)
             } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
                 WeatherFormatters.formatTempShort(city.lowC, units)
-            }"
+            }$daylightTag"
             drawFittedText(canvas, condLabel, tx, condBaseline, condPrimaryPaint, innerW, m.sp(15f, 13.5f))
-            drawFittedText(canvas, rangeLine, tx, infoBottomY, subPaint, innerW, m.sp(13f, 12f))
+            drawFittedText(canvas, rangeLine, tx, infoBottomY, subPaint, innerW, m.sp(12.5f, 11.5f))
 
             if (showAdvisory) {
                 val advRect = RectF(tx, rect.bottom - p - advBoxH, rect.right - p, rect.bottom - p)
@@ -1566,11 +1589,30 @@ class OneUiCarSurfaceRenderer(
         }
         val visStatus = AppStrings.visibilityStatus(city.visibilityKm)
         val windDir = AppStrings.windDir(city.windDirection)
+        val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
+        val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
 
-        val windDetail = if (tileW < 175f) {
-            "$windDir · ${AppStrings.tr("G", "P")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+        val windAccent = if (crosswind != null) theme.warnStatus else theme.textPrimary
+        val windDetail = when {
+            crosswind != null -> "${crosswind.first} · ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+            tileW < 175f -> "$windDir · ${AppStrings.tr("G", "P")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+            else -> "$windDir · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+        }
+
+        val humidityAccent = when {
+            windshield == null -> theme.textPrimary
+            windshield.second -> theme.warnStatus
+            else -> theme.rainAccent
+        }
+        val pressureArrow = when (city.pressureTrend) {
+            "Rising" -> "↗"
+            "Falling" -> "↘"
+            else -> "→"
+        }
+        val humidityDetail = if (windshield != null) {
+            "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
         } else {
-            "$windDir · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+            "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)} · ${city.pressureHpa}$pressureArrow"
         }
 
         val tiles = listOf(
@@ -1580,12 +1622,12 @@ class OneUiCarSurfaceRenderer(
                 "${AppStrings.tr("Wipers", "Wycieraczki")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
             ) to roadAccent,
             Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to visAccent,
-            Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to theme.textPrimary,
+            Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to windAccent,
             Triple(
                 AppStrings.tr("Humidity", "Wilgotność"),
                 "${city.humidity}%",
-                "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}",
-            ) to theme.textPrimary,
+                humidityDetail,
+            ) to humidityAccent,
         )
 
         tiles.forEachIndexed { idx, (info, accent) ->
@@ -1621,6 +1663,61 @@ class OneUiCarSurfaceRenderer(
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(10.5f, 10f))
         }
+    }
+
+    private fun drawInDriveSafetyBanner(
+        canvas: Canvas,
+        safe: RectF,
+        alert: com.nikarmo.autoweather.data.InDriveSafetyAlert,
+        theme: CarUiTheme,
+    ) {
+        val m = CarMetrics(safe, dpi)
+        val marginX = m.u(12f).coerceIn(8f, 22f)
+        val marginTop = m.u(10f).coerceIn(6f, 18f)
+        val bannerW = (safe.width() - marginX * 2f).coerceAtMost(m.u(560f).coerceAtLeast(280f))
+        val bannerH = m.u(62f).coerceIn(48f, 84f)
+        val left = safe.centerX() - bannerW * 0.5f
+        val top = safe.top + marginTop
+        val rect = RectF(left, top, left + bannerW, top + bannerH)
+        val corner = m.u(16f).coerceIn(12f, 24f)
+
+        val accentColor = when {
+            alert.severity >= 3 -> Color.parseColor("#EF4444")
+            alert.severity == 2 -> Color.parseColor("#F97316")
+            else -> Color.parseColor("#F59E0B")
+        }
+        val bgColor = if (theme.isDark) Color.argb(242, 18, 24, 36) else Color.argb(246, 255, 255, 255)
+        val titleColor = if (theme.isDark) Color.WHITE else Color.parseColor("#0F172A")
+        val detailColor = if (theme.isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = Paint.Style.STROKE
+            strokeWidth = m.u(2.2f).coerceIn(1.8f, 3.5f)
+        }
+        canvas.drawRoundRect(rect, corner, corner, bgPaint)
+        canvas.drawRoundRect(rect, corner, corner, borderPaint)
+
+        // Left severity bar
+        val barW = m.u(5f).coerceIn(4f, 8f)
+        val barRect = RectF(rect.left + m.u(10f), rect.top + m.u(10f), rect.left + m.u(10f) + barW, rect.bottom - m.u(10f))
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+        canvas.drawRoundRect(barRect, barW, barW, barPaint)
+
+        val textX = barRect.right + m.u(10f)
+        val availW = (rect.right - textX - m.u(12f)).coerceAtLeast(60f)
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = titleColor
+            textSize = m.sp(17f, 14f)
+            typeface = boldTypeface
+        }
+        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = detailColor
+            textSize = m.sp(13.5f, 11.5f)
+        }
+        drawFittedText(canvas, alert.title, textX, rect.top + bannerH * 0.44f, titlePaint, availW, m.sp(13f, 11.5f))
+        drawFittedText(canvas, alert.detail, textX, rect.bottom - bannerH * 0.18f, detailPaint, availW, m.sp(11f, 10f))
     }
 
     private fun drawHourlyTile(

@@ -181,6 +181,7 @@ export interface WeatherCityData {
     windDeg: number;
     visibilityKm: number;
     pressureHpa: number;
+    pressureTrend?: 'Rising' | 'Falling' | 'Steady';
     uvIndex: number;
     rainRateMmH: number;
     rainSummaryHeadline: string;
@@ -189,6 +190,10 @@ export interface WeatherCityData {
     wiperRecommendation: WiperSpeed;
     drivingAdvisory: string;
     isDay?: boolean;
+    sunriseTime?: string;
+    sunsetTime?: string;
+    daylightMinutesLeft?: number | null;
+    daylightProgress?: number | null;
   };
   nowcast60m: RainMinutePoint[];
   hourly: HourlyForecastItem[];

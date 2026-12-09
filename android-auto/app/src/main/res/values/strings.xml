@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Auto Weather</string>
     <string name="widget_description">Live temperature, road conditions, 60-min rain &amp; air quality</string>
+    <string name="widget_compact_label">Auto Weather (4×1)</string>
+    <string name="widget_compact_description">Minimalist 4×1 strip: temperature, weather icon &amp; road/rain alert</string>
 </resources>

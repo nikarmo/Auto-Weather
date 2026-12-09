@@ -439,4 +439,45 @@ object AppStrings {
             else -> "Miejsce"
         }
     }
+
+    fun pressureTrendLabel(trend: String): String = when (trend) {
+        "Rising" -> tr("↗ Rising", "↗ Rośnie")
+        "Falling" -> tr("↘ Falling", "↘ Spada")
+        else -> tr("→ Steady", "→ Stabilne")
+    }
+
+    fun crosswindAlert(gustKmh: Int): Pair<String, Boolean>? = when {
+        gustKmh >= 60 -> tr("Strong crosswind!", "Silny wiatr boczny!") to true
+        gustKmh >= 45 -> tr("Crosswind gusts", "Wiatr boczny") to false
+        else -> null
+    }
+
+    fun windshieldRisk(tempC: Int, dewPointC: Int, humidity: Int): Pair<String, Boolean>? {
+        val spread = tempC - dewPointC
+        return when {
+            tempC <= 1 && (humidity >= 85 || spread <= 2) ->
+                tr("Windshield frost risk", "Ryzyko szronu szyb") to true
+            spread <= 2 || (humidity >= 88 && tempC <= 14) ->
+                tr("Fogging risk", "Parowanie szyb") to true
+            spread <= 4 && humidity >= 78 ->
+                tr("Mild fogging", "Możliwe parowanie") to false
+            else -> null
+        }
+    }
+
+    fun formatDaylightCountdown(minutesLeft: Int, isDay: Boolean): String {
+        val safeMin = minutesLeft.coerceAtLeast(0)
+        val hours = safeMin / 60
+        val mins = safeMin % 60
+        val dur = when {
+            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+            hours > 0 -> "${hours}h"
+            else -> "${mins}m"
+        }
+        return if (isDay) {
+            tr("Sunset in $dur", "Zachód za $dur")
+        } else {
+            tr("Sunrise in $dur", "Świt za $dur")
+        }
+    }
 }

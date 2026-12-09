@@ -134,6 +134,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val customGeminiApiKey by MockWeatherRepository.customGeminiApiKey.collectAsState()
     val dynamicAppIconEnabled by MockWeatherRepository.dynamicAppIconEnabled.collectAsState()
     val backgroundAlertsEnabled by MockWeatherRepository.backgroundAlertsEnabled.collectAsState()
+    val inDriveVoiceAlertsEnabled by MockWeatherRepository.inDriveVoiceAlertsEnabled.collectAsState()
     val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
     val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
@@ -466,6 +467,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     customGeminiApiKey = customGeminiApiKey,
                     dynamicAppIconEnabled = dynamicAppIconEnabled,
                     backgroundAlertsEnabled = backgroundAlertsEnabled,
+                    inDriveVoiceAlertsEnabled = inDriveVoiceAlertsEnabled,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
@@ -474,6 +476,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
                     onToggleDynamicAppIcon = { MockWeatherRepository.setDynamicAppIconEnabled(it) },
                     onToggleBackgroundAlerts = { handleToggleBackgroundAlerts(it) },
+                    onToggleInDriveVoiceAlerts = { MockWeatherRepository.setInDriveVoiceAlertsEnabled(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
                     onSaveGeminiApiKey = { MockWeatherRepository.setGeminiApiKey(it) },

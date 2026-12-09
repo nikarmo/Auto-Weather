@@ -30,7 +30,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Auto Weather"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -41,7 +41,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text=""
-                android:textColor="#B3CBD5E1"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -54,7 +54,7 @@
             android:contentDescription="Refresh weather"
             android:padding="6dp"
             android:src="@drawable/ic_refresh"
-            android:tint="#E2E8F0" />
+            android:tint="@color/widget_icon_tint" />
     </LinearLayout>
 
     <!-- Middle hero row: Temperature + Condition/Hi-Lo + Weather Icon -->
@@ -73,7 +73,7 @@
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
             android:text="--°"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/widget_text_primary"
             android:textSize="36sp"
             android:textStyle="bold" />
 
@@ -91,7 +91,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text=""
-                android:textColor="#F8FAFC"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -102,7 +102,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text=""
-                android:textColor="#B3CBD5E1"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -120,7 +120,7 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginBottom="6dp"
-        android:background="#1FFFFFFF"
+        android:background="@color/widget_divider"
         android:contentDescription="@null" />
 
     <!-- Bottom section: Road + Wipers & 60m Rain + Air Quality -->
@@ -131,7 +131,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text=""
-        android:textColor="#FDE68A"
+        android:textColor="@color/widget_accent_road"
         android:textSize="11.5sp"
         android:textStyle="bold" />
 
@@ -159,7 +159,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text=""
-            android:textColor="#CBD5E1"
+            android:textColor="@color/widget_text_secondary"
             android:textSize="11sp" />
 
         <TextView
@@ -169,7 +169,7 @@
             android:layout_marginStart="6dp"
             android:maxLines="1"
             android:text=""
-            android:textColor="#80CBD5E1"
+            android:textColor="@color/widget_text_muted"
             android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

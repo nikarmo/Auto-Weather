@@ -6,6 +6,8 @@ import {
   Navigation,
   ChevronRight,
   AlertTriangle,
+  Sunrise,
+  Sunset,
 } from 'lucide-react';
 import type {
   AutoView,
@@ -379,59 +381,161 @@ export function DashboardView({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>{tr('Visibility', 'Widoczność')}</span>
-                </div>
-                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {formatDistance(current.visibilityKm, units)}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {translateVisibilityStatus(current.visibilityKm)}
-                </div>
-              </div>
+            {(() => {
+              const crosswind =
+                current.windGustKmh >= 60
+                  ? { label: tr('Strong crosswind!', 'Silny wiatr boczny!'), high: true }
+                  : current.windGustKmh >= 45
+                    ? { label: tr('Crosswind gusts', 'Wiatr boczny'), high: false }
+                    : null;
+              const spread = current.tempC - current.dewPointC;
+              const windshield =
+                current.tempC <= 1 && (current.humidity >= 85 || spread <= 2)
+                  ? { label: tr('Windshield frost risk', 'Ryzyko szronu szyb'), high: true }
+                  : spread <= 2 || (current.humidity >= 88 && current.tempC <= 14)
+                    ? { label: tr('Fogging risk', 'Parowanie szyb'), high: true }
+                    : spread <= 4 && current.humidity >= 78
+                      ? { label: tr('Mild fogging', 'Możliwe parowanie'), high: false }
+                      : null;
+              const pressureTrendText =
+                current.pressureTrend === 'Rising'
+                  ? tr('↗ Rising', '↗ Rośnie')
+                  : current.pressureTrend === 'Falling'
+                    ? tr('↘ Falling', '↘ Spada')
+                    : tr('→ Steady', '→ Stabilne');
+              const isDay = current.isDay !== false;
+              const minsLeft = current.daylightMinutesLeft;
+              const daylightCountdown =
+                typeof minsLeft === 'number'
+                  ? (() => {
+                      const safeMin = Math.max(0, Math.round(minsLeft));
+                      const h = Math.floor(safeMin / 60);
+                      const m = safeMin % 60;
+                      const dur = h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                      return isDay
+                        ? tr(`Sunset in ${dur}`, `Zachód za ${dur}`)
+                        : tr(`Sunrise in ${dur}`, `Świt za ${dur}`);
+                    })()
+                  : '';
+              const daylightProgress =
+                typeof current.daylightProgress === 'number'
+                  ? Math.max(0, Math.min(1, current.daylightProgress))
+                  : null;
+              const coldDuskWarn =
+                isDay && typeof minsLeft === 'number' && minsLeft <= 60 && current.tempC <= 4;
 
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <Wind className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>{tr('Wind', 'Wiatr')}</span>
-                </div>
-                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {formatSpeed(current.windKmh, units)}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {translateWindDir(current.windDirection)} · {tr('Gusts', 'Porywy')} {formatSpeed(current.windGustKmh, units)}
-                </div>
-              </div>
+              return (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <Eye className={`w-3.5 h-3.5 ${current.visibilityKm < 2 ? 'text-amber-500' : 'text-blue-600 dark:text-sky-400'}`} />
+                        <span>{tr('Visibility', 'Widoczność')}</span>
+                      </div>
+                      <div className={`font-display text-2xl font-semibold tabular-nums ${current.visibilityKm < 2 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
+                        {formatDistance(current.visibilityKm, units)}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {translateVisibilityStatus(current.visibilityKm)}
+                      </div>
+                    </div>
 
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <Droplets className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>{tr('Humidity', 'Wilgotność')}</span>
-                </div>
-                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {current.humidity}%
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {tr('Dew pt', 'Punkt rosy')} {formatTemp(current.dewPointC, units)}
-                </div>
-              </div>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <Wind className={`w-3.5 h-3.5 ${crosswind ? 'text-amber-500' : 'text-blue-600 dark:text-sky-400'}`} />
+                        <span>{tr('Wind', 'Wiatr')}</span>
+                      </div>
+                      <div className={`font-display text-2xl font-semibold tabular-nums ${crosswind ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
+                        {formatSpeed(current.windKmh, units)}
+                      </div>
+                      <div className={`text-xs tabular-nums ${crosswind ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {crosswind
+                          ? `${crosswind.label} · ${formatSpeed(current.windGustKmh, units)}`
+                          : `${translateWindDir(current.windDirection)} · ${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`}
+                      </div>
+                    </div>
 
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                  <span>{tr('Pressure', 'Ciśnienie')}</span>
-                </div>
-                <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {current.pressureHpa}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  hPa · {current.pressureHpa < 1005 ? tr('Falling', 'Spada') : tr('Steady', 'Stabilne')}
-                </div>
-              </div>
-            </div>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <Droplets className={`w-3.5 h-3.5 ${windshield?.high ? 'text-amber-500' : 'text-blue-600 dark:text-sky-400'}`} />
+                        <span>{tr('Humidity', 'Wilgotność')}</span>
+                      </div>
+                      <div className={`font-display text-2xl font-semibold tabular-nums ${windshield?.high ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
+                        {current.humidity}%
+                      </div>
+                      <div className={`text-xs tabular-nums ${windshield?.high ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {windshield
+                          ? `${windshield.label} · ${formatTemp(current.dewPointC, units)}`
+                          : `${tr('Dew pt', 'Punkt rosy')} ${formatTemp(current.dewPointC, units)}`}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                        <span>{tr('Pressure', 'Ciśnienie')}</span>
+                      </div>
+                      <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                        {current.pressureHpa}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        hPa · {pressureTrendText}
+                      </div>
+                    </div>
+                  </div>
+
+                  {current.sunriseTime && current.sunsetTime && (
+                    <div className="mt-4 pt-3.5 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-col gap-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-500 dark:text-slate-400">
+                          {tr('Daylight', 'Światło dzienne')}
+                        </span>
+                        {daylightCountdown && (
+                          <span className={`font-semibold tabular-nums ${isDay ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-sky-400'}`}>
+                            {daylightCountdown}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10">
+                        {daylightProgress !== null && (
+                          <>
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-orange-500"
+                              style={{ width: `${Math.max(4, Math.round(daylightProgress * 100))}%` }}
+                            />
+                            <span
+                              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-amber-300 ring-2 ring-amber-500/40"
+                              style={{ left: `${Math.max(2, Math.min(98, Math.round(daylightProgress * 100)))}%` }}
+                            />
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Sunrise className="w-3.5 h-3.5 text-amber-500" />
+                          {tr('Sunrise', 'Wschód')} {current.sunriseTime}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          {tr('Sunset', 'Zachód')} {current.sunsetTime}
+                          <Sunset className="w-3.5 h-3.5 text-orange-500" />
+                        </span>
+                      </div>
+
+                      {coldDuskWarn && (
+                        <div className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                          {tr(
+                            'Fast road cooling expected after sunset — watch for slick spots.',
+                            'Po zachodzie możliwy szybki spadek temp. nawierzchni — uwaga na śliskość.',
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
 
           {/* Compact Next 6 Hours Rain Glance Card */}

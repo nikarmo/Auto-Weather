@@ -163,6 +163,19 @@ object GeminiVoiceBriefingManager {
         }
     }
 
+    /**
+     * Speaks a short 1-sentence safety alert directly via device TTS using car navigation-guidance
+     * audio ducking. Skips cleanly if a full briefing is already loading or speaking.
+     */
+    fun speakShortAlert(context: Context, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _state.value != BriefingState.IDLE) return
+        val appCtx = context.applicationContext
+        scope.launch {
+            speakWithDeviceTts(appCtx, clean, onFeedback = null)
+        }
+    }
+
     fun stop() {
         activeJob?.cancel()
         activeJob = null

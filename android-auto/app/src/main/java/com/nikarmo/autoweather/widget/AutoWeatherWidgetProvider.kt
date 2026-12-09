@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
@@ -42,16 +43,53 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 val ids = mgr.getAppWidgetIds(
                     ComponentName(appCtx, AutoWeatherWidgetProvider::class.java)
                 )
-                if (ids.isEmpty()) return
-                val city = MockWeatherRepository.selectedCity.value
-                val units = MockWeatherRepository.units.value
-                val views = buildRemoteViews(appCtx, city, units)
-                for (id in ids) {
-                    mgr.updateAppWidget(id, views)
+                if (ids.isNotEmpty()) {
+                    val city = MockWeatherRepository.selectedCity.value
+                    val units = MockWeatherRepository.units.value
+                    val views = buildRemoteViews(appCtx, city, units)
+                    for (id in ids) {
+                        mgr.updateAppWidget(id, views)
+                    }
                 }
+                AutoWeatherCompactWidgetProvider.updateAllCompactWidgets(appCtx)
             } catch (_: Throwable) {
                 // Keep widget updates resilient across launcher restarts
             }
+        }
+
+        internal fun isSystemDark(context: Context): Boolean {
+            val uiMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            return uiMode == Configuration.UI_MODE_NIGHT_YES
+        }
+
+        internal fun resolveRoadRainStatus(context: Context, city: WeatherCityData): Pair<String, Int> {
+            val isDark = isSystemDark(context)
+            val topImgw = city.imgwWarnings.maxByOrNull { it.level }
+            val text = if (topImgw != null) {
+                "IMGW ${topImgw.level}° · ${topImgw.event} · ${AppStrings.roadCondition(city.roadCondition)}"
+            } else {
+                val roadLabel = AppStrings.tr("Road", "Droga")
+                val rainHeadline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+                "$roadLabel: ${AppStrings.roadCondition(city.roadCondition)} · $rainHeadline"
+            }
+            val color = if (isDark) {
+                when {
+                    topImgw != null && topImgw.level >= 3 -> Color.parseColor("#F87171")
+                    topImgw != null -> Color.parseColor("#FBBF24")
+                    city.roadCondition == "Icy" || city.roadCondition == "Snowy" -> Color.parseColor("#93C5FD")
+                    city.roadCondition == "Standing Water" || city.roadCondition == "Wet" -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#FDE68A")
+                }
+            } else {
+                when {
+                    topImgw != null && topImgw.level >= 3 -> Color.parseColor("#DC2626")
+                    topImgw != null -> Color.parseColor("#D97706")
+                    city.roadCondition == "Icy" || city.roadCondition == "Snowy" -> Color.parseColor("#1D4ED8")
+                    city.roadCondition == "Standing Water" || city.roadCondition == "Wet" -> Color.parseColor("#0284C7")
+                    else -> Color.parseColor("#B45309")
+                }
+            }
+            return text to color
         }
 
         private fun buildRemoteViews(
@@ -93,22 +131,8 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             )
 
             // Road + 60-min rain headline (or IMGW warning priority)
-            val topImgw = city.imgwWarnings.maxByOrNull { it.level }
-            val roadRainText = if (topImgw != null) {
-                "IMGW ${topImgw.level}° · ${topImgw.event} · ${AppStrings.roadCondition(city.roadCondition)}"
-            } else {
-                val roadLabel = AppStrings.tr("Road", "Droga")
-                val rainHeadline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
-                "$roadLabel: ${AppStrings.roadCondition(city.roadCondition)} · $rainHeadline"
-            }
+            val (roadRainText, roadColor) = resolveRoadRainStatus(context, city)
             views.setTextViewText(R.id.widget_road_rain, roadRainText)
-            val roadColor = when {
-                topImgw != null && topImgw.level >= 3 -> Color.parseColor("#F87171")
-                topImgw != null -> Color.parseColor("#FBBF24")
-                city.roadCondition == "Icy" || city.roadCondition == "Snowy" -> Color.parseColor("#93C5FD")
-                city.roadCondition == "Standing Water" || city.roadCondition == "Wet" -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#FDE68A")
-            }
             views.setTextColor(R.id.widget_road_rain, roadColor)
 
             // Air Quality + updated time
@@ -161,7 +185,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun iconResForCondition(condition: WeatherCondition, isDay: Boolean): Int {
+        internal fun iconResForCondition(condition: WeatherCondition, isDay: Boolean): Int {
             return when (condition) {
                 WeatherCondition.CLEAR -> if (isDay) R.drawable.ic_weather_sun else R.drawable.ic_weather_moon
                 WeatherCondition.PARTLY_CLOUDY -> if (isDay) R.drawable.ic_weather_partly_cloudy else R.drawable.ic_weather_partly_cloudy_night

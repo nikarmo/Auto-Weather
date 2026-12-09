@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="oneui_bg_dark">#090C11</color>
-    <color name="oneui_surface_dark">#151A23</color>
-    <color name="oneui_blue_primary">#2563EB</color>
-    <color name="oneui_blue_dark">#1D4ED8</color>
+    <color name="oneui_bg_dark">#0A0D14</color>
+    <color name="oneui_blue_primary">#0381FE</color>
+    <color name="oneui_blue_dark">#0266CC</color>
     <color name="oneui_sky_accent">#38BDF8</color>
-    <color name="oneui_amber_alert">#F59E0B</color>
+
+    <color name="widget_text_primary">#0F172A</color>
+    <color name="widget_text_secondary">#475569</color>
+    <color name="widget_text_muted">#64748B</color>
+    <color name="widget_divider">#1A0F172A</color>
+    <color name="widget_icon_tint">#334155</color>
+    <color name="widget_accent_road">#B45309</color>
 </resources>

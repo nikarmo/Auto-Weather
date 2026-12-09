@@ -33,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -750,6 +752,9 @@ fun MobileNowTab(
                 )
             }
 
+            val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
+            val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -760,15 +765,21 @@ fun MobileNowTab(
                     value = WeatherFormatters.formatDistance(city.visibilityKm, units),
                     subtext = AppStrings.visibilityStatus(city.visibilityKm),
                     palette = palette,
-                    icon = { EyeGlyph(palette.accentSky) },
+                    accentColor = if (city.visibilityKm < 2.0) palette.accentAmber else null,
+                    icon = { EyeGlyph(if (city.visibilityKm < 2.0) palette.accentAmber else palette.accentSky) },
                 )
                 DrivingMetricTile(
                     modifier = Modifier.weight(1f),
                     label = AppStrings.tr("Wind", "Wiatr"),
                     value = WeatherFormatters.formatSpeed(city.windKmh, units),
-                    subtext = "${AppStrings.windDir(city.windDirection)} · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}",
+                    subtext = if (crosswind != null) {
+                        "${crosswind.first} · ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+                    } else {
+                        "${AppStrings.windDir(city.windDirection)} · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+                    },
                     palette = palette,
-                    icon = { WindGlyph(palette.accentSky) },
+                    accentColor = if (crosswind != null) palette.accentAmber else null,
+                    icon = { WindGlyph(if (crosswind != null) palette.accentAmber else palette.accentSky) },
                 )
             }
 
@@ -776,22 +787,142 @@ fun MobileNowTab(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val fogColor = when {
+                    windshield == null -> null
+                    windshield.second -> palette.accentAmber
+                    else -> palette.accentSky
+                }
                 DrivingMetricTile(
                     modifier = Modifier.weight(1f),
                     label = AppStrings.tr("Humidity", "Wilgotność"),
                     value = "${city.humidity}%",
-                    subtext = "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}",
+                    subtext = if (windshield != null) {
+                        "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+                    } else {
+                        "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+                    },
                     palette = palette,
-                    icon = { DropletGlyph(palette.accentSky) },
+                    accentColor = fogColor,
+                    icon = { DropletGlyph(fogColor ?: palette.accentSky) },
                 )
                 DrivingMetricTile(
                     modifier = Modifier.weight(1f),
                     label = AppStrings.tr("Pressure", "Ciśnienie"),
                     value = "${city.pressureHpa} hPa",
-                    subtext = if (city.pressureHpa < 1005) AppStrings.tr("Falling", "Spada") else AppStrings.tr("Steady", "Stabilne"),
+                    subtext = AppStrings.pressureTrendLabel(city.pressureTrend),
                     palette = palette,
                     icon = { GaugeGlyph(palette.accentSky) },
                 )
+            }
+
+            if (city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()) {
+                val daylightCountdown = city.daylightMinutesLeft?.let {
+                    AppStrings.formatDaylightCountdown(it, city.isDay)
+                }.orEmpty()
+                val progress = city.daylightProgress?.coerceIn(0f, 1f)
+                val coldDuskWarning = city.isDay &&
+                    city.daylightMinutesLeft != null &&
+                    city.daylightMinutesLeft <= 60 &&
+                    city.tempC <= 4
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.slotBg)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = AppStrings.tr("Daylight", "Światło dzienne"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary,
+                        )
+                        if (daylightCountdown.isNotEmpty()) {
+                            Text(
+                                text = daylightCountdown,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (city.isDay) palette.accentAmber else palette.accentSky,
+                            )
+                        }
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(14.dp),
+                    ) {
+                        val trackY = size.height * 0.5f
+                        val trackH = 5.dp.toPx()
+                        val trackColor = if (palette.isDark) Color(0x3394A3B8) else Color(0x261E293B)
+                        drawRoundRect(
+                            color = trackColor,
+                            topLeft = Offset(0f, trackY - trackH * 0.5f),
+                            size = Size(size.width, trackH),
+                            cornerRadius = CornerRadius(trackH, trackH),
+                        )
+                        if (progress != null) {
+                            val fillW = (size.width * progress).coerceAtLeast(trackH)
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFF97316))
+                                ),
+                                topLeft = Offset(0f, trackY - trackH * 0.5f),
+                                size = Size(fillW, trackH),
+                                cornerRadius = CornerRadius(trackH, trackH),
+                            )
+                            val dotX = (size.width * progress).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+                            drawCircle(
+                                color = Color(0x55FBBF24),
+                                radius = 7.dp.toPx(),
+                                center = Offset(dotX, trackY),
+                            )
+                            drawCircle(
+                                color = Color(0xFFFDE68A),
+                                radius = 4.2.dp.toPx(),
+                                center = Offset(dotX, trackY),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${AppStrings.tr("Sunrise", "Wschód")} ${city.sunriseTime}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "${AppStrings.tr("Sunset", "Zachód")} ${city.sunsetTime}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                        )
+                    }
+
+                    if (coldDuskWarning) {
+                        Text(
+                            text = AppStrings.tr(
+                                "Fast road cooling expected after sunset — watch for slick spots.",
+                                "Po zachodzie możliwy szybki spadek temp. nawierzchni — uwaga na śliskość.",
+                            ),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.accentAmber,
+                        )
+                    }
+                }
             }
         }
 
@@ -891,6 +1022,7 @@ private fun DrivingMetricTile(
     value: String,
     subtext: String,
     palette: MobilePalette,
+    accentColor: Color? = null,
     icon: @Composable () -> Unit,
 ) {
     Column(
@@ -917,13 +1049,14 @@ private fun DrivingMetricTile(
             text = value,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.textPrimary,
+            color = accentColor ?: palette.textPrimary,
             maxLines = 1,
         )
         Text(
             text = subtext,
             fontSize = 11.sp,
-            color = palette.textMuted,
+            fontWeight = if (accentColor != null) FontWeight.Medium else FontWeight.Normal,
+            color = accentColor ?: palette.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
