@@ -961,10 +961,10 @@ object LiveWeatherApiClient {
             append("https://api.open-meteo.com/v1/forecast")
             append("?latitude=").append(String.format(Locale.US, "%.4f", baseCity.lat))
             append("&longitude=").append(String.format(Locale.US, "%.4f", baseCity.lng))
-            append("&timezone=auto&forecast_days=7&past_hours=6")
-            append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility")
+            append("&timezone=auto&forecast_days=7&past_hours=12")
+            append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,is_day")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
-            append("&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m")
+            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day")
             append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max")
         }
 
@@ -988,6 +988,7 @@ object LiveWeatherApiClient {
         val windGustKmh = cur.optDouble("wind_gusts_10m", max(windKmh + 8.0, windKmh * 1.35)).roundToInt()
         val windDeg = cur.optDouble("wind_direction_10m", 225.0)
         val visibilityKm = (cur.optDouble("visibility", 10000.0) / 1000.0).coerceIn(0.2, 30.0)
+        val isDay = cur.optInt("is_day", 1) == 1
         val (condition, condLabel) = mapWmoCode(cur.optInt("weather_code", 3))
 
         // Interpolate 15-min precipitation into 12x 5-minute points (Now .. +55m)
@@ -1027,6 +1028,9 @@ object LiveWeatherApiClient {
         val hrProb = hr.optJSONArray("precipitation_probability") ?: JSONArray()
         val hrCodes = hr.optJSONArray("weather_code") ?: JSONArray()
         val hrWind = hr.optJSONArray("wind_speed_10m") ?: JSONArray()
+        val hrHumidity = hr.optJSONArray("relative_humidity_2m") ?: JSONArray()
+        val hrDewPoint = hr.optJSONArray("dew_point_2m") ?: JSONArray()
+        val hrIsDay = hr.optJSONArray("is_day") ?: JSONArray()
 
         var startHrIdx = 0
         for (i in 0 until hrTimes.length()) {
@@ -1132,16 +1136,23 @@ object LiveWeatherApiClient {
             )
         }
 
-        var pastRain1h = 0.0
-        var pastRain3h = 0.0
-        var pastRain6h = 0.0
-        for (hBack in 1..6) {
-            val pIdx = startHrIdx - hBack
-            if (pIdx < 0 || pIdx >= hrPrecip.length()) break
-            val mm = max(0.0, hrPrecip.optDouble(pIdx, 0.0))
-            if (hBack <= 1) pastRain1h += mm
-            if (hBack <= 3) pastRain3h += mm
-            pastRain6h += mm
+        var surfaceFilmMm = 0.0
+        val pastStart = (startHrIdx - 12).coerceAtLeast(0)
+        for (pIdx in pastStart until startHrIdx) {
+            if (pIdx >= hrPrecip.length()) break
+            val precipMm = max(0.0, hrPrecip.optDouble(pIdx, 0.0))
+            val hTemp = hrTemps.optDouble(pIdx, tempC.toDouble())
+            val hRh = hrHumidity.optDouble(pIdx, humidity.toDouble())
+            val hDew = hrDewPoint.optDouble(pIdx, computeDewPointC(hTemp.roundToInt(), hRh.roundToInt()).toDouble())
+            val hWind = hrWind.optDouble(pIdx, windKmh.toDouble())
+            val hIsDay = hrIsDay.optInt(pIdx, if (isDay) 1 else 0) == 1
+            val hCode = hrCodes.optInt(pIdx, 3)
+
+            if (precipMm > 0.0) {
+                surfaceFilmMm = min(2.5, surfaceFilmMm + precipMm)
+            }
+            val evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode)
+            surfaceFilmMm = max(0.0, surfaceFilmMm - evapMm)
         }
 
         val road = deriveRoadCondition(
@@ -1149,10 +1160,10 @@ object LiveWeatherApiClient {
             peak60m = peak60m,
             tempC = tempC,
             condition = condition,
-            pastRain1h = pastRain1h,
-            pastRain3h = pastRain3h,
-            pastRain6h = pastRain6h,
+            surfaceFilmMm = surfaceFilmMm,
             humidity = humidity,
+            dewPointC = dewPointC,
+            isDay = isDay,
         )
         val (headline, subtext) = deriveRainHeadline(nowcast60m, baseCity.name, condition, visibilityKm)
 
@@ -2119,35 +2130,71 @@ object LiveWeatherApiClient {
         }
     }
 
+    private fun computeHourlyEvapMm(
+        tempC: Double,
+        humidity: Double,
+        dewPointC: Double,
+        windKmh: Double,
+        isDay: Boolean,
+        weatherCode: Int,
+    ): Double {
+        val tempFactor = when {
+            tempC <= 0.0 -> 0.02
+            tempC <= 5.0 -> 0.02 + tempC * 0.014
+            tempC <= 15.0 -> 0.09 + (tempC - 5.0) * 0.026
+            else -> (0.35 + (tempC - 15.0) * 0.045).coerceAtMost(0.95)
+        }
+        val spread = (tempC - dewPointC).coerceAtLeast(0.0)
+        val baseRhFactor = ((100.0 - humidity.coerceIn(10.0, 100.0)) / 45.0).coerceIn(0.12, 1.35)
+        val rhFactor = when {
+            humidity >= 95.0 || spread <= 1.0 -> 0.10
+            spread <= 2.0 -> baseRhFactor * 0.45
+            spread <= 4.0 -> baseRhFactor * 0.75
+            else -> baseRhFactor
+        }
+        val sunFactor = if (!isDay) {
+            0.35
+        } else {
+            when {
+                weatherCode == 0 -> 1.65
+                weatherCode == 1 || weatherCode == 2 -> 1.25
+                else -> 0.70
+            }
+        }
+        val windFactor = (0.65 + windKmh.coerceAtLeast(0.0) * 0.025).coerceIn(0.65, 1.60)
+        return tempFactor * rhFactor * sunFactor * windFactor
+    }
+
     private fun deriveRoadCondition(
         curRate: Double,
         peak60m: Double,
         tempC: Int = 10,
         condition: WeatherCondition = WeatherCondition.CLOUDY,
-        pastRain1h: Double = 0.0,
-        pastRain3h: Double = 0.0,
-        pastRain6h: Double = 0.0,
+        surfaceFilmMm: Double = 0.0,
         humidity: Int = 70,
+        dewPointC: Int = tempC - 5,
+        isDay: Boolean = true,
     ): String {
         val eff = max(curRate, peak60m * 0.75)
         val isLiquidPrecip = condition == WeatherCondition.DRIZZLE ||
             condition == WeatherCondition.RAIN ||
             condition == WeatherCondition.HEAVY_RAIN ||
             condition == WeatherCondition.THUNDERSTORM
-        val slowDry = tempC <= 8 || humidity >= 78
-        val recentWet = pastRain1h >= 0.2 || pastRain3h >= 0.8 || (pastRain6h >= 2.0 && slowDry)
-        val recentDamp = pastRain1h >= 0.08 || pastRain3h >= 0.1 || (pastRain6h >= 0.3 && slowDry)
+        val dewSpread = tempC - dewPointC
+        val nightCondensation = !isDay && humidity >= 92 && dewSpread <= 1 && tempC <= 6
+        val residualWet = surfaceFilmMm >= 0.45
+        val residualDamp = surfaceFilmMm >= 0.06
         return when {
             condition == WeatherCondition.SLEET -> if (tempC <= 0) "Icy" else "Slushy"
             condition == WeatherCondition.SNOW -> "Snowy"
             condition == WeatherCondition.FOG && tempC <= 0 -> "Icy"
-            tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || recentWet || recentDamp) -> "Icy"
+            tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || residualWet || residualDamp || nightCondensation) -> "Icy"
             eff >= 7.0 -> "Standing Water"
             eff >= 1.8 || condition == WeatherCondition.HEAVY_RAIN || condition == WeatherCondition.THUNDERSTORM -> "Wet"
             eff >= 0.8 && condition == WeatherCondition.RAIN -> "Wet"
-            recentWet && (slowDry || pastRain1h >= 0.2) -> "Wet"
+            residualWet -> "Wet"
             eff >= 0.08 || condition == WeatherCondition.DRIZZLE || condition == WeatherCondition.RAIN -> "Damp"
-            recentWet || recentDamp -> "Damp"
+            residualDamp || nightCondensation -> "Damp"
             condition == WeatherCondition.FOG && tempC <= 2 -> "Damp"
             else -> "Dry"
         }

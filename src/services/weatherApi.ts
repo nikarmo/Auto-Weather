@@ -165,15 +165,49 @@ function mapGoogleWeatherType(
   return { condition, label: pretty || translateCondition(condition, fallback) };
 }
 
+function computeHourlyEvapMm(
+  tempC: number,
+  humidity: number,
+  dewPointC: number,
+  windKmh: number,
+  isDay: boolean,
+  weatherCode: number
+): number {
+  let tempFactor: number;
+  if (tempC <= 0) tempFactor = 0.02;
+  else if (tempC <= 5) tempFactor = 0.02 + tempC * 0.014;
+  else if (tempC <= 15) tempFactor = 0.09 + (tempC - 5) * 0.026;
+  else tempFactor = Math.min(0.95, 0.35 + (tempC - 15) * 0.045);
+
+  const spread = Math.max(0, tempC - dewPointC);
+  const clampedRh = Math.min(100, Math.max(10, humidity));
+  const baseRhFactor = Math.min(1.35, Math.max(0.12, (100 - clampedRh) / 45));
+  let rhFactor = baseRhFactor;
+  if (humidity >= 95 || spread <= 1.0) rhFactor = 0.1;
+  else if (spread <= 2.0) rhFactor = baseRhFactor * 0.45;
+  else if (spread <= 4.0) rhFactor = baseRhFactor * 0.75;
+
+  const sunFactor = !isDay
+    ? 0.35
+    : weatherCode === 0
+    ? 1.65
+    : weatherCode === 1 || weatherCode === 2
+    ? 1.25
+    : 0.7;
+
+  const windFactor = Math.min(1.6, Math.max(0.65, 0.65 + Math.max(0, windKmh) * 0.025));
+  return tempFactor * rhFactor * sunFactor * windFactor;
+}
+
 function deriveRoadCondition(
   rainMmH: number,
   peak60m: number,
   tempC = 10,
   condition: WeatherCondition = 'cloudy',
-  pastRain1h = 0,
-  pastRain3h = 0,
-  pastRain6h = 0,
-  humidity = 70
+  surfaceFilmMm = 0,
+  humidity = 70,
+  dewPointC = tempC - 5,
+  isDay = true
 ): RoadCondition {
   const eff = Math.max(rainMmH, peak60m * 0.75);
   const isLiquidPrecip =
@@ -181,19 +215,20 @@ function deriveRoadCondition(
     condition === 'rain' ||
     condition === 'heavy-rain' ||
     condition === 'thunderstorm';
-  const slowDry = tempC <= 8 || humidity >= 78;
-  const recentWet = pastRain1h >= 0.2 || pastRain3h >= 0.8 || (pastRain6h >= 2.0 && slowDry);
-  const recentDamp = pastRain1h >= 0.08 || pastRain3h >= 0.1 || (pastRain6h >= 0.3 && slowDry);
+  const dewSpread = tempC - dewPointC;
+  const nightCondensation = !isDay && humidity >= 92 && dewSpread <= 1 && tempC <= 6;
+  const residualWet = surfaceFilmMm >= 0.45;
+  const residualDamp = surfaceFilmMm >= 0.06;
   if (condition === 'sleet') return tempC <= 0 ? 'Icy' : 'Slushy';
   if (condition === 'snow') return 'Snowy';
   if (condition === 'fog' && tempC <= 0) return 'Icy';
-  if (tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || recentWet || recentDamp)) return 'Icy';
+  if (tempC <= 0 && (eff >= 0.08 || isLiquidPrecip || residualWet || residualDamp || nightCondensation)) return 'Icy';
   if (eff >= 7.0) return 'Standing Water';
   if (eff >= 1.8 || condition === 'heavy-rain' || condition === 'thunderstorm') return 'Wet';
   if (eff >= 0.8 && condition === 'rain') return 'Wet';
-  if (recentWet && (slowDry || pastRain1h >= 0.2)) return 'Wet';
+  if (residualWet) return 'Wet';
   if (eff >= 0.08 || condition === 'drizzle' || condition === 'rain') return 'Damp';
-  if (recentWet || recentDamp) return 'Damp';
+  if (residualDamp || nightCondensation) return 'Damp';
   if (condition === 'fog' && tempC <= 2) return 'Damp';
   return 'Dry';
 }
@@ -310,10 +345,13 @@ function normalizeOpenMeteo(
     time?: string[];
     temperature_2m?: number[];
     apparent_temperature?: number[];
+    relative_humidity_2m?: number[];
+    dew_point_2m?: number[];
     precipitation_probability?: number[];
     precipitation?: number[];
     weather_code?: number[];
     wind_speed_10m?: number[];
+    is_day?: number[];
   };
   const dy = (raw.daily || {}) as {
     time?: string[];
@@ -335,6 +373,7 @@ function normalizeOpenMeteo(
   const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
   const pressureHpa = Math.round(Number(cur.surface_pressure ?? 1013));
   const uvIndex = Math.round(Number(cur.uv_index ?? 1));
+  const isDay = Number(cur.is_day ?? 1) === 1;
   const wmo = mapWmoCode(Number(cur.weather_code ?? 3));
 
   // Build 13 points (0..60m in 5-min steps) by linearly interpolating 15-minute precipitation
@@ -453,16 +492,23 @@ function normalizeOpenMeteo(
     };
   });
 
-  let pastRain1h = 0;
-  let pastRain3h = 0;
-  let pastRain6h = 0;
-  for (let hBack = 1; hBack <= 6; hBack++) {
-    const pIdx = startHrIdx - hBack;
-    if (pIdx < 0 || pIdx >= (hr.precipitation?.length ?? 0)) break;
-    const mm = Math.max(0, Number(hr.precipitation?.[pIdx] ?? 0));
-    if (hBack <= 1) pastRain1h += mm;
-    if (hBack <= 3) pastRain3h += mm;
-    pastRain6h += mm;
+  let surfaceFilmMm = 0;
+  const pastStart = Math.max(0, startHrIdx - 12);
+  for (let pIdx = pastStart; pIdx < startHrIdx; pIdx++) {
+    if (pIdx >= (hr.precipitation?.length ?? 0)) break;
+    const precipMm = Math.max(0, Number(hr.precipitation?.[pIdx] ?? 0));
+    const hTemp = Number(hr.temperature_2m?.[pIdx] ?? tempC);
+    const hRh = Number(hr.relative_humidity_2m?.[pIdx] ?? humidity);
+    const hDew = Number(hr.dew_point_2m?.[pIdx] ?? computeDewPointC(Math.round(hTemp), Math.round(hRh)));
+    const hWind = Number(hr.wind_speed_10m?.[pIdx] ?? windKmh);
+    const hIsDay = Number(hr.is_day?.[pIdx] ?? (isDay ? 1 : 0)) === 1;
+    const hCode = Number(hr.weather_code?.[pIdx] ?? 3);
+
+    if (precipMm > 0) {
+      surfaceFilmMm = Math.min(2.5, surfaceFilmMm + precipMm);
+    }
+    const evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode);
+    surfaceFilmMm = Math.max(0, surfaceFilmMm - evapMm);
   }
 
   const roadCondition = deriveRoadCondition(
@@ -470,10 +516,10 @@ function normalizeOpenMeteo(
     peak60m,
     tempC,
     wmo.condition,
-    pastRain1h,
-    pastRain3h,
-    pastRain6h,
-    humidity
+    surfaceFilmMm,
+    humidity,
+    dewPointC,
+    isDay
   );
   const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition, visibilityKm);
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
@@ -1230,16 +1276,16 @@ async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<st
   url.searchParams.set('longitude', lng.toFixed(4));
   url.searchParams.set('timezone', 'auto');
   url.searchParams.set('forecast_days', '7');
-  url.searchParams.set('past_hours', '6');
+  url.searchParams.set('past_hours', '12');
   url.searchParams.set(
     'current',
-    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index'
+    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index,is_day'
   );
   url.searchParams.set('minutely_15', 'precipitation,weather_code');
   url.searchParams.set('forecast_minutely_15', '8');
   url.searchParams.set(
     'hourly',
-    'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility'
+    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
   );
   url.searchParams.set(
     'daily',
@@ -1312,9 +1358,8 @@ function applyImgwStationOverlay(
     liveTemp,
     updatedCondition,
     0,
-    0,
-    0,
-    liveHumidity
+    liveHumidity,
+    computeDewPointC(liveTemp, liveHumidity)
   );
   const updatedRoad: RoadCondition =
     derivedRoad === 'Dry' && base.current.roadCondition !== 'Dry'

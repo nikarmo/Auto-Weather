@@ -817,7 +817,7 @@ async function startServer() {
         url.searchParams.set('longitude', lng.toFixed(4));
         url.searchParams.set('timezone', 'auto');
         url.searchParams.set('forecast_days', '7');
-        url.searchParams.set('past_hours', '6');
+        url.searchParams.set('past_hours', '12');
         url.searchParams.set(
           'current',
           [
@@ -834,13 +834,14 @@ async function startServer() {
             'wind_gusts_10m',
             'visibility',
             'uv_index',
+            'is_day',
           ].join(',')
         );
         url.searchParams.set('minutely_15', 'precipitation,weather_code');
         url.searchParams.set('forecast_minutely_15', '8');
         url.searchParams.set(
           'hourly',
-          'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility'
+          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
         );
         url.searchParams.set(
           'daily',
