@@ -28,12 +28,19 @@ import kotlin.math.tan
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class LiveRadarFrame(
+    val bitmap: Bitmap,
+    val label: String,
+    val isNowcast: Boolean = false,
+)
+
 data class LiveRadarBitmapBundle(
     val bitmap: Bitmap,
     val provider: WeatherProvider,
     val isDark: Boolean,
     val frameLabel: String,
     val cityId: String,
+    val frames: List<LiveRadarFrame> = emptyList(),
 )
 
 /**
@@ -173,8 +180,14 @@ object LiveWeatherApiClient {
     private var cachedImgwWarnings: List<RawImgwWarningRecord> = emptyList()
     @Volatile
     private var cachedImgwWarningsAtMs: Long = 0L
+    private data class RadarFrameSpec(
+        val key: String,
+        val label: String,
+        val isNowcast: Boolean,
+    )
+
     @Volatile
-    private var cachedImgwIncaLayer: Pair<String, String>? = null
+    private var cachedImgwIncaFrames: List<RadarFrameSpec> = emptyList()
     @Volatile
     private var cachedImgwIncaAtMs: Long = 0L
 
@@ -272,7 +285,7 @@ object LiveWeatherApiClient {
 
     /**
      * Downloads a 3x3 Web Mercator tile composite (768x768) centered on the city:
-     * CartoDB Day/Night basemap + RainViewer (or OpenWeatherMap) live precipitation overlay.
+     * Esri Day/Night basemap + multi-frame RainViewer / IMGW INCA (or single-frame OWM) precipitation loop.
      */
     fun fetchRadarComposite(
         city: WeatherCityData,
@@ -287,140 +300,186 @@ object LiveWeatherApiClient {
         val baseTx = floor(centerTx).toInt()
         val baseTy = floor(centerTy).toInt()
 
-        var rvFrameUrlPrefix: String? = null
-        var imgwIncaLayer: String? = null
-        var frameLabel = AppStrings.tr("Live", "Na żywo")
-
-        if (provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER) {
-            val manifest = runCatching { fetchRainViewerLatestFrame() }.getOrNull()
-            if (manifest != null) {
-                rvFrameUrlPrefix = manifest.first
-                frameLabel = manifest.second
+        val frameSpecs: List<RadarFrameSpec> = when {
+            provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER -> {
+                runCatching { fetchRainViewerFrames() }.getOrDefault(emptyList())
             }
-        } else if (provider == WeatherProvider.IMGW) {
-            val imgwLatest = runCatching { fetchImgwLatestIncaLayer() }.getOrNull()
-            if (imgwLatest != null) {
-                imgwIncaLayer = imgwLatest.first
-                frameLabel = "IMGW ${imgwLatest.second}"
-            } else {
-                frameLabel = "IMGW RainGRS"
+            provider == WeatherProvider.IMGW -> {
+                runCatching { fetchImgwIncaFrames() }.getOrDefault(emptyList())
             }
-        } else if (owmApiKey.isNotBlank()) {
-            frameLabel = AppStrings.tr("Live OWM", "OWM na żywo")
+            provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank() -> {
+                listOf(RadarFrameSpec("owm", AppStrings.tr("Live OWM", "OWM na żywo"), false))
+            }
+            else -> emptyList()
         }
 
-        val composite = try {
+        val baseComposite = try {
             Bitmap.createBitmap(tileSize * 3, tileSize * 3, Bitmap.Config.RGB_565)
         } catch (_: Throwable) {
             return null
         }
-        val canvas = Canvas(composite)
-        canvas.drawColor(if (isDark) 0xFF0C121D.toInt() else 0xFFE6EEF7.toInt())
+        val baseCanvas = Canvas(baseComposite)
+        baseCanvas.drawColor(if (isDark) 0xFF0C121D.toInt() else 0xFFE6EEF7.toInt())
         val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             alpha = if (isDark) 190 else 175
         }
         val baseLayer = if (isDark) "World_Dark_Gray_Base" else "World_Light_Gray_Base"
         val refLayer = if (isDark) "World_Dark_Gray_Reference" else "World_Light_Gray_Reference"
-        var drewAny = false
+        var drewBase = false
 
+        val tileCoords = ArrayList<Triple<Int, Int, Pair<Float, Float>>>(9)
         for (dx in -1..1) {
             for (dy in -1..1) {
                 val tx = ((baseTx + dx) % (maxTile + 1) + (maxTile + 1)) % (maxTile + 1)
                 val ty = baseTy + dy
                 if (ty < 0 || ty > maxTile) continue
-
                 val drawX = ((dx + 1) * tileSize).toFloat()
                 val drawY = ((dy + 1) * tileSize).toFloat()
+                tileCoords.add(Triple(tx, ty, drawX to drawY))
 
-                // Key-free Esri Canvas Day/Night Basemap + City/Road Reference Labels (z/y/x order)
                 val baseTile = downloadBitmap(
                     "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/$baseLayer/MapServer/tile/$zoom/$ty/$tx"
                 )
                 if (baseTile != null) {
-                    canvas.drawBitmap(baseTile, drawX, drawY, null)
+                    baseCanvas.drawBitmap(baseTile, drawX, drawY, null)
                     baseTile.recycle()
-                    drewAny = true
+                    drewBase = true
                 }
 
                 val refTile = downloadBitmap(
                     "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/$refLayer/MapServer/tile/$zoom/$ty/$tx"
                 )
                 if (refTile != null) {
-                    canvas.drawBitmap(refTile, drawX, drawY, null)
+                    baseCanvas.drawBitmap(refTile, drawX, drawY, null)
                     refTile.recycle()
-                }
-
-                val radarUrl = when {
-                    (provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER) &&
-                        rvFrameUrlPrefix != null ->
-                        "$rvFrameUrlPrefix/256/$zoom/$tx/$ty/2/1_1.png"
-                    provider == WeatherProvider.IMGW && imgwIncaLayer != null ->
-                        "https://tilesources-a.imgw.pl/tiles/$imgwIncaLayer/$zoom/$tx/$ty.png"
-                    provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank() ->
-                        "https://tile.openweathermap.org/map/precipitation_new/$zoom/$tx/$ty.png?appid=${
-                            URLEncoder.encode(owmApiKey.trim(), "UTF-8")
-                        }"
-                    else -> null
-                }
-
-                if (radarUrl != null) {
-                    val radarTile = downloadBitmap(radarUrl)
-                    if (radarTile != null) {
-                        canvas.drawBitmap(radarTile, drawX, drawY, overlayPaint)
-                        radarTile.recycle()
-                        drewAny = true
-                    }
                 }
             }
         }
 
-        if (!drewAny) {
-            composite.recycle()
+        if (frameSpecs.isEmpty()) {
+            if (!drewBase) {
+                baseComposite.recycle()
+                return null
+            }
+            val fallbackLabel = if (provider == WeatherProvider.IMGW) {
+                "IMGW RainGRS"
+            } else {
+                AppStrings.tr("Live", "Na żywo")
+            }
+            return LiveRadarBitmapBundle(
+                bitmap = baseComposite,
+                provider = provider,
+                isDark = isDark,
+                frameLabel = fallbackLabel,
+                cityId = city.id,
+                frames = listOf(LiveRadarFrame(baseComposite, fallbackLabel, isNowcast = false)),
+            )
+        }
+
+        val encodedOwmKey = if (provider == WeatherProvider.OPEN_WEATHER_MAP && owmApiKey.isNotBlank()) {
+            URLEncoder.encode(owmApiKey.trim(), "UTF-8")
+        } else {
+            ""
+        }
+
+        val builtFrames = mutableListOf<LiveRadarFrame>()
+        var drewAnyRadar = false
+
+        for (spec in frameSpecs) {
+            val frameBmp = try {
+                baseComposite.copy(Bitmap.Config.RGB_565, true)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val frameCanvas = Canvas(frameBmp)
+
+            for ((tx, ty, pos) in tileCoords) {
+                val (drawX, drawY) = pos
+                val radarUrl = when {
+                    provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER ->
+                        "${spec.key}/256/$zoom/$tx/$ty/2/1_1.png"
+                    provider == WeatherProvider.IMGW ->
+                        "https://tilesources-a.imgw.pl/tiles/${spec.key}/$zoom/$tx/$ty.png"
+                    provider == WeatherProvider.OPEN_WEATHER_MAP && encodedOwmKey.isNotEmpty() ->
+                        "https://tile.openweathermap.org/map/precipitation_new/$zoom/$tx/$ty.png?appid=$encodedOwmKey"
+                    else -> null
+                }
+                if (radarUrl != null) {
+                    val radarTile = downloadBitmap(radarUrl)
+                    if (radarTile != null) {
+                        frameCanvas.drawBitmap(radarTile, drawX, drawY, overlayPaint)
+                        radarTile.recycle()
+                        drewAnyRadar = true
+                    }
+                }
+            }
+            builtFrames.add(LiveRadarFrame(frameBmp, spec.label, spec.isNowcast))
+        }
+
+        baseComposite.recycle()
+
+        if ((!drewBase && !drewAnyRadar) || builtFrames.isEmpty()) {
+            builtFrames.forEach { it.bitmap.recycle() }
             return null
         }
 
+        val primaryFrame = builtFrames.lastOrNull { !it.isNowcast } ?: builtFrames.first()
         return LiveRadarBitmapBundle(
-            bitmap = composite,
+            bitmap = primaryFrame.bitmap,
             provider = provider,
             isDark = isDark,
-            frameLabel = frameLabel,
+            frameLabel = primaryFrame.label,
             cityId = city.id,
+            frames = builtFrames,
         )
     }
 
-    private fun fetchRainViewerLatestFrame(): Pair<String, String>? {
+    private fun fetchRainViewerFrames(): List<RadarFrameSpec> {
         val resp = httpGetText("https://api.rainviewer.com/public/weather-maps.json")
-        if (resp.first !in 200..299) return null
+        if (resp.first !in 200..299) return emptyList()
         val root = JSONObject(resp.second)
         val host = root.optString("host", "")
-        if (host != "https://tilecache.rainviewer.com") return null
+        if (host != "https://tilecache.rainviewer.com") return emptyList()
 
-        val radar = root.optJSONObject("radar") ?: return null
-        val nowcast = radar.optJSONArray("nowcast")
+        val radar = root.optJSONObject("radar") ?: return emptyList()
         val past = radar.optJSONArray("past")
-
-        val chosen = when {
-            past != null && past.length() > 0 -> past.getJSONObject(past.length() - 1)
-            nowcast != null && nowcast.length() > 0 -> nowcast.getJSONObject(0)
-            else -> null
-        } ?: return null
-
-        val path = chosen.optString("path", "")
-        if (!SAFE_RV_PATH.matches(path)) return null
-        val epochSec = chosen.optLong("time", 0L)
+        val nowcast = radar.optJSONArray("nowcast")
         val fmt = SimpleDateFormat("HH:mm", Locale.US)
-        val label = if (epochSec > 0L) fmt.format(Date(epochSec * 1000L)) else "Live"
-        return "$host$path" to label
+
+        fun parseArray(arr: JSONArray?, isNowcast: Boolean): List<RadarFrameSpec> {
+            if (arr == null || arr.length() == 0) return emptyList()
+            val list = mutableListOf<RadarFrameSpec>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val path = obj.optString("path", "")
+                if (!SAFE_RV_PATH.matches(path)) continue
+                val epochSec = obj.optLong("time", 0L)
+                val label = if (epochSec > 0L) fmt.format(Date(epochSec * 1000L)) else AppStrings.tr("Live", "Na żywo")
+                list.add(RadarFrameSpec("$host$path", label, isNowcast))
+            }
+            return list
+        }
+
+        val pastList = parseArray(past, isNowcast = false)
+        val nowcastList = parseArray(nowcast, isNowcast = true)
+
+        return when {
+            pastList.isNotEmpty() && nowcastList.isNotEmpty() -> {
+                pastList.takeLast(2) + nowcastList.take(2)
+            }
+            pastList.isNotEmpty() -> pastList.takeLast(4)
+            else -> nowcastList.take(4)
+        }
     }
 
     /**
-     * Fetches the latest IMGW-PIB INCA precipitation tile layer near the current UTC time
-     * from https://tilesources-a.imgw.pl/vector/tms.xml.
+     * Fetches up to 4 IMGW-PIB INCA precipitation tile layers around the current UTC time
+     * (up to 2 past/live + 2 short-term nowcast frames) from https://tilesources-a.imgw.pl/vector/tms.xml.
      */
-    private fun fetchImgwLatestIncaLayer(): Pair<String, String>? {
+    private fun fetchImgwIncaFrames(): List<RadarFrameSpec> {
         val nowMs = System.currentTimeMillis()
-        val cached = cachedImgwIncaLayer
-        if (cached != null && (nowMs - cachedImgwIncaAtMs) < 180_000L) {
+        val cached = cachedImgwIncaFrames
+        if (cached.isNotEmpty() && (nowMs - cachedImgwIncaAtMs) < 180_000L) {
             return cached
         }
         val resp = httpGetText("https://tilesources-a.imgw.pl/vector/tms.xml")
@@ -433,24 +492,35 @@ object LiveWeatherApiClient {
         }
         val localFmt = SimpleDateFormat("HH:mm", Locale.US)
 
-        var bestLayer: String? = null
-        var bestDiff = Long.MAX_VALUE
-        var bestTimeMs = nowMs
-
-        for (layer in matches) {
-            if (!SAFE_IMGW_INCA_LAYER.matches(layer)) continue
+        val parsed = matches.mapNotNull { layer ->
+            if (!SAFE_IMGW_INCA_LAYER.matches(layer)) return@mapNotNull null
             val tsStr = layer.removePrefix("inca-prec-0-sfc-")
-            val parsedMs = runCatching { utcFmt.parse(tsStr)?.time }.getOrNull() ?: continue
-            val diff = kotlin.math.abs(parsedMs - nowMs)
-            if (diff < bestDiff) {
-                bestDiff = diff
-                bestLayer = layer
-                bestTimeMs = parsedMs
+            val ms = runCatching { utcFmt.parse(tsStr)?.time }.getOrNull() ?: return@mapNotNull null
+            layer to ms
+        }.distinctBy { it.first }.sortedBy { it.second }
+
+        if (parsed.isEmpty()) return cached
+
+        val pastOrNow = parsed.filter { it.second <= nowMs + 300_000L }
+        val future = parsed.filter { it.second > nowMs + 300_000L }
+
+        val selectedPairs = when {
+            pastOrNow.isNotEmpty() && future.isNotEmpty() -> {
+                pastOrNow.takeLast(2).map { it to false } + future.take(2).map { it to true }
             }
+            pastOrNow.isNotEmpty() -> pastOrNow.takeLast(4).map { it to false }
+            else -> future.take(4).map { it to true }
         }
-        val chosen = bestLayer ?: return cached
-        val result = chosen to localFmt.format(Date(bestTimeMs))
-        cachedImgwIncaLayer = result
+
+        val result = selectedPairs.map { (pair, isNowcast) ->
+            val (layer, ms) = pair
+            RadarFrameSpec(
+                key = layer,
+                label = "IMGW ${localFmt.format(Date(ms))}",
+                isNowcast = isNowcast,
+            )
+        }
+        cachedImgwIncaFrames = result
         cachedImgwIncaAtMs = nowMs
         return result
     }
@@ -1191,6 +1261,7 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "Open-Meteo + RainViewer",
             pressureHpa = pressureHpa,
+            isDay = isDay,
         )
     }
 
@@ -1353,6 +1424,12 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 3.0",
             pressureHpa = pressureHpa,
+            isDay = run {
+                val dt = cur.optLong("dt", 0L)
+                val sr = cur.optLong("sunrise", 0L)
+                val ss = cur.optLong("sunset", 0L)
+                if (dt > 0L && sr > 0L && ss > sr) dt in sr until ss else true
+            },
         )
     }
 
@@ -1498,6 +1575,13 @@ object LiveWeatherApiClient {
             daily = if (daily.isNotEmpty()) daily else baseCity.daily,
             dataSourceLabel = "OpenWeatherMap 2.5",
             pressureHpa = pressureHpa,
+            isDay = run {
+                val dt = cur.optLong("dt", 0L)
+                val sys = cur.optJSONObject("sys")
+                val sr = sys?.optLong("sunrise", 0L) ?: 0L
+                val ss = sys?.optLong("sunset", 0L) ?: 0L
+                if (dt > 0L && sr > 0L && ss > sr) dt in sr until ss else true
+            },
         )
     }
 
@@ -1964,6 +2048,7 @@ object LiveWeatherApiClient {
             daily = dailyList.ifEmpty { baseCity.daily },
             dataSourceLabel = "Google Maps Weather",
             pressureHpa = pressureHpa,
+            isDay = cur.optBoolean("isDaytime", true),
         )
     }
 

@@ -552,6 +552,7 @@ function normalizeOpenMeteo(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(currentRainMmH, peak60m * 0.65), wmo.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, wmo.condition),
+      isDay,
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -729,6 +730,10 @@ function normalizeOpenWeatherOneCall(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
+      isDay:
+        Number(cur.sunrise ?? 0) > 0 && Number(cur.sunset ?? 0) > Number(cur.sunrise ?? 0)
+          ? Number(cur.dt ?? 0) >= Number(cur.sunrise) && Number(cur.dt ?? 0) < Number(cur.sunset)
+          : true,
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -917,6 +922,13 @@ function normalizeOpenWeather25(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), owmCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, owmCond.condition),
+      isDay: (() => {
+        const sys = (cur.sys || {}) as { sunrise?: number; sunset?: number };
+        const dt = Number(cur.dt ?? 0);
+        return sys.sunrise && sys.sunset && sys.sunset > sys.sunrise
+          ? dt >= sys.sunrise && dt < sys.sunset
+          : true;
+      })(),
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
@@ -1228,6 +1240,7 @@ function normalizeGoogleWeather(
       roadCondition,
       wiperRecommendation: getWiperForRain(Math.max(curRain1h, peak60m * 0.65), gCond.condition),
       drivingAdvisory: deriveDrivingAdvisory(roadCondition, visibilityKm, windGustKmh, tempC, gCond.condition),
+      isDay: typeof cur.isDaytime === 'boolean' ? cur.isDaytime : true,
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,

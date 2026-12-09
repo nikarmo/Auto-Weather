@@ -58,7 +58,7 @@ const RAIN_STREAKS = [
   { left: '89%', dur: '1.2s', delay: '0.6s' },
 ];
 
-function getHeroSkyClasses(condition: WeatherCondition): string {
+function getHeroSkyClasses(condition: WeatherCondition, isDay = true): string {
   switch (condition) {
     case 'thunderstorm':
       return 'from-[#162038] via-[#1C2A48] to-[#0F172A] text-white';
@@ -75,11 +75,17 @@ function getHeroSkyClasses(condition: WeatherCondition): string {
     case 'fog':
       return 'from-[#3B4D5E] via-[#51667A] to-[#293746] text-white';
     case 'clear':
-      return 'from-[#1E63B8] via-[#2A7AD4] to-[#1A4E94] text-white';
+      return isDay
+        ? 'from-[#1E63B8] via-[#2A7AD4] to-[#1A4E94] text-white'
+        : 'from-[#0B132B] via-[#162552] to-[#080D1F] text-white';
     case 'partly-cloudy':
-      return 'from-[#245B9E] via-[#2E6DB5] to-[#1E467A] text-white';
+      return isDay
+        ? 'from-[#245B9E] via-[#2E6DB5] to-[#1E467A] text-white'
+        : 'from-[#111B38] via-[#1C2C57] to-[#0D1429] text-white';
     default:
-      return 'from-[#334863] via-[#3E5573] to-[#24344A] text-white';
+      return isDay
+        ? 'from-[#334863] via-[#3E5573] to-[#24344A] text-white'
+        : 'from-[#182236] via-[#23324D] to-[#111827] text-white';
   }
 }
 
@@ -103,6 +109,8 @@ export function DashboardView({
   onNavigate,
 }: DashboardViewProps) {
   const { current } = city;
+  const isDay = current.isDay ?? true;
+  const showNightStars = !isDay && (current.condition === 'clear' || current.condition === 'partly-cloudy');
   const showRainStreaks = isRainyCondition(current.condition) || current.condition === 'sleet';
   const showSnowFlakes = current.condition === 'snow' || current.condition === 'sleet';
   const showFogBands = current.condition === 'fog';
@@ -132,9 +140,30 @@ export function DashboardView({
         <section
           aria-label="Current Weather Summary"
           className={`xl:col-span-5 relative overflow-hidden rounded-[28px] p-6 sm:p-7 bg-gradient-to-br ${getHeroSkyClasses(
-            current.condition
+            current.condition,
+            isDay
           )} flex flex-col justify-between gap-6`}
         >
+          {/* Subtle starfield when clear or partly cloudy at night */}
+          {showNightStars && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+              {[
+                { top: '14%', left: '16%', size: 'w-1 h-1 opacity-70' },
+                { top: '10%', left: '36%', size: 'w-1.5 h-1.5 opacity-55' },
+                { top: '19%', left: '58%', size: 'w-1 h-1 opacity-75' },
+                { top: '12%', left: '78%', size: 'w-1.5 h-1.5 opacity-60' },
+                { top: '29%', left: '89%', size: 'w-1 h-1 opacity-65' },
+                { top: '42%', left: '22%', size: 'w-1 h-1 opacity-45' },
+                { top: '46%', left: '70%', size: 'w-1 h-1 opacity-50' },
+              ].map((s, i) => (
+                <span
+                  key={i}
+                  className={`absolute rounded-full bg-sky-100 ${s.size}`}
+                  style={{ top: s.top, left: s.left }}
+                />
+              ))}
+            </div>
+          )}
           {/* Subtle animated rainfall streaks when raining */}
           {showRainStreaks && (
             <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -239,7 +268,7 @@ export function DashboardView({
               </div>
 
               <div className="shrink-0">
-                <WeatherIcon condition={current.condition} size={86} />
+                <WeatherIcon condition={current.condition} size={86} isDay={isDay} />
               </div>
             </div>
 

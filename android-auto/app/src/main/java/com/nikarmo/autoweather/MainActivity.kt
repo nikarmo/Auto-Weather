@@ -1,11 +1,14 @@
 package com.nikarmo.autoweather
 
 import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,6 +133,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val customGoogleWeatherApiKey by MockWeatherRepository.customGoogleWeatherApiKey.collectAsState()
     val customGeminiApiKey by MockWeatherRepository.customGeminiApiKey.collectAsState()
     val dynamicAppIconEnabled by MockWeatherRepository.dynamicAppIconEnabled.collectAsState()
+    val backgroundAlertsEnabled by MockWeatherRepository.backgroundAlertsEnabled.collectAsState()
     val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
     val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
@@ -183,6 +187,42 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                 )
             )
         }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            MockWeatherRepository.setBackgroundAlertsEnabled(true, context)
+            placeFeedback = AppStrings.tr(
+                "Background IMGW & rain alerts enabled.",
+                "Włączono alerty IMGW i opadów w tle.",
+            )
+        } else {
+            MockWeatherRepository.setBackgroundAlertsEnabled(false, context)
+            placeFeedback = AppStrings.tr(
+                "Notification permission is required for background weather alerts.",
+                "Uprawnienie do powiadomień jest wymagane do alertów pogodowych w tle.",
+            )
+        }
+    }
+
+    fun handleToggleBackgroundAlerts(enabled: Boolean) {
+        if (!enabled) {
+            MockWeatherRepository.setBackgroundAlertsEnabled(false, context)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        MockWeatherRepository.setBackgroundAlertsEnabled(true, context)
     }
 
     val tabSubtitle = when (activeTab) {
@@ -357,7 +397,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                         selected = activeTab == MobileTab.NOW,
                         palette = palette,
                         onClick = { activeTab = MobileTab.NOW },
-                        icon = { color -> TabNowIcon(condition = activeCity.condition, color = color, size = 22.dp) },
+                        icon = { color -> TabNowIcon(condition = activeCity.condition, color = color, size = 22.dp, isDay = activeCity.isDay) },
                     )
                     BottomTabItem(
                         modifier = Modifier.weight(1f),
@@ -425,6 +465,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     customGoogleWeatherApiKey = customGoogleWeatherApiKey,
                     customGeminiApiKey = customGeminiApiKey,
                     dynamicAppIconEnabled = dynamicAppIconEnabled,
+                    backgroundAlertsEnabled = backgroundAlertsEnabled,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
@@ -432,6 +473,7 @@ private fun OneUiMobileApp(palette: MobilePalette) {
                     onToggleForceGpsOnStart = { MockWeatherRepository.setForceGpsOnStart(it) },
                     onSelectGpsIntervalMin = { MockWeatherRepository.setGpsRefreshIntervalMin(it) },
                     onToggleDynamicAppIcon = { MockWeatherRepository.setDynamicAppIconEnabled(it) },
+                    onToggleBackgroundAlerts = { handleToggleBackgroundAlerts(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
                     onSaveGeminiApiKey = { MockWeatherRepository.setGeminiApiKey(it) },

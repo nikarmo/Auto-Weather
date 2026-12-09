@@ -104,6 +104,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             override fun onStart(owner: LifecycleOwner) {
                 MockWeatherRepository.addChangeListener(repoModeListener)
                 MockWeatherRepository.addCarInteractionListener(carInteractionListener)
+                MockWeatherRepository.startDrivingAutoGps(carContext)
                 GeminiVoiceBriefingManager.addStateListener(voiceStateListener)
                 if (showMapActionStrip || isPanModeActive || GeminiVoiceBriefingManager.isActive()) {
                     scheduleControlsAutoHide()
@@ -111,6 +112,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             }
 
             override fun onStop(owner: LifecycleOwner) {
+                MockWeatherRepository.stopDrivingAutoGps(carContext)
                 MockWeatherRepository.removeChangeListener(repoModeListener)
                 MockWeatherRepository.removeCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
@@ -118,6 +120,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                MockWeatherRepository.stopDrivingAutoGps(carContext)
                 MockWeatherRepository.removeChangeListener(repoModeListener)
                 MockWeatherRepository.removeCarInteractionListener(carInteractionListener)
                 GeminiVoiceBriefingManager.removeStateListener(voiceStateListener)
@@ -461,7 +464,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             WeatherCondition.SNOW -> R.drawable.ic_weather_snow
             WeatherCondition.SLEET -> R.drawable.ic_weather_sleet
             WeatherCondition.FOG -> R.drawable.ic_weather_fog
-            WeatherCondition.CLEAR, WeatherCondition.PARTLY_CLOUDY -> R.drawable.ic_weather_sun
+            WeatherCondition.CLEAR -> if (city.isDay) R.drawable.ic_weather_sun else R.drawable.ic_weather_moon
+            WeatherCondition.PARTLY_CLOUDY -> if (city.isDay) R.drawable.ic_weather_sun else R.drawable.ic_weather_partly_cloudy_night
             else -> R.drawable.ic_weather_rain
         }
 

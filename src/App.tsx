@@ -236,10 +236,10 @@ export default function App() {
     );
   }, []);
 
-  // Update browser tab icon to reflect the active city's live weather condition
+  // Update browser tab icon to reflect the active city's live weather condition & day/night
   useEffect(() => {
-    updateDynamicWeatherFavicon(activeCity.current.condition);
-  }, [activeCity.current.condition]);
+    updateDynamicWeatherFavicon(activeCity.current.condition, activeCity.current.isDay ?? true);
+  }, [activeCity.current.condition, activeCity.current.isDay]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);

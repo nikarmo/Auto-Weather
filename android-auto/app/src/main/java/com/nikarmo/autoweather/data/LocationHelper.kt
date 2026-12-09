@@ -248,4 +248,77 @@ object LocationHelper {
             mainHandler.post { runCatching { manager.removeUpdates(listener) } }
         }
     }
+
+    private val drivingLock = Any()
+    private var drivingLocationListener: LocationListener? = null
+
+    /**
+     * Passively listens for vehicle movement while Android Auto is active so the app can
+     * automatically re-geocode and refresh weather, IMGW warnings, air quality, and radar
+     * when the driver travels into a new area.
+     */
+    @SuppressLint("MissingPermission")
+    fun startDrivingLocationUpdates(
+        context: Context,
+        minTimeMs: Long = 120_000L,
+        minDistanceM: Float = 5_000f,
+        onLocation: (Double, Double) -> Unit,
+    ) {
+        val appCtx = context.applicationContext
+        if (!hasLocationPermission(appCtx)) return
+        val manager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+
+        val candidateProviders = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }.filter { provider ->
+            runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+        if (candidateProviders.isEmpty()) return
+
+        synchronized(drivingLock) {
+            drivingLocationListener?.let { prev ->
+                mainHandler.post { runCatching { manager.removeUpdates(prev) } }
+            }
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (isValidLocation(location)) {
+                        onLocation(location.latitude, location.longitude)
+                    }
+                }
+
+                @Deprecated("Deprecated in Android API 29")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+            }
+            drivingLocationListener = listener
+            mainHandler.post {
+                for (provider in candidateProviders) {
+                    runCatching {
+                        manager.requestLocationUpdates(
+                            provider,
+                            minTimeMs,
+                            minDistanceM,
+                            listener,
+                            Looper.getMainLooper(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopDrivingLocationUpdates(context: Context) {
+        val manager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return
+        synchronized(drivingLock) {
+            val listener = drivingLocationListener ?: return
+            drivingLocationListener = null
+            mainHandler.post { runCatching { manager.removeUpdates(listener) } }
+        }
+    }
 }

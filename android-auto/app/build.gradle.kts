@@ -67,8 +67,8 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.4.18"
+        versionCode = 41
+        versionName = "1.4.19"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
@@ -117,6 +117,9 @@ dependencies {
 
     // Coroutines for non-blocking live weather & radar tile fetching
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Background IMGW & incoming rain alerts
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Core & Companion One UI Compose UI
     implementation("androidx.core:core-ktx:1.15.0")

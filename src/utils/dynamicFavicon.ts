@@ -1,8 +1,19 @@
 import type { WeatherCondition } from '../types/weather';
 
-function buildWeatherFaviconSvg(condition: WeatherCondition): string {
+function buildWeatherFaviconSvg(condition: WeatherCondition, isDay = true): string {
   switch (condition) {
     case 'clear':
+      if (!isDay) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+          <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#182752"/><stop offset="100%" stop-color="#0B132B"/></linearGradient></defs>
+          <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+          <circle cx="15" cy="17" r="1.2" fill="#E0F2FE" fill-opacity="0.6"/>
+          <circle cx="49" cy="48" r="1.1" fill="#E0F2FE" fill-opacity="0.5"/>
+          <circle cx="31" cy="33" r="18" fill="#FEF08A" fill-opacity="0.16"/>
+          <path d="M41.5 39.8A14.5 14.5 0 0 1 24.8 17.6A15 15 0 1 0 46 38.4A14.5 14.5 0 0 1 41.5 39.8Z" fill="#FEF08A"/>
+          <path d="M45 16L46.2 19.3L49.5 20.5L46.2 21.7L45 25L43.8 21.7L40.5 20.5L43.8 19.3Z" fill="#FDE047"/>
+        </svg>`;
+      }
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
         <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2D82E6"/><stop offset="100%" stop-color="#1B64C7"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#bg)"/>
@@ -18,6 +29,16 @@ function buildWeatherFaviconSvg(condition: WeatherCondition): string {
       </svg>`;
 
     case 'partly-cloudy':
+      if (!isDay) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+          <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E305C"/><stop offset="100%" stop-color="#111C38"/></linearGradient></defs>
+          <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+          <g transform="translate(-3.75, 2.25)">
+            <path d="M48 29A9.2 9.2 0 0 1 37.8 14.8A9.5 9.5 0 1 0 50.8 28.2A9.2 9.2 0 0 1 48 29Z" fill="#FEF08A"/>
+            <path d="M18 45H46C50.4 45 54 41.4 54 37C54 32.9 50.9 29.5 46.8 29.1C45.5 23.9 40.9 20 35.3 20C28.8 20 23.5 25.3 23.5 31.8C23.5 32.2 23.5 32.6 23.6 33C20.1 33.9 17.5 37 17.5 40.7C17.5 43.1 16.9 45 18 45Z" fill="#E2E8F0"/>
+          </g>
+        </svg>`;
+      }
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
         <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2C6BB8"/><stop offset="100%" stop-color="#1E4E8C"/></linearGradient></defs>
         <rect width="64" height="64" rx="16" fill="url(#bg)"/>
@@ -115,9 +136,9 @@ function buildWeatherFaviconSvg(condition: WeatherCondition): string {
   }
 }
 
-export function updateDynamicWeatherFavicon(condition: WeatherCondition): void {
+export function updateDynamicWeatherFavicon(condition: WeatherCondition, isDay = true): void {
   if (typeof document === 'undefined') return;
-  const svg = buildWeatherFaviconSvg(condition);
+  const svg = buildWeatherFaviconSvg(condition, isDay);
   const href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {

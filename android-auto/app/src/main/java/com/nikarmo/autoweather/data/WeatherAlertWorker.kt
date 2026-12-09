@@ -1,0 +1,252 @@
+package com.nikarmo.autoweather.data
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.nikarmo.autoweather.MainActivity
+import com.nikarmo.autoweather.R
+import com.nikarmo.autoweather.widget.AutoWeatherWidgetProvider
+import java.util.concurrent.TimeUnit
+
+/**
+ * Schedules or cancels the 30-minute background WorkManager task that refreshes
+ * active weather, updates the One UI home screen widget, and posts IMGW / incoming rain alerts.
+ */
+object WeatherAlertScheduler {
+    private const val UNIQUE_WORK_NAME = "auto_weather_bg_alerts"
+
+    fun sync(context: Context, enabled: Boolean) {
+        try {
+            val wm = WorkManager.getInstance(context.applicationContext)
+            if (!enabled) {
+                wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+                return
+            }
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(
+                30L,
+                TimeUnit.MINUTES,
+            )
+                .setConstraints(constraints)
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request,
+            )
+        } catch (_: Throwable) {
+            // Never crash if WorkManager is unavailable during early process startup
+        }
+    }
+}
+
+/**
+ * Evaluates freshly fetched city weather and posts deduplicated Android notifications for:
+ * 1. New IMGW-PIB meteorological warnings (high-importance alert channel, notified once per warning ID).
+ * 2. Incoming precipitation within 5–20 minutes when currently dry (90-minute cooldown).
+ */
+object WeatherAlertNotifier {
+    private const val PREFS_NAME = "oneui_auto_weather_alerts"
+    private const val KEY_NOTIFIED_IMGW_IDS = "notified_imgw_ids"
+    private const val KEY_LAST_RAIN_ALERT_MS = "last_rain_alert_ms"
+    private const val CHANNEL_IMGW = "alerts_imgw"
+    private const val CHANNEL_RAIN = "alerts_rain"
+    private const val RAIN_ALERT_COOLDOWN_MS = 90L * 60_000L
+
+    fun canPostNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    private fun ensureChannels(context: Context) {
+        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val imgwChannel = NotificationChannel(
+            CHANNEL_IMGW,
+            AppStrings.tr("IMGW Weather Warnings", "Ostrzeżenia IMGW"),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = AppStrings.tr(
+                "Official IMGW-PIB severe weather alerts for your active location",
+                "Oficjalne ostrzeżenia meteorologiczne IMGW-PIB dla aktywnej lokalizacji",
+            )
+        }
+        val rainChannel = NotificationChannel(
+            CHANNEL_RAIN,
+            AppStrings.tr("Incoming Rain Alerts", "Alerty o nadchodzących opadach"),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = AppStrings.tr(
+                "Heads-up notifications when precipitation is expected within 15–20 minutes",
+                "Powiadomienia o deszczu lub śniegu spodziewanym w ciągu 15–20 minut",
+            )
+        }
+        mgr.createNotificationChannel(imgwChannel)
+        mgr.createNotificationChannel(rainChannel)
+    }
+
+    private fun createLaunchPendingIntent(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun evaluateAndNotify(context: Context, city: WeatherCityData, units: UnitSystem) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val notifier = NotificationManagerCompat.from(context)
+
+        // 1. New IMGW warnings (deduplicated per warning ID)
+        if (city.imgwWarnings.isNotEmpty()) {
+            val seenIds = sp.getStringSet(KEY_NOTIFIED_IMGW_IDS, emptySet())
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            var changed = false
+
+            for (warning in city.imgwWarnings.sortedByDescending { it.level }) {
+                val dedupeKey = "${city.id}:${warning.id}"
+                if (seenIds.contains(dedupeKey)) continue
+
+                val title = "IMGW ${warning.level}° · ${warning.event} (${city.name})"
+                val validPart = if (warning.validToShort.isNotBlank()) {
+                    AppStrings.tr("Until ${warning.validToShort}", "Do ${warning.validToShort}")
+                } else {
+                    ""
+                }
+                val body = listOf(validPart, warning.description)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                    .ifBlank { warning.event }
+
+                val notif = NotificationCompat.Builder(context, CHANNEL_IMGW)
+                    .setSmallIcon(R.drawable.ic_weather_storm)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setAutoCancel(true)
+                    .setContentIntent(createLaunchPendingIntent(context, 2100 + (warning.id.hashCode() and 0xFF)))
+                    .build()
+
+                try {
+                    notifier.notify(3000 + (dedupeKey.hashCode() and 0x7FFF), notif)
+                    seenIds.add(dedupeKey)
+                    changed = true
+                } catch (_: SecurityException) {
+                    // Permission revoked concurrently
+                }
+            }
+
+            if (changed) {
+                // Keep stored set compact
+                val trimmed = if (seenIds.size > 40) seenIds.toList().takeLast(30).toSet() else seenIds
+                sp.edit().putStringSet(KEY_NOTIFIED_IMGW_IDS, trimmed).apply()
+            }
+        }
+
+        // 2. Incoming precipitation within 5–20 minutes (only when currently dry, 90-min cooldown)
+        val nowMs = System.currentTimeMillis()
+        val lastRainMs = sp.getLong(KEY_LAST_RAIN_ALERT_MS, 0L)
+        if (nowMs - lastRainMs >= RAIN_ALERT_COOLDOWN_MS && city.rainRateMmH < 0.08) {
+            val approaching = city.nowcast60m.firstOrNull { pt ->
+                pt.minuteOffset in 5..20 && pt.mmPerHour >= 0.25
+            }
+            if (approaching != null) {
+                val peakRate = city.nowcast60m
+                    .filter { it.minuteOffset in 5..45 }
+                    .maxOfOrNull { it.mmPerHour }
+                    ?: approaching.mmPerHour
+                val isSnowy = city.tempC <= 1
+                val title = if (isSnowy) {
+                    AppStrings.tr(
+                        "Snow approaching ${city.name} in ${approaching.minuteOffset} min",
+                        "Śnieg w ${city.name} za ${approaching.minuteOffset} min",
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Rain approaching ${city.name} in ${approaching.minuteOffset} min",
+                        "Deszcz w ${city.name} za ${approaching.minuteOffset} min",
+                    )
+                }
+                val rateStr = WeatherFormatters.formatRainRate(peakRate, units)
+                val body = AppStrings.tr(
+                    "Up to $rateStr expected. ${AppStrings.localizeRainHeadline(city.rainSummaryHeadline)}.",
+                    "Spodziewane opady do $rateStr. ${AppStrings.localizeRainHeadline(city.rainSummaryHeadline)}.",
+                )
+
+                val notif = NotificationCompat.Builder(context, CHANNEL_RAIN)
+                    .setSmallIcon(R.drawable.ic_rain_drop)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .setContentIntent(createLaunchPendingIntent(context, 2201))
+                    .build()
+
+                try {
+                    notifier.notify(3900, notif)
+                    sp.edit().putLong(KEY_LAST_RAIN_ALERT_MS, nowMs).apply()
+                } catch (_: SecurityException) {
+                    // Permission revoked concurrently
+                }
+            }
+        }
+    }
+}
+
+class WeatherAlertWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        return try {
+            MockWeatherRepository.init(ctx)
+            val updated = MockWeatherRepository.refreshActiveCitySync(ctx)
+            AutoWeatherWidgetProvider.updateAllWidgets(ctx)
+            if (updated != null && MockWeatherRepository.backgroundAlertsEnabled.value) {
+                WeatherAlertNotifier.evaluateAndNotify(
+                    context = ctx,
+                    city = updated,
+                    units = MockWeatherRepository.units.value,
+                )
+            }
+            Result.success()
+        } catch (_: Throwable) {
+            Result.retry()
+        }
+    }
+}

@@ -19,7 +19,9 @@ object DynamicAppIconManager {
         val defaultManifestEnabled: Boolean = false,
     ) {
         CLEAR(".LauncherClear"),
+        CLEAR_NIGHT(".LauncherClearNight"),
         PARTLY_CLOUDY(".LauncherPartlyCloudy", defaultManifestEnabled = true),
+        PARTLY_CLOUDY_NIGHT(".LauncherPartlyCloudyNight"),
         CLOUDY(".LauncherCloudy"),
         RAIN(".LauncherRain"),
         STORM(".LauncherStorm"),
@@ -35,9 +37,9 @@ object DynamicAppIconManager {
     @Volatile
     private var pendingTarget: WeatherLauncherIcon? = null
 
-    fun iconForCondition(condition: WeatherCondition): WeatherLauncherIcon = when (condition) {
-        WeatherCondition.CLEAR -> WeatherLauncherIcon.CLEAR
-        WeatherCondition.PARTLY_CLOUDY -> WeatherLauncherIcon.PARTLY_CLOUDY
+    fun iconForCondition(condition: WeatherCondition, isDay: Boolean = true): WeatherLauncherIcon = when (condition) {
+        WeatherCondition.CLEAR -> if (isDay) WeatherLauncherIcon.CLEAR else WeatherLauncherIcon.CLEAR_NIGHT
+        WeatherCondition.PARTLY_CLOUDY -> if (isDay) WeatherLauncherIcon.PARTLY_CLOUDY else WeatherLauncherIcon.PARTLY_CLOUDY_NIGHT
         WeatherCondition.CLOUDY -> WeatherLauncherIcon.CLOUDY
         WeatherCondition.DRIZZLE,
         WeatherCondition.RAIN,
@@ -53,8 +55,9 @@ object DynamicAppIconManager {
         condition: WeatherCondition,
         dynamicEnabled: Boolean,
         applyImmediately: Boolean,
+        isDay: Boolean = true,
     ) {
-        val target = if (dynamicEnabled) iconForCondition(condition) else DEFAULT_ICON
+        val target = if (dynamicEnabled) iconForCondition(condition, isDay) else DEFAULT_ICON
         val appCtx = context.applicationContext
         synchronized(lock) {
             if (isSoleActiveIcon(appCtx, target)) {

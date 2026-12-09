@@ -106,7 +106,7 @@ fun resolveMobilePalette(isDark: Boolean): MobilePalette {
     }
 }
 
-fun heroGradientForCondition(condition: WeatherCondition): List<Color> = when (condition) {
+fun heroGradientForCondition(condition: WeatherCondition, isDay: Boolean = true): List<Color> = when (condition) {
     WeatherCondition.THUNDERSTORM -> listOf(Color(0xFF162038), Color(0xFF1C2A48), Color(0xFF0F172A))
     WeatherCondition.HEAVY_RAIN -> listOf(Color(0xFF172844), Color(0xFF1D3557), Color(0xFF111E33))
     WeatherCondition.RAIN -> listOf(Color(0xFF1B3A63), Color(0xFF214B7D), Color(0xFF162D4E))
@@ -114,9 +114,21 @@ fun heroGradientForCondition(condition: WeatherCondition): List<Color> = when (c
     WeatherCondition.SLEET -> listOf(Color(0xFF1F3654), Color(0xFF2E4E73), Color(0xFF17273D))
     WeatherCondition.SNOW -> listOf(Color(0xFF274263), Color(0xFF3A5D85), Color(0xFF1E324B))
     WeatherCondition.FOG -> listOf(Color(0xFF3B4D5E), Color(0xFF51667A), Color(0xFF293746))
-    WeatherCondition.CLEAR -> listOf(Color(0xFF1E63B8), Color(0xFF2A7AD4), Color(0xFF1A4E94))
-    WeatherCondition.PARTLY_CLOUDY -> listOf(Color(0xFF245B9E), Color(0xFF2E6DB5), Color(0xFF1E467A))
-    else -> listOf(Color(0xFF334863), Color(0xFF3E5573), Color(0xFF24344A))
+    WeatherCondition.CLEAR -> if (isDay) {
+        listOf(Color(0xFF1E63B8), Color(0xFF2A7AD4), Color(0xFF1A4E94))
+    } else {
+        listOf(Color(0xFF0C142E), Color(0xFF162552), Color(0xFF090F24))
+    }
+    WeatherCondition.PARTLY_CLOUDY -> if (isDay) {
+        listOf(Color(0xFF245B9E), Color(0xFF2E6DB5), Color(0xFF1E467A))
+    } else {
+        listOf(Color(0xFF121C3A), Color(0xFF1D2D59), Color(0xFF0E152B))
+    }
+    else -> if (isDay) {
+        listOf(Color(0xFF334863), Color(0xFF3E5573), Color(0xFF24344A))
+    } else {
+        listOf(Color(0xFF182236), Color(0xFF23324D), Color(0xFF111827))
+    }
 }
 
 @Composable
@@ -124,6 +136,7 @@ fun WeatherGlyphIcon(
     condition: WeatherCondition,
     size: Dp = 36.dp,
     onLightSurface: Boolean = false,
+    isDay: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -133,36 +146,85 @@ fun WeatherGlyphIcon(
         val cy = h * 0.48f
         val r = minOf(w, h) * 0.46f
 
-        if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
-            val sunX = if (condition == WeatherCondition.CLEAR) cx else cx + r * 0.34f
-            val sunY = if (condition == WeatherCondition.CLEAR) cy else cy - r * 0.28f
-            val sunR = if (condition == WeatherCondition.CLEAR) r * 0.52f else r * 0.35f
-            drawCircle(
+        fun drawCrescentMoon(mx: Float, my: Float, mr: Float) {
+            val moonPath = Path().apply {
+                // Smooth crescent moon facing right-upward
+                moveTo(mx + mr * 0.22f, my - mr * 0.92f)
+                cubicTo(mx - mr * 0.72f, my - mr * 0.96f, mx - mr * 1.05f, my + mr * 0.26f, mx - mr * 0.14f, my + mr * 0.88f)
+                cubicTo(mx + mr * 0.46f, my + mr * 1.12f, mx + mr * 0.96f, my + mr * 0.62f, mx + mr * 0.88f, my + mr * 0.18f)
+                cubicTo(mx + mr * 0.30f, my + mr * 0.54f, mx - mr * 0.34f, my - mr * 0.14f, mx + mr * 0.22f, my - mr * 0.92f)
+                close()
+            }
+            drawPath(
+                path = moonPath,
                 brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFFFE169), Color(0xFFF59E0B)),
-                    start = Offset(sunX - sunR, sunY - sunR),
-                    end = Offset(sunX + sunR, sunY + sunR),
+                    colors = listOf(Color(0xFFFEF9C3), Color(0xFFFACC15)),
+                    start = Offset(mx - mr, my - mr),
+                    end = Offset(mx + mr, my + mr),
                 ),
-                radius = sunR,
-                center = Offset(sunX, sunY),
             )
-            if (condition == WeatherCondition.CLEAR) {
-                val rayCount = 8
-                for (i in 0 until rayCount) {
-                    val angle = (i * 2.0 * PI / rayCount)
-                    val x0 = sunX + cos(angle).toFloat() * sunR * 1.28f
-                    val y0 = sunY + sin(angle).toFloat() * sunR * 1.28f
-                    val x1 = sunX + cos(angle).toFloat() * sunR * 1.56f
-                    val y1 = sunY + sin(angle).toFloat() * sunR * 1.56f
-                    drawLine(
-                        color = Color(0xFFFBBF24),
-                        start = Offset(x0, y0),
-                        end = Offset(x1, y1),
-                        strokeWidth = (w * 0.06f).coerceAtLeast(1.8f),
-                        cap = StrokeCap.Round,
-                    )
+            // Subtle 4-point star sparkle near crescent opening
+            val sx = mx + mr * 0.78f
+            val sy = my - mr * 0.46f
+            val sr = mr * 0.30f
+            val star = Path().apply {
+                moveTo(sx, sy - sr)
+                lineTo(sx + sr * 0.28f, sy - sr * 0.28f)
+                lineTo(sx + sr, sy)
+                lineTo(sx + sr * 0.28f, sy + sr * 0.28f)
+                lineTo(sx, sy + sr)
+                lineTo(sx - sr * 0.28f, sy + sr * 0.28f)
+                lineTo(sx - sr, sy)
+                lineTo(sx - sr * 0.28f, sy - sr * 0.28f)
+                close()
+            }
+            drawPath(path = star, color = Color(0xFFFDE047))
+        }
+
+        if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
+            if (isDay) {
+                val sunX = if (condition == WeatherCondition.CLEAR) cx else cx + r * 0.34f
+                val sunY = if (condition == WeatherCondition.CLEAR) cy else cy - r * 0.28f
+                val sunR = if (condition == WeatherCondition.CLEAR) r * 0.52f else r * 0.35f
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFFFE169), Color(0xFFF59E0B)),
+                        start = Offset(sunX - sunR, sunY - sunR),
+                        end = Offset(sunX + sunR, sunY + sunR),
+                    ),
+                    radius = sunR,
+                    center = Offset(sunX, sunY),
+                )
+                if (condition == WeatherCondition.CLEAR) {
+                    val rayCount = 8
+                    for (i in 0 until rayCount) {
+                        val angle = (i * 2.0 * PI / rayCount)
+                        val x0 = sunX + cos(angle).toFloat() * sunR * 1.28f
+                        val y0 = sunY + sin(angle).toFloat() * sunR * 1.28f
+                        val x1 = sunX + cos(angle).toFloat() * sunR * 1.56f
+                        val y1 = sunY + sin(angle).toFloat() * sunR * 1.56f
+                        drawLine(
+                            color = Color(0xFFFBBF24),
+                            start = Offset(x0, y0),
+                            end = Offset(x1, y1),
+                            strokeWidth = (w * 0.06f).coerceAtLeast(1.8f),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    return@Canvas
                 }
-                return@Canvas
+            } else {
+                if (condition == WeatherCondition.CLEAR) {
+                    drawCircle(
+                        color = Color(0x28FEF08A),
+                        radius = r * 0.78f,
+                        center = Offset(cx, cy),
+                    )
+                    drawCrescentMoon(cx - r * 0.04f, cy + r * 0.04f, r * 0.62f)
+                    return@Canvas
+                } else {
+                    drawCrescentMoon(cx + r * 0.32f, cy - r * 0.34f, r * 0.38f)
+                }
             }
         }
 
@@ -303,6 +365,7 @@ fun TabNowIcon(
     condition: WeatherCondition = WeatherCondition.PARTLY_CLOUDY,
     color: Color,
     size: Dp = 22.dp,
+    isDay: Boolean = true,
 ) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
@@ -328,45 +391,64 @@ fun TabNowIcon(
 
         when (condition) {
             WeatherCondition.CLEAR -> {
-                val cx = w * 0.5f
-                val cy = h * 0.5f
-                drawCircle(color = color, radius = w * 0.21f, center = Offset(cx, cy), style = Stroke(sw))
-                for (i in 0 until 8) {
-                    val a = i * PI / 4.0
-                    drawLine(
-                        color = color,
-                        start = Offset(cx + cos(a).toFloat() * w * 0.33f, cy + sin(a).toFloat() * w * 0.33f),
-                        end = Offset(cx + cos(a).toFloat() * w * 0.44f, cy + sin(a).toFloat() * w * 0.44f),
-                        strokeWidth = sw,
-                        cap = StrokeCap.Round,
-                    )
+                if (isDay) {
+                    val cx = w * 0.5f
+                    val cy = h * 0.5f
+                    drawCircle(color = color, radius = w * 0.21f, center = Offset(cx, cy), style = Stroke(sw))
+                    for (i in 0 until 8) {
+                        val a = i * PI / 4.0
+                        drawLine(
+                            color = color,
+                            start = Offset(cx + cos(a).toFloat() * w * 0.33f, cy + sin(a).toFloat() * w * 0.33f),
+                            end = Offset(cx + cos(a).toFloat() * w * 0.44f, cy + sin(a).toFloat() * w * 0.44f),
+                            strokeWidth = sw,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    val moon = Path().apply {
+                        moveTo(w * 0.64f, h * 0.16f)
+                        cubicTo(w * 0.36f, h * 0.20f, w * 0.34f, h * 0.66f, w * 0.72f, h * 0.72f)
+                        cubicTo(w * 0.52f, h * 0.90f, w * 0.16f, h * 0.76f, w * 0.18f, h * 0.46f)
+                        cubicTo(w * 0.20f, h * 0.18f, w * 0.46f, h * 0.10f, w * 0.64f, h * 0.16f)
+                        close()
+                    }
+                    drawPath(moon, color = color, style = stroke)
                 }
             }
 
             WeatherCondition.PARTLY_CLOUDY -> {
-                // Sun peeking from top-right behind cloud
-                val sunCx = w * 0.67f
-                val sunCy = h * 0.32f
-                val sunR = w * 0.14f
-                drawArc(
-                    color = color,
-                    startAngle = -140f,
-                    sweepAngle = 215f,
-                    useCenter = false,
-                    topLeft = Offset(sunCx - sunR, sunCy - sunR),
-                    size = Size(sunR * 2f, sunR * 2f),
-                    style = Stroke(sw * 0.92f, cap = StrokeCap.Round),
-                )
-                // Short top/right sun rays
-                listOf(-90.0, -45.0, 0.0).forEach { deg ->
-                    val a = deg * PI / 180.0
-                    drawLine(
+                if (isDay) {
+                    val sunCx = w * 0.67f
+                    val sunCy = h * 0.32f
+                    val sunR = w * 0.14f
+                    drawArc(
                         color = color,
-                        start = Offset(sunCx + cos(a).toFloat() * w * 0.21f, sunCy + sin(a).toFloat() * w * 0.21f),
-                        end = Offset(sunCx + cos(a).toFloat() * w * 0.28f, sunCy + sin(a).toFloat() * w * 0.28f),
-                        strokeWidth = sw * 0.85f,
-                        cap = StrokeCap.Round,
+                        startAngle = -140f,
+                        sweepAngle = 215f,
+                        useCenter = false,
+                        topLeft = Offset(sunCx - sunR, sunCy - sunR),
+                        size = Size(sunR * 2f, sunR * 2f),
+                        style = Stroke(sw * 0.92f, cap = StrokeCap.Round),
                     )
+                    listOf(-90.0, -45.0, 0.0).forEach { deg ->
+                        val a = deg * PI / 180.0
+                        drawLine(
+                            color = color,
+                            start = Offset(sunCx + cos(a).toFloat() * w * 0.21f, sunCy + sin(a).toFloat() * w * 0.21f),
+                            end = Offset(sunCx + cos(a).toFloat() * w * 0.28f, sunCy + sin(a).toFloat() * w * 0.28f),
+                            strokeWidth = sw * 0.85f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    val miniMoon = Path().apply {
+                        moveTo(w * 0.72f, h * 0.16f)
+                        cubicTo(w * 0.57f, h * 0.20f, w * 0.58f, h * 0.42f, w * 0.77f, h * 0.45f)
+                        cubicTo(w * 0.86f, h * 0.38f, w * 0.86f, h * 0.22f, w * 0.72f, h * 0.16f)
+                        close()
+                    }
+                    drawPath(miniMoon, color = color, style = Stroke(sw * 0.85f, join = StrokeJoin.Round))
                 }
                 drawCloudOutline(yShift = h * 0.14f, scale = 0.92f, xShift = -w * 0.04f)
             }

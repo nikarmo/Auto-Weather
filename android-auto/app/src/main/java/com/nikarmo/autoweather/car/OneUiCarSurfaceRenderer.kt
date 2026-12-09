@@ -168,6 +168,9 @@ class OneUiCarSurfaceRenderer(
     private var lastGestureActionMs: Long = 0L
     private var scrollAccumX: Float = 0f
     private var scrollAccumY: Float = 0f
+    private var radarFrameIndex: Int = 0
+    private var lastRadarStepMs: Long = 0L
+    private var lastRadarBundleIdentity: Int = 0
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -1006,7 +1009,13 @@ class OneUiCarSurfaceRenderer(
         showAdvisory: Boolean = false,
         compactImgwSubtitle: Boolean = false,
     ) {
-        val (skyStart, skyMid, skyEnd) = if (theme.isDark) {
+        val (skyStart, skyMid, skyEnd) = if (!city.isDay && (city.condition == WeatherCondition.CLEAR || city.condition == WeatherCondition.PARTLY_CLOUDY || city.condition == WeatherCondition.CLOUDY)) {
+            when (city.condition) {
+                WeatherCondition.CLEAR -> Triple("#0B132B", "#162552", "#080D1F")
+                WeatherCondition.PARTLY_CLOUDY -> Triple("#111B38", "#1C2C57", "#0D1429")
+                else -> Triple("#182236", "#23324D", "#111827")
+            }
+        } else if (theme.isDark) {
             when (city.condition) {
                 WeatherCondition.THUNDERSTORM -> Triple("#17233D", "#1E3156", "#0F172A")
                 WeatherCondition.HEAVY_RAIN -> Triple("#162B4D", "#1E3A66", "#101E35")
@@ -1056,7 +1065,27 @@ class OneUiCarSurfaceRenderer(
         val isSleet = city.condition == WeatherCondition.SLEET
         val isSnowy = city.condition == WeatherCondition.SNOW
         val isFoggy = city.condition == WeatherCondition.FOG
-        if (isRainy || isSleet) {
+        val isStarryNight = !city.isDay && (city.condition == WeatherCondition.CLEAR || city.condition == WeatherCondition.PARTLY_CLOUDY)
+        if (isStarryNight) {
+            canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
+            val stars = listOf(
+                Triple(0.14f, 0.18f, 1.9f),
+                Triple(0.34f, 0.14f, 1.5f),
+                Triple(0.58f, 0.22f, 2.0f),
+                Triple(0.76f, 0.15f, 1.7f),
+                Triple(0.89f, 0.30f, 1.8f),
+                Triple(0.24f, 0.44f, 1.4f),
+                Triple(0.68f, 0.48f, 1.6f),
+            )
+            val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            stars.forEachIndexed { idx, (fx, fy, fr) ->
+                val pulse = 0.55f + 0.45f * sin((animTick * 1.4 + idx * 1.1)).toFloat()
+                starPaint.color = Color.argb((pulse * 145).toInt().coerceIn(50, 175), 224, 242, 254)
+                canvas.drawCircle(rect.left + rect.width() * fx, rect.top + rect.height() * fy, m.u(fr).coerceAtLeast(1.4f), starPaint)
+            }
+            canvas.restore()
+        } else if (isRainy || isSleet) {
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(rect, corner, corner, Path.Direction.CW) })
             val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1235,6 +1264,7 @@ class OneUiCarSurfaceRenderer(
                 iconSize,
                 city.condition,
                 onLightSurface = false,
+                isDay = city.isDay,
             )
 
             val condPrimaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1321,6 +1351,7 @@ class OneUiCarSurfaceRenderer(
                 iconSize,
                 city.condition,
                 onLightSurface = false,
+                isDay = city.isDay,
             )
 
             if (aq != null) {
@@ -2917,8 +2948,29 @@ class OneUiCarSurfaceRenderer(
             bundle.bitmap.width > 0 &&
             bundle.bitmap.height > 0
 
+        val validFrames = if (hasLiveBitmap && bundle != null) {
+            bundle.frames.filter { !it.bitmap.isRecycled && it.bitmap.width > 0 && it.bitmap.height > 0 }
+        } else {
+            emptyList()
+        }
+        val activeRadarFrame = if (hasLiveBitmap && bundle != null && validFrames.isNotEmpty()) {
+            val bundleId = System.identityHashCode(bundle)
+            val nowMs = System.currentTimeMillis()
+            if (bundleId != lastRadarBundleIdentity) {
+                lastRadarBundleIdentity = bundleId
+                radarFrameIndex = 0
+                lastRadarStepMs = nowMs
+            } else if (validFrames.size > 1 && nowMs - lastRadarStepMs >= 1_450L) {
+                radarFrameIndex = (radarFrameIndex + 1) % validFrames.size
+                lastRadarStepMs = nowMs
+            }
+            validFrames[radarFrameIndex % validFrames.size]
+        } else {
+            null
+        }
+
         if (hasLiveBitmap && bundle != null) {
-            val bmp = bundle.bitmap
+            val bmp = activeRadarFrame?.bitmap ?: bundle.bitmap
             // Cover the entire surface edge-to-edge (no dark borders behind floating action strips)
             // while staying centered on the visible Coolwalk viewport (adapts cleanly next to Spotify).
             val spanX = max(cx, (surfaceWidth.toFloat() - cx)).coerceAtLeast(safe.width() * 0.5f) * 2f
@@ -3055,7 +3107,16 @@ class OneUiCarSurfaceRenderer(
         canvas.drawRoundRect(hudRect, hudCorner, hudCorner, hudBorder)
 
         val offsetLabel = if (hasLiveBitmap && bundle != null) {
-            bundle.frameLabel
+            if (activeRadarFrame != null && validFrames.size > 1) {
+                val phaseTag = if (activeRadarFrame.isNowcast) {
+                    AppStrings.tr("Forecast", "Prognoza")
+                } else {
+                    AppStrings.tr("Live", "Na żywo")
+                }
+                "${activeRadarFrame.label} · $phaseTag"
+            } else {
+                bundle.frameLabel
+            }
         } else {
             when {
                 offsetMin in -2..2 -> AppStrings.nowLabel()
@@ -3069,7 +3130,7 @@ class OneUiCarSurfaceRenderer(
             typeface = boldTypeface
         }
         val hudSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.rainAccent
+            color = if (activeRadarFrame?.isNowcast == true) theme.warmAccent else theme.rainAccent
             textSize = m.sp(18f, 14.5f)
             typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
@@ -3078,12 +3139,59 @@ class OneUiCarSurfaceRenderer(
         val hudInnerW = (hudRect.width() - hudInnerPad * 2f).coerceAtLeast(100f)
         val rightText = "$offsetLabel · ${WeatherFormatters.formatRainRate(city.rainRateMmH, units)}"
         val leftText = "${provider.radarLabel} · ${city.name} (${AppStrings.localizeRainHeadline(city.rainSummaryHeadline)})"
-        val rightMaxW = min(hudSub.measureText(rightText), hudInnerW * 0.44f)
+        val rightMaxW = min(hudSub.measureText(rightText), hudInnerW * 0.48f)
         val leftMaxW = (hudInnerW - rightMaxW - m.u(12f)).coerceAtLeast(60f)
         val textY = hudRect.centerY() + hudTitle.textSize * 0.35f
 
         drawFittedText(canvas, leftText, hudRect.left + hudInnerPad, textY, hudTitle, leftMaxW, m.sp(14.5f, 13.5f))
         drawFittedText(canvas, rightText, hudRect.right - hudInnerPad, textY, hudSub, rightMaxW + m.u(4f), m.sp(13.5f, 12.5f))
+
+        // Subtle loop progress dots just above the HUD card when multiple radar frames are animating
+        if (validFrames.size > 1) {
+            val dotR = m.u(4.2f).coerceIn(3f, 8f)
+            val activeW = dotR * 3.8f
+            val dotGap = m.u(7f).coerceIn(5f, 12f)
+            val totalDotsW = (validFrames.size - 1) * (dotR * 2f) + activeW + (validFrames.size - 1) * dotGap
+            val pillPadX = m.u(10f).coerceIn(7f, 16f)
+            val pillPadY = m.u(5f).coerceIn(4f, 9f)
+            val pillH = dotR * 2f + pillPadY * 2f
+            val pillW = totalDotsW + pillPadX * 2f
+            val pillRect = RectF(
+                hudRect.centerX() - pillW * 0.5f,
+                hudRect.top - m.u(8f).coerceIn(5f, 14f) - pillH,
+                hudRect.centerX() + pillW * 0.5f,
+                hudRect.top - m.u(8f).coerceIn(5f, 14f),
+            )
+            canvas.drawRoundRect(pillRect, pillH * 0.5f, pillH * 0.5f, hudBg)
+            canvas.drawRoundRect(pillRect, pillH * 0.5f, pillH * 0.5f, hudBorder)
+
+            var cursorX = pillRect.left + pillPadX
+            val dotCy = pillRect.centerY()
+            val activeIdx = radarFrameIndex % validFrames.size
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (idx in validFrames.indices) {
+                val frame = validFrames[idx]
+                val isCurrent = idx == activeIdx
+                if (isCurrent) {
+                    dotPaint.color = if (frame.isNowcast) theme.warmAccent else theme.rainAccent
+                    canvas.drawRoundRect(
+                        RectF(cursorX, dotCy - dotR, cursorX + activeW, dotCy + dotR),
+                        dotR,
+                        dotR,
+                        dotPaint,
+                    )
+                    cursorX += activeW + dotGap
+                } else {
+                    dotPaint.color = if (frame.isNowcast) {
+                        Color.argb(110, 245, 158, 11)
+                    } else {
+                        Color.argb(110, 148, 163, 184)
+                    }
+                    canvas.drawCircle(cursorX + dotR, dotCy, dotR, dotPaint)
+                    cursorX += dotR * 2f + dotGap
+                }
+            }
+        }
     }
 
     private fun drawOneUiWeatherGlyph(
@@ -3093,26 +3201,74 @@ class OneUiCarSurfaceRenderer(
         size: Float,
         condition: WeatherCondition,
         onLightSurface: Boolean = false,
+        isDay: Boolean = true,
     ) {
         val r = (size * 0.5f).coerceAtLeast(4f)
 
-        if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
-            val sunX = if (condition == WeatherCondition.CLEAR) cx else cx + r * 0.34f
-            val sunY = if (condition == WeatherCondition.CLEAR) cy else cy - r * 0.28f
-            val sunR = (if (condition == WeatherCondition.CLEAR) r * 0.55f else r * 0.36f).coerceAtLeast(2f)
-            val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        fun drawMoon(mx: Float, my: Float, mr: Float) {
+            val moonPath = Path().apply {
+                moveTo(mx + mr * 0.22f, my - mr * 0.92f)
+                cubicTo(mx - mr * 0.72f, my - mr * 0.96f, mx - mr * 1.05f, my + mr * 0.26f, mx - mr * 0.14f, my + mr * 0.88f)
+                cubicTo(mx + mr * 0.46f, my + mr * 1.12f, mx + mr * 0.96f, my + mr * 0.62f, mx + mr * 0.88f, my + mr * 0.18f)
+                cubicTo(mx + mr * 0.30f, my + mr * 0.54f, mx - mr * 0.34f, my - mr * 0.14f, mx + mr * 0.22f, my - mr * 0.92f)
+                close()
+            }
+            val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    sunX - sunR,
-                    sunY - sunR,
-                    sunX + sunR,
-                    sunY + sunR,
-                    Color.parseColor("#FFE169"),
-                    Color.parseColor("#F59E0B"),
+                    mx - mr,
+                    my - mr,
+                    mx + mr,
+                    my + mr,
+                    Color.parseColor("#FEF9C3"),
+                    Color.parseColor("#FACC15"),
                     Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawCircle(sunX, sunY, sunR, sunPaint)
-            if (condition == WeatherCondition.CLEAR) return
+            canvas.drawPath(moonPath, moonPaint)
+            val sx = mx + mr * 0.78f
+            val sy = my - mr * 0.46f
+            val sr = mr * 0.30f
+            val star = Path().apply {
+                moveTo(sx, sy - sr)
+                lineTo(sx + sr * 0.28f, sy - sr * 0.28f)
+                lineTo(sx + sr, sy)
+                lineTo(sx + sr * 0.28f, sy + sr * 0.28f)
+                lineTo(sx, sy + sr)
+                lineTo(sx - sr * 0.28f, sy + sr * 0.28f)
+                lineTo(sx - sr, sy)
+                lineTo(sx - sr * 0.28f, sy - sr * 0.28f)
+                close()
+            }
+            canvas.drawPath(star, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FDE047") })
+        }
+
+        if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
+            if (isDay) {
+                val sunX = if (condition == WeatherCondition.CLEAR) cx else cx + r * 0.34f
+                val sunY = if (condition == WeatherCondition.CLEAR) cy else cy - r * 0.28f
+                val sunR = (if (condition == WeatherCondition.CLEAR) r * 0.55f else r * 0.36f).coerceAtLeast(2f)
+                val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        sunX - sunR,
+                        sunY - sunR,
+                        sunX + sunR,
+                        sunY + sunR,
+                        Color.parseColor("#FFE169"),
+                        Color.parseColor("#F59E0B"),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawCircle(sunX, sunY, sunR, sunPaint)
+                if (condition == WeatherCondition.CLEAR) return
+            } else {
+                if (condition == WeatherCondition.CLEAR) {
+                    canvas.drawCircle(cx, cy, r * 0.76f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 254, 240, 138) })
+                    drawMoon(cx - r * 0.04f, cy + r * 0.04f, r * 0.62f)
+                    return
+                } else {
+                    drawMoon(cx + r * 0.32f, cy - r * 0.34f, r * 0.38f)
+                }
+            }
         }
 
         val isStormy = condition == WeatherCondition.THUNDERSTORM || condition == WeatherCondition.HEAVY_RAIN

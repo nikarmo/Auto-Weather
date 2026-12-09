@@ -3,6 +3,7 @@ package com.nikarmo.autoweather.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.nikarmo.autoweather.BuildConfig
+import com.nikarmo.autoweather.widget.AutoWeatherWidgetProvider
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +38,7 @@ object MockWeatherRepository {
     private const val KEY_GOOGLE_WEATHER_API_KEY = "google_weather_api_key"
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_DYNAMIC_APP_ICON = "dynamic_app_icon_enabled"
+    private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
@@ -48,6 +50,8 @@ object MockWeatherRepository {
     private var periodicGpsJob: Job? = null
     @Volatile
     private var lastAutoStartGpsMs: Long = 0L
+    @Volatile
+    private var lastDrivingMoveRefreshMs: Long = 0L
     @Volatile
     private var isPhoneActivityForeground: Boolean = false
 
@@ -382,6 +386,9 @@ object MockWeatherRepository {
     private val _dynamicAppIconEnabled = MutableStateFlow(true)
     val dynamicAppIconEnabled: StateFlow<Boolean> = _dynamicAppIconEnabled.asStateFlow()
 
+    private val _backgroundAlertsEnabled = MutableStateFlow(false)
+    val backgroundAlertsEnabled: StateFlow<Boolean> = _backgroundAlertsEnabled.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val carInteractionListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
@@ -419,12 +426,17 @@ object MockWeatherRepository {
             _customGoogleWeatherApiKey.value = sp.getString(KEY_GOOGLE_WEATHER_API_KEY, "")?.trim().orEmpty()
             _customGeminiApiKey.value = sp.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
+            _backgroundAlertsEnabled.value = sp.getBoolean(KEY_BACKGROUND_ALERTS, false)
 
             restoreSavedPlaces(sp)
 
             val savedSelectedId = sp.getString(KEY_SELECTED_CITY_ID, null)
             val matched = _cities.value.find { it.id == savedSelectedId } ?: _cities.value.first()
             _selectedCity.value = matched
+
+            if (_backgroundAlertsEnabled.value) {
+                WeatherAlertScheduler.sync(ctx, true)
+            }
         }
         refreshActiveCity()
     }
@@ -433,9 +445,28 @@ object MockWeatherRepository {
         if (_dynamicAppIconEnabled.value != enabled) {
             _dynamicAppIconEnabled.value = enabled
             prefs?.edit()?.putBoolean(KEY_DYNAMIC_APP_ICON, enabled)?.apply()
-            syncDynamicAppIcon(_selectedCity.value.condition)
+            val cur = _selectedCity.value
+            syncDynamicAppIcon(cur.condition, cur.isDay)
             notifyListeners()
         }
+    }
+
+    fun setBackgroundAlertsEnabled(enabled: Boolean, context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: appContext
+        if (appContext == null && ctx != null) appContext = ctx
+        if (_backgroundAlertsEnabled.value != enabled) {
+            _backgroundAlertsEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_BACKGROUND_ALERTS, enabled)?.apply()
+            notifyListeners()
+        }
+        if (ctx != null) {
+            WeatherAlertScheduler.sync(ctx, enabled)
+        }
+    }
+
+    private fun syncHomeWidgets() {
+        val ctx = appContext ?: return
+        AutoWeatherWidgetProvider.updateAllWidgets(ctx)
     }
 
     fun setPhoneActivityForeground(inForeground: Boolean, context: Context) {
@@ -447,14 +478,57 @@ object MockWeatherRepository {
         }
     }
 
-    private fun syncDynamicAppIcon(condition: WeatherCondition) {
+    private fun syncDynamicAppIcon(condition: WeatherCondition, isDay: Boolean = true) {
         val ctx = appContext ?: return
         DynamicAppIconManager.syncForCondition(
             context = ctx,
             condition = condition,
             dynamicEnabled = _dynamicAppIconEnabled.value,
             applyImmediately = !isPhoneActivityForeground,
+            isDay = isDay,
         )
+    }
+
+    fun startDrivingAutoGps(context: Context) {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+        LocationHelper.startDrivingLocationUpdates(
+            context = ctx,
+            minTimeMs = 120_000L,
+            minDistanceM = 5_000f,
+        ) { lat, lng ->
+            handleDrivingLocationUpdate(ctx, lat, lng)
+        }
+    }
+
+    fun stopDrivingAutoGps(context: Context) {
+        LocationHelper.stopDrivingLocationUpdates(context.applicationContext)
+    }
+
+    private fun handleDrivingLocationUpdate(context: Context, lat: Double, lng: Double) {
+        val active = _selectedCity.value
+        if (!active.isCurrentLocation) return
+        val now = System.currentTimeMillis()
+        if (now - lastDrivingMoveRefreshMs < 180_000L) return
+        val movedKm = haversineDistanceKm(active.lat, active.lng, lat, lng)
+        if (movedKm < 10.0) return
+        lastDrivingMoveRefreshMs = now
+        refreshCurrentLocation(
+            contextOverride = context,
+            forceFresh = false,
+            silent = true,
+        )
+    }
+
+    private fun haversineDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val sinLat = kotlin.math.sin(dLat / 2.0)
+        val sinLon = kotlin.math.sin(dLon / 2.0)
+        val a = sinLat * sinLat +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) * sinLon * sinLon
+        return 2.0 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
     }
 
     fun setForceGpsOnStart(enabled: Boolean) {
@@ -641,7 +715,8 @@ object MockWeatherRepository {
             if (_selectedDayIndex.value >= it.daily.size) {
                 _selectedDayIndex.value = 0
             }
-            syncDynamicAppIcon(it.condition)
+            syncDynamicAppIcon(it.condition, it.isDay)
+            syncHomeWidgets()
             notifyListeners()
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
@@ -898,7 +973,8 @@ object MockWeatherRepository {
                 _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
                 if (_selectedCity.value.id == updated.id) {
                     _selectedCity.value = updated
-                    syncDynamicAppIcon(updated.condition)
+                    syncDynamicAppIcon(updated.condition, updated.isDay)
+                    syncHomeWidgets()
                 }
                 notifyListeners()
             }
@@ -1037,7 +1113,8 @@ object MockWeatherRepository {
                 _cities.value = updatedList
                 if (_selectedCity.value.id == updated.id) {
                     _selectedCity.value = updated
-                    syncDynamicAppIcon(updated.condition)
+                    syncDynamicAppIcon(updated.condition, updated.isDay)
+                    syncHomeWidgets()
                 }
                 notifyListeners()
             } catch (e: Throwable) {
@@ -1049,6 +1126,35 @@ object MockWeatherRepository {
             } finally {
                 _isRefreshing.value = false
             }
+        }
+    }
+
+    /**
+     * Synchronous suspend fetch for the active city used by the Home Screen Widget
+     * and the background WorkManager IMGW/rain alert worker.
+     */
+    suspend fun refreshActiveCitySync(context: Context): WeatherCityData? {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+        val targetCity = _selectedCity.value
+        val activeProvider = _provider.value
+        return try {
+            val updated = LiveWeatherApiClient.fetchCityWeather(
+                baseCity = targetCity,
+                provider = activeProvider,
+                owmApiKey = getEffectiveOpenWeatherApiKey(),
+                googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
+            )
+            _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
+            if (_selectedCity.value.id == updated.id) {
+                _selectedCity.value = updated
+                syncDynamicAppIcon(updated.condition, updated.isDay)
+                syncHomeWidgets()
+            }
+            notifyListeners()
+            updated
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -1107,6 +1213,7 @@ object MockWeatherRepository {
         val next = if (_units.value == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC
         _units.value = next
         prefs?.edit()?.putString(KEY_UNITS, next.name)?.apply()
+        syncHomeWidgets()
         notifyListeners()
     }
 

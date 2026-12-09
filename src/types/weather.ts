@@ -188,6 +188,7 @@ export interface WeatherCityData {
     roadCondition: RoadCondition;
     wiperRecommendation: WiperSpeed;
     drivingAdvisory: string;
+    isDay?: boolean;
   };
   nowcast60m: RainMinutePoint[];
   hourly: HourlyForecastItem[];

@@ -167,6 +167,7 @@ data class WeatherCityData(
     val pressureHpa: Int = 1013,
     val imgwWarnings: List<ImgwWarning> = emptyList(),
     val airQuality: AirQualityInfo? = null,
+    val isDay: Boolean = true,
 )
 
 object WeatherFormatters {

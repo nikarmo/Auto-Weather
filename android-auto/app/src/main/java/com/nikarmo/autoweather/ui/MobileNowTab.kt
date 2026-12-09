@@ -109,9 +109,29 @@ fun MobileNowTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(heroGradientForCondition(city.condition))),
+                .background(Brush.linearGradient(heroGradientForCondition(city.condition, city.isDay))),
         ) {
-            if (isRainy || isSleet) {
+            if (!city.isDay && (city.condition == WeatherCondition.CLEAR || city.condition == WeatherCondition.PARTLY_CLOUDY)) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val stars = listOf(
+                        Triple(0.14f, 0.16f, 2.2f),
+                        Triple(0.32f, 0.12f, 1.8f),
+                        Triple(0.56f, 0.19f, 2.4f),
+                        Triple(0.76f, 0.13f, 2.0f),
+                        Triple(0.88f, 0.28f, 2.2f),
+                        Triple(0.22f, 0.42f, 1.6f),
+                        Triple(0.68f, 0.44f, 1.9f),
+                        Triple(0.91f, 0.56f, 1.7f),
+                    )
+                    stars.forEach { (sx, sy, sr) ->
+                        drawCircle(
+                            color = Color(0x88E0F2FE),
+                            radius = sr,
+                            center = Offset(size.width * sx, size.height * sy),
+                        )
+                    }
+                }
+            } else if (isRainy || isSleet) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val positions = listOf(0.14f, 0.28f, 0.44f, 0.62f, 0.78f, 0.90f)
                     positions.forEachIndexed { idx, frac ->
@@ -298,6 +318,7 @@ fun MobileNowTab(
                             condition = city.condition,
                             size = 82.dp,
                             onLightSurface = false,
+                            isDay = city.isDay,
                         )
                     }
 

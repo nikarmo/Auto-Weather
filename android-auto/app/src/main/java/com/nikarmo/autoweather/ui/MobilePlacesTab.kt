@@ -69,6 +69,7 @@ fun MobilePlacesTab(
     customGoogleWeatherApiKey: String,
     customGeminiApiKey: String,
     dynamicAppIconEnabled: Boolean,
+    backgroundAlertsEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
@@ -76,6 +77,7 @@ fun MobilePlacesTab(
     onToggleForceGpsOnStart: (Boolean) -> Unit,
     onSelectGpsIntervalMin: (Int) -> Unit,
     onToggleDynamicAppIcon: (Boolean) -> Unit,
+    onToggleBackgroundAlerts: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -707,17 +709,19 @@ fun MobilePlacesTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    val previewIsDay = if (dynamicAppIconEnabled) activeCity.isDay else true
                     Box(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.linearGradient(heroGradientForCondition(previewCondition))),
+                            .background(Brush.linearGradient(heroGradientForCondition(previewCondition, previewIsDay))),
                         contentAlignment = Alignment.Center,
                     ) {
                         WeatherGlyphIcon(
                             condition = previewCondition,
                             size = 28.dp,
                             onLightSurface = false,
+                            isDay = previewIsDay,
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -741,6 +745,52 @@ fun MobilePlacesTab(
                 Switch(
                     checked = dynamicAppIconEnabled,
                     onCheckedChange = onToggleDynamicAppIcon,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.accentBlue,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.cardBg,
+                    ),
+                )
+            }
+
+            // Background IMGW & Incoming Rain Alerts (WorkManager every 30 min)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .clickable { onToggleBackgroundAlerts(!backgroundAlertsEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = AppStrings.tr(
+                            "Background Alerts (IMGW & Rain)",
+                            "Alerty w tle (IMGW i deszcz)",
+                        ),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = AppStrings.tr(
+                            "Notify on new IMGW warnings and incoming rain within 15–20 min (checks every 30 min)",
+                            "Powiadamiaj o nowych ostrzeżeniach IMGW i nadchodzących opadach za 15–20 min (sprawdzane co 30 min)",
+                        ),
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = backgroundAlertsEnabled,
+                    onCheckedChange = onToggleBackgroundAlerts,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = palette.accentBlue,
