@@ -147,7 +147,7 @@ object GeminiVoiceBriefingManager {
 
                 if (!isActive) return@launch
 
-                val finalScript = script?.takeIf { it.isNotBlank() } ?: buildFallbackScript(city, units)
+                val finalScript = if (!script.isNullOrBlank()) script else buildFallbackScript(city, units)
 
                 if (wavBytes != null && wavBytes.isNotEmpty()) {
                     playWavAudio(appCtx, wavBytes, finalScript, onFeedback)

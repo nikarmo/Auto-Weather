@@ -1891,9 +1891,12 @@ object LiveWeatherApiClient {
         val feelsLikeC = cur.optJSONObject("feelsLikeTemperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt()
             ?: tempC
         val humidity = cur.optInt("relativeHumidity", baseCity.humidity).coerceIn(1, 100)
-        val dewPointC = cur.optJSONObject("dewPoint")?.optDouble("degrees", Double.NaN)
-            ?.takeIf { it.isFinite() }?.roundToInt()
-            ?: computeDewPointC(tempC, humidity)
+        val rawDewPoint = cur.optJSONObject("dewPoint")?.optDouble("degrees", Double.NaN)
+        val dewPointC = if (rawDewPoint != null && rawDewPoint.isFinite()) {
+            rawDewPoint.roundToInt()
+        } else {
+            computeDewPointC(tempC, humidity)
+        }
 
         val windObj = cur.optJSONObject("wind")
         val windKmh = windObj?.optJSONObject("speed")?.optDouble("value", baseCity.windKmh.toDouble())?.roundToInt()

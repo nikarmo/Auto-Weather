@@ -124,7 +124,11 @@ fun MobileRadarTab(
         }
     }
 
-    val liveBundle = radarBundle?.takeIf { it.cityId == city.id && !it.bitmap.isRecycled }
+    val liveBundle = if (radarBundle != null && radarBundle.cityId == city.id && !radarBundle.bitmap.isRecycled) {
+        radarBundle
+    } else {
+        null
+    }
     val windDeg = compassToDegrees(city.windDirection)
 
     Column(
@@ -201,7 +205,17 @@ fun MobileRadarTab(
                     .clipToBounds()
                     .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7)),
             ) {
-                val activeGrsBmp = imgwGrsBitmap?.takeIf { provider == WeatherProvider.IMGW && showImgwGrsMap && !it.isRecycled }
+                val currentGrsBmp = imgwGrsBitmap
+                val activeGrsBmp = if (
+                    currentGrsBmp != null &&
+                    provider == WeatherProvider.IMGW &&
+                    showImgwGrsMap &&
+                    !currentGrsBmp.isRecycled
+                ) {
+                    currentGrsBmp
+                } else {
+                    null
+                }
                 if (activeGrsBmp != null) {
                     Image(
                         bitmap = activeGrsBmp.asImageBitmap(),

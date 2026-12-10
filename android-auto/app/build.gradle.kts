@@ -67,8 +67,8 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "1.4.21"
+        versionCode = 44
+        versionName = "1.4.22"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
@@ -76,6 +76,15 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            val persistentDebugKeystore = file("debug.keystore")
+            if (persistentDebugKeystore.exists()) {
+                storeFile = persistentDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(keystorePath)
@@ -87,6 +96,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             if (hasReleaseSigning) {

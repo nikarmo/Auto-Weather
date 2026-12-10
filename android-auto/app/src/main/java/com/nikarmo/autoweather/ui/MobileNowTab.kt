@@ -344,7 +344,8 @@ fun MobileNowTab(
                             4 -> Color(0xFFF87171)
                             else -> Color(0xFFC084FC)
                         }
-                        val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)} µg/m³" }
+                        val pm25Val = aq.pm25
+                        val pmPart = if (pm25Val != null) "PM2.5 ${Math.round(pm25Val)} µg/m³" else null
                         val meta = when {
                             aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
                             aq.source == "GIOŚ" -> "GIOŚ"
@@ -669,7 +670,11 @@ fun MobileNowTab(
                     .height(190.dp)
                     .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7)),
             ) {
-                val bmp = radarBundle?.takeIf { it.cityId == city.id }?.bitmap
+                val bmp = if (radarBundle != null && radarBundle.cityId == city.id) {
+                    radarBundle.bitmap
+                } else {
+                    null
+                }
                 if (bmp != null && !bmp.isRecycled) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
@@ -817,10 +822,18 @@ fun MobileNowTab(
             }
 
             if (city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()) {
-                val daylightCountdown = city.daylightMinutesLeft?.let {
-                    AppStrings.formatDaylightCountdown(it, city.isDay)
-                }.orEmpty()
-                val progress = city.daylightProgress?.coerceIn(0f, 1f)
+                val daylightMins = city.daylightMinutesLeft
+                val daylightCountdown = if (daylightMins != null) {
+                    AppStrings.formatDaylightCountdown(daylightMins, city.isDay)
+                } else {
+                    ""
+                }
+                val rawProgress = city.daylightProgress
+                val progress = if (rawProgress != null && rawProgress.isFinite()) {
+                    rawProgress.coerceIn(0f, 1f)
+                } else {
+                    null
+                }
                 val coldDuskWarning = city.isDay &&
                     city.daylightMinutesLeft != null &&
                     city.daylightMinutesLeft <= 60 &&

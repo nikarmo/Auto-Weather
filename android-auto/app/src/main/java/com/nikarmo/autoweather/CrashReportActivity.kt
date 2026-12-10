@@ -32,12 +32,14 @@ class CrashReportActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val crashText = intent?.getStringExtra(EXTRA_CRASH_TEXT)
-            ?.takeIf { it.isNotBlank() }
-            ?: runCatching {
+        val extraCrashText = intent?.getStringExtra(EXTRA_CRASH_TEXT)
+        val crashText = if (!extraCrashText.isNullOrBlank()) {
+            extraCrashText
+        } else {
+            runCatching {
                 File(filesDir, AutoWeatherApplication.CRASH_FILE_NAME).readText(Charsets.UTF_8)
-            }.getOrNull()
-            ?: "Brak zapisanego szczegółu błędu."
+            }.getOrNull() ?: "Brak zapisanego szczegółu błędu."
+        }
 
         val dp = resources.displayMetrics.density
         fun dpPx(v: Int): Int = (v * dp).toInt()
