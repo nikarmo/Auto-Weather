@@ -754,15 +754,13 @@ object LiveWeatherApiClient {
         if (exactTeryt4 == null && bestDistKm <= 26.0) {
             exactTeryt4 = nearestAnchor.teryt4
         }
-        if (voiv2 == null) {
-            voiv2 = nearestAnchor.voiv2
-        }
+        val resolvedVoiv2 = voiv2 ?: nearestAnchor.voiv2
 
         val matched = active.filter { w ->
-            when {
-                exactTeryt4 != null -> exactTeryt4 in w.teryt
-                voiv2 != null -> w.teryt.any { code -> code.startsWith(voiv2) }
-                else -> false
+            if (exactTeryt4 != null) {
+                exactTeryt4 in w.teryt
+            } else {
+                w.teryt.any { code -> code.startsWith(resolvedVoiv2) }
             }
         }.sortedWith(
             compareByDescending<RawImgwWarningRecord> { it.level }

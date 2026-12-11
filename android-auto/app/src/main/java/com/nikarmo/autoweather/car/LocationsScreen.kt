@@ -8,7 +8,6 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
-import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
@@ -106,8 +105,11 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                     "Nie udało się wczytać miejsc: ${e.message ?: e::class.java.simpleName}",
                 )
             )
-                .setTitle(AppStrings.tr("Places", "Miejsca"))
-                .setHeaderAction(Action.BACK)
+                .applyHeaderCompat(
+                    carContext = carContext,
+                    title = AppStrings.tr("Places", "Miejsca"),
+                    startAction = Action.BACK,
+                )
                 .build()
         }
     }
@@ -224,45 +226,44 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
             WeatherProvider.OPEN_WEATHER_MAP -> "OWM"
             WeatherProvider.GOOGLE_WEATHER -> "Google"
         }
-        val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setTitle(providerActionLabel)
-                    .setOnClickListener {
-                        try {
-                            MockWeatherRepository.toggleProvider()
-                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                                invalidate()
-                            }
-                        } catch (_: Throwable) {}
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(unitsIcon)
-                    .setOnClickListener {
-                        try {
-                            MockWeatherRepository.toggleUnits()
-                            val nextLabel = if (MockWeatherRepository.units.value == UnitSystem.METRIC) {
-                                "°C / mm"
-                            } else {
-                                "°F / in"
-                            }
-                            CarToast.makeText(carContext, nextLabel, CarToast.LENGTH_SHORT).show()
-                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                                invalidate()
-                            }
-                        } catch (_: Throwable) {}
-                    }
-                    .build()
-            )
-            .build()
+        val headerEndActions = listOf(
+            Action.Builder()
+                .setTitle(providerActionLabel)
+                .setOnClickListener {
+                    try {
+                        MockWeatherRepository.toggleProvider()
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            invalidate()
+                        }
+                    } catch (_: Throwable) {}
+                }
+                .build(),
+            Action.Builder()
+                .setIcon(unitsIcon)
+                .setOnClickListener {
+                    try {
+                        MockWeatherRepository.toggleUnits()
+                        val nextLabel = if (MockWeatherRepository.units.value == UnitSystem.METRIC) {
+                            "°C / mm"
+                        } else {
+                            "°F / in"
+                        }
+                        CarToast.makeText(carContext, nextLabel, CarToast.LENGTH_SHORT).show()
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            invalidate()
+                        }
+                    } catch (_: Throwable) {}
+                }
+                .build(),
+        )
 
         return ListTemplate.Builder()
-            .setTitle("${AppStrings.tr("Places", "Miejsca")} · ${provider.shortLabel}")
-            .setHeaderAction(Action.BACK)
-            .setActionStrip(actionStrip)
+            .applyHeaderCompat(
+                carContext = carContext,
+                title = "${AppStrings.tr("Places", "Miejsca")} · ${provider.shortLabel}",
+                startAction = Action.BACK,
+                endActions = headerEndActions,
+            )
             .setSingleList(listBuilder.build())
             .build()
     }

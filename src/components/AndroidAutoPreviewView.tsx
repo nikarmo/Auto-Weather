@@ -1774,10 +1774,9 @@ function drawHero(
   drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 600, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
 
   const aq = city.airQuality ?? null;
-  const baseIconSize = isTallHero
+  const iconSize = isTallHero
     ? clamp(Math.min(h * 0.3, w * 0.34), 48, m.u(104))
-    : clamp(Math.min(h * 0.46, w * 0.3), 42, m.u(94));
-  const iconSize = aq ? Math.max(38, baseIconSize * 0.94) : baseIconSize;
+    : clamp(Math.min(h * 0.44, w * 0.29), 42, m.u(94));
   const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
   const topImgw = city.imgwWarnings?.[0] ?? null;
   const imgwCount = city.imgwWarnings?.length ?? 0;
@@ -1805,15 +1804,12 @@ function drawHero(
       : rawCondLbl;
   const tempText = formatTemp(current.tempC, units);
 
-  const drawHeroAq = (topY: number, bottomY: number, tempWidth: number) => {
+  const drawHeroAqRow = (baselineY: number) => {
     if (!aq) return;
-    const maxAqW = Math.max(innerW * 0.44, innerW - tempWidth - 12);
-    if (maxAqW < 52) return;
-    const availH = Math.max(subSize * 1.7, bottomY - topY);
     const dotColors = ['#4ADE80', '#4ADE80', '#FACC15', '#FB923C', '#F87171', '#C084FC'];
     const dotColor = dotColors[Math.max(0, Math.min(5, aq.level))] ?? '#4ADE80';
     const labelText = `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
-    const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)}` : null;
+    const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)} µg/m³` : null;
     const metaText =
       aq.source === 'GIOŚ' && pmPart
         ? `GIOŚ · ${pmPart}`
@@ -1825,31 +1821,31 @@ function drawHero(
         ? `AQI ${aq.eaqi}`
         : pmPart ?? aq.source;
 
-    const line1Size = Math.max(m.sp(10.5, 10), Math.min(subSize * 0.96, availH * 0.46));
-    const line2Size = Math.max(m.sp(9.5, 9), Math.min(subSize * 0.82, availH * 0.38));
-    const dotR = clamp(line1Size * 0.28, 3, 5.5);
+    const labelSize = Math.max(m.sp(10.5, 10), subSize * 0.94);
+    const metaSize = Math.max(m.sp(9.5, 9), subSize * 0.86);
+    const dotR = clamp(labelSize * 0.28, 3, 5.5);
     const dotGap = dotR * 2.1;
-    const textMaxW = Math.max(36, maxAqW - dotR * 2 - dotGap);
-
-    const rightX = x + w - p;
-    const line2Y = bottomY - 1;
-    const line1Y = Math.max(topY + line1Size * 0.85, line2Y - line2Size * 1.24);
+    const metaMaxW = innerW * 0.48;
 
     ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+    fitCanvasFontSize(ctx, metaText, 500, metaSize, '"Plus Jakarta Sans", sans-serif', metaMaxW, m.sp(8.8, 8.8));
+    const finalMeta = ellipsizeCanvasText(ctx, metaText, metaMaxW);
+    const metaW = ctx.measureText(finalMeta).width;
+    ctx.fillText(finalMeta, x + w - p, baselineY);
+
+    const labelStartX = x + p + dotR * 2 + dotGap * 0.72;
+    const labelMaxW = Math.max(40, innerW - metaW - 10 - (dotR * 2 + dotGap * 0.72));
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#FFFFFF';
-    const fittedL1Size = fitCanvasFontSize(ctx, labelText, 600, line1Size, '"Plus Jakarta Sans", sans-serif', textMaxW, m.sp(9.5, 9.5));
-    const finalLabel = ellipsizeCanvasText(ctx, labelText, textMaxW);
-    const labelW = ctx.measureText(finalLabel).width;
-    ctx.fillText(finalLabel, rightX, line1Y);
+    const fittedL1 = fitCanvasFontSize(ctx, labelText, 600, labelSize, '"Plus Jakarta Sans", sans-serif', labelMaxW, m.sp(9.5, 9.5));
+    const finalLabel = ellipsizeCanvasText(ctx, labelText, labelMaxW);
+    ctx.fillText(finalLabel, labelStartX, baselineY);
 
     ctx.beginPath();
-    ctx.arc(rightX - labelW - dotGap * 0.72, line1Y - fittedL1Size * 0.33, dotR, 0, Math.PI * 2);
+    ctx.arc(x + p + dotR, baselineY - fittedL1 * 0.34, dotR, 0, Math.PI * 2);
     ctx.fillStyle = dotColor;
     ctx.fill();
-
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
-    drawFittedText(ctx, metaText, rightX, line2Y, 500, line2Size, '"Plus Jakarta Sans", sans-serif', maxAqW, m.sp(8.8, 8.8));
-    ctx.textAlign = 'left';
   };
 
   const hasDaylight = Boolean(current.sunriseTime && current.sunsetTime);
@@ -1913,36 +1909,39 @@ function drawHero(
   };
 
   if (isTallHero) {
-    const midY = y + h * (hasDaylight ? 0.43 : 0.45);
-    const tempColW = Math.max(70, innerW - iconSize * 1.05);
-    const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, tempSize, '"Outfit", sans-serif', tempColW, m.sp(28, 26));
-    const tempW = ctx.measureText(tempText).width;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'left';
-    ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
-    ctx.fillText(tempText, x + p, midY + tempSize * 0.3);
-
-    const rightTopY = y + p + titleSize * 0.85 + subSize * 0.8 + 4;
-    const iconCy = aq
-      ? Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.18)
-      : Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.04);
-    drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, iconCy, iconSize, current.condition, false, isDay);
-
     const advBoxH = showAdvisory ? clamp(m.u(46), 38, 58) : 0;
     const dayBarH = hasDaylight ? clamp(m.u(16), 13, 21) : 0;
     const dayBarGap = hasDaylight ? clamp(m.u(9), 7, 12) : 0;
     const dayBarBottom = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
-    const infoBottomY = dayBarBottom - (hasDaylight ? dayBarH + dayBarGap : 0);
+    const aboveBarBottom = dayBarBottom - (hasDaylight ? dayBarH + dayBarGap : 0);
+    const aqRowGap = subSize * 1.55;
+    const infoBottomY = aq ? aboveBarBottom - aqRowGap : aboveBarBottom;
     const condBaseline = infoBottomY - subSize * 1.38;
-    if (aq) {
-      drawHeroAq(iconCy + iconSize * 0.45 + 4, Math.max(iconCy + iconSize * 0.45 + 24, condBaseline - m.sp(15, 13.5) * 1.35), tempW);
-    }
+
+    const bandTop = subRowY + 6;
+    const bandBottom = condBaseline - m.sp(15, 13.5) * 1.05;
+    const bandH = Math.max(38, bandBottom - bandTop);
+    const rowCenterY = (bandTop + bandBottom) * 0.5;
+
+    const fittedIcon = Math.min(iconSize, bandH * 0.92);
+    const tempColW = Math.max(70, innerW - fittedIcon * 1.05);
+    const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, tempSize, '"Outfit", sans-serif', tempColW, m.sp(28, 26));
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
+    ctx.fillText(tempText, x + p, rowCenterY + fittedTempSize * 0.36);
+
+    drawWeatherGlyph(ctx, x + w - p - fittedIcon * 0.5, rowCenterY, fittedIcon, current.condition, false, isDay);
 
     const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
     ctx.fillStyle = '#FFFFFF';
     drawFittedText(ctx, condLbl, x + p, condBaseline, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
     drawFittedText(ctx, rangeLine, x + p, infoBottomY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
+
+    if (aq) {
+      drawHeroAqRow(aboveBarBottom);
+    }
 
     if (hasDaylight) {
       drawHeroDaylightBar(x + p, dayBarBottom - dayBarH, innerW, dayBarH);
@@ -1982,19 +1981,25 @@ function drawHero(
     const dayBarH = showWideDayBar ? clamp(m.u(15.5), 13, 20) : 0;
     const dayBarGap = showWideDayBar ? clamp(m.u(9), 7, 12) : 0;
     const barBottom = y + h - p * 0.56;
-    const bottomLineY = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.68;
-    const effectiveIconSize =
-      showWideDayBar && h < 252 ? Math.max(40, iconSize * 0.94) : iconSize;
-    const effectiveTempMax =
-      showWideDayBar && h < 252 ? Math.min(tempSize, h * 0.27) : tempSize;
-    const tempY = bottomLineY - subSize * (showWideDayBar ? 1.5 : 1.54);
+    const aboveBarBottom = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.68;
+    const aqRowGap = subSize * 1.56;
+    const bottomLineY = aq ? aboveBarBottom - aqRowGap : aboveBarBottom;
+
+    const bandTop = subRowY + 4;
+    const bandBottom = bottomLineY - subSize * 1.05;
+    const bandH = Math.max(38, bandBottom - bandTop);
+    const rowCenterY = (bandTop + bandBottom) * 0.5;
+
+    const effectiveIconSize = Math.max(36, Math.min(iconSize, bandH * 0.94));
+    const effectiveTempMax = Math.max(m.sp(26, 24), Math.min(tempSize, bandH * 0.88));
     const tempColW = Math.max(70, innerW - effectiveIconSize * 1.05);
     const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, effectiveTempMax, '"Outfit", sans-serif', tempColW, m.sp(26, 24));
-    const tempW = ctx.measureText(tempText).width;
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'left';
     ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
-    ctx.fillText(tempText, x + p, tempY);
+    ctx.fillText(tempText, x + p, rowCenterY + fittedTempSize * 0.36);
+
+    drawWeatherGlyph(ctx, x + w - p - effectiveIconSize * 0.5, rowCenterY, effectiveIconSize, current.condition, false, isDay);
 
     const compactSunTag =
       hasDaylight && !showWideDayBar
@@ -2009,22 +2014,12 @@ function drawHero(
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
     drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
-    if (showWideDayBar) {
-      drawHeroDaylightBar(x + p, barBottom - dayBarH, innerW, dayBarH);
+    if (aq) {
+      drawHeroAqRow(aboveBarBottom);
     }
 
-    const rightTop = y + p + titleSize * 0.85 + subSize * 0.72 + 4;
-    const middleBandBottom = bottomLineY - subSize * 1.68;
-    const iconMidY = showWideDayBar
-      ? (rightTop + middleBandBottom) * 0.5
-      : y + h * 0.47;
-    const iconCy = aq
-      ? Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - effectiveIconSize * 0.14)
-      : Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - 2);
-    drawWeatherGlyph(ctx, x + w - p - effectiveIconSize * 0.5, iconCy, effectiveIconSize, current.condition, false, isDay);
-
-    if (aq) {
-      drawHeroAq(iconCy + effectiveIconSize * 0.44 + 3, Math.max(iconCy + effectiveIconSize * 0.44 + 22, middleBandBottom), tempW);
+    if (showWideDayBar) {
+      drawHeroDaylightBar(x + p, barBottom - dayBarH, innerW, dayBarH);
     }
   }
 }

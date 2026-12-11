@@ -50,8 +50,11 @@ class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
             }
 
             ListTemplate.Builder()
-                .setTitle("${city.name} · ${AppStrings.tr("60-Min Rain", "Deszcz 60 min")}")
-                .setHeaderAction(Action.BACK)
+                .applyHeaderCompat(
+                    carContext = carContext,
+                    title = "${city.name} · ${AppStrings.tr("60-Min Rain", "Deszcz 60 min")}",
+                    startAction = Action.BACK,
+                )
                 .setSingleList(listBuilder.build())
                 .build()
         } catch (e: Throwable) {
@@ -61,8 +64,11 @@ class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
                     "Nie udało się wczytać opadów: ${e.message ?: e::class.java.simpleName}",
                 )
             )
-                .setTitle(AppStrings.tr("60-Min Rain", "Deszcz 60 min"))
-                .setHeaderAction(Action.BACK)
+                .applyHeaderCompat(
+                    carContext = carContext,
+                    title = AppStrings.tr("60-Min Rain", "Deszcz 60 min"),
+                    startAction = Action.BACK,
+                )
                 .build()
         }
     }

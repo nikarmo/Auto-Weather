@@ -261,8 +261,11 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                             "Błąd ekranu pogody: ${fallbackError.message ?: fallbackError::class.java.simpleName}",
                         )
                     )
-                        .setTitle("Auto Weather")
-                        .setHeaderAction(Action.APP_ICON)
+                        .applyHeaderCompat(
+                            carContext = carContext,
+                            title = "Auto Weather",
+                            startAction = Action.APP_ICON,
+                        )
                         .build()
                 }
             }
@@ -556,34 +559,31 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val speakerIcon = tintedIcon(
             if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker
         )
-        val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setIcon(speakerIcon)
-                    .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(tintedIcon(R.drawable.ic_city))
-                    .setOnClickListener(safeClick { openLocationsSafely() })
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle(unitLabel)
-                    .setOnClickListener(safeClick {
-                        MockWeatherRepository.toggleUnits()
-                        requestSafeInvalidate()
-                    })
-                    .build()
-            )
-            .build()
+        val headerEndActions = listOf(
+            Action.Builder()
+                .setIcon(speakerIcon)
+                .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
+                .build(),
+            Action.Builder()
+                .setIcon(tintedIcon(R.drawable.ic_city))
+                .setOnClickListener(safeClick { openLocationsSafely() })
+                .build(),
+            Action.Builder()
+                .setTitle(unitLabel)
+                .setOnClickListener(safeClick {
+                    MockWeatherRepository.toggleUnits()
+                    requestSafeInvalidate()
+                })
+                .build(),
+        )
 
         return PaneTemplate.Builder(paneBuilder.build())
-            .setTitle("${city.name} · ${AppStrings.tr("Weather", "Pogoda")}")
-            .setHeaderAction(Action.APP_ICON)
-            .setActionStrip(actionStrip)
+            .applyHeaderCompat(
+                carContext = carContext,
+                title = "${city.name} · ${AppStrings.tr("Weather", "Pogoda")}",
+                startAction = Action.APP_ICON,
+                endActions = headerEndActions,
+            )
             .build()
     }
 }

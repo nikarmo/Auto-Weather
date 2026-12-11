@@ -47,8 +47,11 @@ class ForecastScreen(carContext: CarContext) : Screen(carContext) {
             }
 
             ListTemplate.Builder()
-                .setTitle("${city.name} · ${AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa")}")
-                .setHeaderAction(Action.BACK)
+                .applyHeaderCompat(
+                    carContext = carContext,
+                    title = "${city.name} · ${AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa")}",
+                    startAction = Action.BACK,
+                )
                 .setSingleList(listBuilder.build())
                 .build()
         } catch (e: Throwable) {
@@ -58,8 +61,11 @@ class ForecastScreen(carContext: CarContext) : Screen(carContext) {
                     "Nie udało się wczytać prognozy: ${e.message ?: e::class.java.simpleName}",
                 )
             )
-                .setTitle(AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa"))
-                .setHeaderAction(Action.BACK)
+                .applyHeaderCompat(
+                    carContext = carContext,
+                    title = AppStrings.tr("7-Day Rain Outlook", "Prognoza 7-dniowa"),
+                    startAction = Action.BACK,
+                )
                 .build()
         }
     }
