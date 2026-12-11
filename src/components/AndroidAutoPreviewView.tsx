@@ -1775,9 +1775,9 @@ function drawHero(
 
   const aq = city.airQuality ?? null;
   const baseIconSize = isTallHero
-    ? clamp(Math.min(h * 0.26, w * 0.3), 44, m.u(96))
-    : clamp(Math.min(h * 0.42, w * 0.25), 38, m.u(86));
-  const iconSize = aq ? Math.max(32, baseIconSize * 0.86) : baseIconSize;
+    ? clamp(Math.min(h * 0.3, w * 0.34), 48, m.u(104))
+    : clamp(Math.min(h * 0.46, w * 0.3), 42, m.u(94));
+  const iconSize = aq ? Math.max(38, baseIconSize * 0.94) : baseIconSize;
   const leftMetaMaxW = Math.max(80, innerW - iconSize * 0.9);
   const topImgw = city.imgwWarnings?.[0] ?? null;
   const imgwCount = city.imgwWarnings?.length ?? 0;
@@ -1916,7 +1916,10 @@ function drawHero(
     ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
     ctx.fillText(tempText, x + p, midY + tempSize * 0.3);
 
-    const iconCy = aq ? midY - iconSize * 0.16 : midY - 2;
+    const rightTopY = y + p + titleSize * 0.85 + 6;
+    const iconCy = aq
+      ? Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.28)
+      : Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.1);
     drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, iconCy, iconSize, current.condition, false, isDay);
 
     const advBoxH = showAdvisory ? clamp(m.u(46), 38, 58) : 0;
@@ -1924,9 +1927,9 @@ function drawHero(
     const dayBarGap = hasDaylight ? clamp(m.u(9), 7, 12) : 0;
     const dayBarBottom = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
     const infoBottomY = dayBarBottom - (hasDaylight ? dayBarH + dayBarGap : 0);
-    const condBaseline = infoBottomY - subSize * 1.36;
+    const condBaseline = infoBottomY - subSize * 1.38;
     if (aq) {
-      drawHeroAq(iconCy + iconSize * 0.48 + 3, Math.max(iconCy + iconSize * 0.48 + 24, condBaseline - m.sp(15, 13.5) * 1.05), tempW);
+      drawHeroAq(iconCy + iconSize * 0.45 + 4, Math.max(iconCy + iconSize * 0.45 + 24, condBaseline - m.sp(15, 13.5) * 1.35), tempW);
     }
 
     const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
@@ -1975,10 +1978,10 @@ function drawHero(
     const barBottom = y + h - p * 0.56;
     const bottomLineY = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.68;
     const effectiveIconSize =
-      showWideDayBar && h < 252 ? Math.max(32, iconSize * 0.88) : iconSize;
+      showWideDayBar && h < 252 ? Math.max(40, iconSize * 0.94) : iconSize;
     const effectiveTempMax =
       showWideDayBar && h < 252 ? Math.min(tempSize, h * 0.27) : tempSize;
-    const tempY = bottomLineY - subSize * (showWideDayBar ? 1.32 : 1.4);
+    const tempY = bottomLineY - subSize * (showWideDayBar ? 1.5 : 1.54);
     const tempColW = Math.max(70, innerW - effectiveIconSize * 1.05);
     const fittedTempSize = fitCanvasFontSize(ctx, tempText, 500, effectiveTempMax, '"Outfit", sans-serif', tempColW, m.sp(26, 24));
     const tempW = ctx.measureText(tempText).width;
@@ -2004,18 +2007,18 @@ function drawHero(
       drawHeroDaylightBar(x + p, barBottom - dayBarH, innerW, dayBarH);
     }
 
-    const middleBandTop = subRowY + 4;
-    const middleBandBottom = bottomLineY - subSize * 1.05;
+    const rightTop = y + p + titleSize * 0.85 + 5;
+    const middleBandBottom = bottomLineY - subSize * 1.68;
     const iconMidY = showWideDayBar
-      ? (middleBandTop + middleBandBottom) * 0.5
-      : y + h * 0.48;
+      ? (rightTop + middleBandBottom) * 0.46
+      : y + h * 0.44;
     const iconCy = aq
-      ? Math.max(middleBandTop + effectiveIconSize * 0.46, iconMidY - effectiveIconSize * 0.16)
-      : Math.max(middleBandTop + effectiveIconSize * 0.46, iconMidY);
+      ? Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - effectiveIconSize * 0.22)
+      : Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - 4);
     drawWeatherGlyph(ctx, x + w - p - effectiveIconSize * 0.5, iconCy, effectiveIconSize, current.condition, false, isDay);
 
     if (aq) {
-      drawHeroAq(iconCy + effectiveIconSize * 0.42 + 2, Math.max(iconCy + effectiveIconSize * 0.42 + 20, middleBandBottom), tempW);
+      drawHeroAq(iconCy + effectiveIconSize * 0.44 + 3, Math.max(iconCy + effectiveIconSize * 0.44 + 22, middleBandBottom), tempW);
     }
   }
 }
@@ -2229,15 +2232,29 @@ function drawDrivingGrid(
       const divY = ty + tileH * 0.53;
       const humValY = Math.min(divY - Math.max(5, tileH * 0.06), topHeaderY + humValSize * 1.15);
 
-      ctx.font = `500 ${tagSize}px "Plus Jakarta Sans", sans-serif`;
-      const humTagMaxW = stackInnerW * 0.54;
-      const humTagW = Math.min(ctx.measureText(humidityTag).width, humTagMaxW) + 6;
+      const pressTitle = tr('Pressure', 'Ciśnienie');
+      const trendDisplay = tileW < 150 ? pressureArrow : pressureTrendWord;
+      const tagMaxW = stackInnerW * 0.56;
+      const minTagSize = m.sp(9, 8.8);
+      const fitTagSize = (txt: string) => {
+        let s = tagSize;
+        ctx.font = `500 ${s}px "Plus Jakarta Sans", sans-serif`;
+        while (s > minTagSize && ctx.measureText(txt).width > tagMaxW) {
+          s -= 0.5;
+          ctx.font = `500 ${s}px "Plus Jakarta Sans", sans-serif`;
+        }
+        return s;
+      };
+      const unifiedTagSize = Math.min(fitTagSize(humidityTag), fitTagSize(trendDisplay));
+
+      ctx.font = `500 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
+      const humTagW = Math.min(ctx.measureText(humidityTag).width, tagMaxW) + 6;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
       drawFittedText(ctx, tile.label, tx + compactPad, topHeaderY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - humTagW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = humidityTagColor;
-      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, 500, tagSize, '"Plus Jakarta Sans", sans-serif', humTagMaxW, m.sp(9, 8.8));
+      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, 500, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = tile.valueColor;
@@ -2252,18 +2269,15 @@ function drawDrivingGrid(
 
       const pressLblY = divY + Math.max(5, tileH * 0.055) + topLblSize * 0.85;
       const pressValY = ty + tileH - compactPad * 0.72;
-      const pressTitle = tr('Pressure', 'Ciśnienie');
-      const trendDisplay = tileW < 150 ? pressureArrow : pressureTrendWord;
-      const trendMaxW = stackInnerW * 0.54;
-      ctx.font = `600 ${tagSize}px "Plus Jakarta Sans", sans-serif`;
-      const trendW = Math.min(ctx.measureText(trendDisplay).width, trendMaxW) + 6;
+      ctx.font = `500 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
+      const trendW = Math.min(ctx.measureText(trendDisplay).width, tagMaxW) + 6;
 
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
       drawFittedText(ctx, pressTitle, tx + compactPad, pressLblY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - trendW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
-      ctx.fillStyle = pressureBadgeColor;
-      drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 600, tagSize, '"Plus Jakarta Sans", sans-serif', trendMaxW, m.sp(9, 8.8));
+      ctx.fillStyle = humidityTagColor;
+      drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 500, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;

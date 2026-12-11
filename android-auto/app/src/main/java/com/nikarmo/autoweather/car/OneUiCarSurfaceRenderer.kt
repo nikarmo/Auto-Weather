@@ -1218,8 +1218,8 @@ class OneUiCarSurfaceRenderer(
         canvas.drawText(rateStr, rect.right - p, topY, ratePaint)
 
         val aq: AirQualityInfo? = city.airQuality
-        val baseIconSize = (if (isTallHero) min(h * 0.26f, rect.width() * 0.30f) else min(h * 0.42f, rect.width() * 0.26f)).coerceAtLeast(36f)
-        val iconSize = if (aq != null) (baseIconSize * 0.86f).coerceAtLeast(32f) else baseIconSize
+        val baseIconSize = (if (isTallHero) min(h * 0.30f, rect.width() * 0.34f) else min(h * 0.46f, rect.width() * 0.30f)).coerceAtLeast(42f)
+        val iconSize = if (aq != null) (baseIconSize * 0.94f).coerceAtLeast(38f) else baseIconSize
         val textColW = (innerW - iconSize - m.u(8f)).coerceAtLeast(innerW * 0.56f)
         val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
 
@@ -1266,7 +1266,11 @@ class OneUiCarSurfaceRenderer(
                 textColW,
                 m.sp(32f, 28f),
             )
-            val iconCy = if (aq != null) midY - iconSize * 0.16f else midY - m.u(2f)
+            val iconCy = if (aq != null) {
+                max(topY + m.u(6f) + iconSize * 0.46f, midY - iconSize * 0.28f)
+            } else {
+                max(topY + m.u(6f) + iconSize * 0.46f, midY - iconSize * 0.10f)
+            }
             drawOneUiWeatherGlyph(
                 canvas,
                 rect.right - p - iconSize * 0.50f,
@@ -1287,11 +1291,11 @@ class OneUiCarSurfaceRenderer(
             val dayBarGap = if (hasDaylight) m.u(9f).coerceIn(7f, 13f) else 0f
             val dayBarBottom = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
             val infoBottomY = dayBarBottom - (if (hasDaylight) dayBarH + dayBarGap else 0f)
-            val condBaseline = infoBottomY - subPaint.textSize * 1.32f
+            val condBaseline = infoBottomY - subPaint.textSize * 1.36f
 
             if (aq != null) {
-                val aqTop = iconCy + iconSize * 0.48f + m.u(4f)
-                val aqBottom = (condBaseline - condPrimaryPaint.textSize * 1.05f).coerceAtLeast(aqTop + m.sp(24f, 22f))
+                val aqTop = iconCy + iconSize * 0.45f + m.u(4f)
+                val aqBottom = (condBaseline - condPrimaryPaint.textSize * 1.35f).coerceAtLeast(aqTop + m.sp(24f, 22f))
                 val aqMaxW = (innerW - tempW - m.u(12f)).coerceAtLeast(innerW * 0.44f)
                 drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
             }
@@ -1342,14 +1346,14 @@ class OneUiCarSurfaceRenderer(
             val dayBarGap = if (showWideDayBar) m.u(9f).coerceIn(7f, 12f) else 0f
             val barBottom = rect.bottom - p * 0.56f
             val condY = if (showWideDayBar) barBottom - dayBarH - dayBarGap else rect.bottom - p * 0.68f
-            val effectiveIconSize = if (showWideDayBar && h < m.u(245f)) (iconSize * 0.88f).coerceAtLeast(32f) else iconSize
+            val effectiveIconSize = if (showWideDayBar && h < m.u(245f)) (iconSize * 0.94f).coerceAtLeast(40f) else iconSize
             val activeTempPaint = Paint(tempPaint).apply {
                 if (showWideDayBar && h < m.u(245f)) {
                     textSize = min(textSize, h * 0.30f)
                 }
             }
             val effectiveTextColW = (innerW - effectiveIconSize - m.u(8f)).coerceAtLeast(innerW * 0.56f)
-            val tempY = condY - subPaint.textSize * (if (showWideDayBar) 1.28f else 1.32f)
+            val tempY = condY - subPaint.textSize * (if (showWideDayBar) 1.48f else 1.50f)
             val tempProbe = Paint(activeTempPaint)
             fitTextSize(tempText, tempProbe, effectiveTextColW, m.sp(30f, 26f))
             val tempW = tempProbe.measureText(tempText)
@@ -1379,21 +1383,21 @@ class OneUiCarSurfaceRenderer(
                 drawHeroDaylightBar(canvas, barRect, city, m)
             }
 
-            val middleBandTop = topY + subPaint.textSize * 1.48f + m.u(4f)
-            val middleBandBottom = condY - subPaint.textSize * 1.05f
+            val rightTop = topY + m.u(5f)
+            val middleBandBottom = condY - subPaint.textSize * 1.68f
             val iconMidY = if (showWideDayBar) {
-                (middleBandTop + middleBandBottom) * 0.5f
+                (rightTop + middleBandBottom) * 0.46f
             } else {
-                rect.centerY()
+                rect.top + h * 0.44f
             }
             val iconCy = if (aq != null) {
-                max(middleBandTop + effectiveIconSize * 0.45f, iconMidY - effectiveIconSize * 0.16f)
+                max(rightTop + effectiveIconSize * 0.45f, iconMidY - effectiveIconSize * 0.22f)
             } else {
-                max(middleBandTop + effectiveIconSize * 0.45f, iconMidY - m.u(2f))
+                max(rightTop + effectiveIconSize * 0.45f, iconMidY - m.u(4f))
             }
             drawOneUiWeatherGlyph(
                 canvas,
-                rect.right - p - effectiveIconSize * 0.52f,
+                rect.right - p - effectiveIconSize * 0.50f,
                 iconCy,
                 effectiveIconSize,
                 city.condition,
@@ -1402,8 +1406,8 @@ class OneUiCarSurfaceRenderer(
             )
 
             if (aq != null) {
-                val aqTop = iconCy + effectiveIconSize * 0.40f + m.u(2f)
-                val aqBottom = middleBandBottom.coerceAtLeast(aqTop + m.sp(20f, 18f))
+                val aqTop = iconCy + effectiveIconSize * 0.44f + m.u(3f)
+                val aqBottom = middleBandBottom.coerceAtLeast(aqTop + m.sp(22f, 20f))
                 val aqMaxW = (innerW - tempW - m.u(12f)).coerceAtLeast(innerW * 0.44f)
                 drawHeroAirQuality(canvas, aq, rect.right - p, aqTop, aqBottom, aqMaxW, subPaint.textSize, m)
             }
@@ -1774,9 +1778,19 @@ class OneUiCarSurfaceRenderer(
                     textSize = (tileH * 0.155f).coerceIn(m.sp(12f, 11f), m.sp(16f, 13.5f))
                     typeface = boldTypeface
                 }
+                val baseTagSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
+                val minTagSize = m.sp(9.5f, 9f)
                 val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = humidityTagColor
-                    textSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
+                    textSize = baseTagSize
+                    typeface = regularTypeface
+                    textAlign = Paint.Align.RIGHT
+                }
+                val pressTitle = AppStrings.tr("Pressure", "Ciśnienie")
+                val trendDisplay = if (tileW < m.u(150f)) pressureArrow else pressureTrendWord
+                val trendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = humidityTagColor
+                    textSize = baseTagSize
                     typeface = regularTypeface
                     textAlign = Paint.Align.RIGHT
                 }
@@ -1795,9 +1809,14 @@ class OneUiCarSurfaceRenderer(
                 val divY = tr.top + tileH * 0.53f
                 val humValY = min(divY - max(5f, tileH * 0.06f), topHeaderY + humValPaint.textSize * 1.12f)
 
-                val humTagMaxW = stackW * 0.54f
-                fitTextSize(humidityTag, tagPaint, humTagMaxW, m.sp(9.5f, 9f))
-                val humTagText = ellipsizeToWidth(humidityTag, tagPaint, humTagMaxW)
+                val tagMaxW = stackW * 0.56f
+                fitTextSize(humidityTag, tagPaint, tagMaxW, minTagSize)
+                fitTextSize(trendDisplay, trendPaint, tagMaxW, minTagSize)
+                val unifiedTagSize = min(tagPaint.textSize, trendPaint.textSize)
+                tagPaint.textSize = unifiedTagSize
+                trendPaint.textSize = unifiedTagSize
+
+                val humTagText = ellipsizeToWidth(humidityTag, tagPaint, tagMaxW)
                 val humTagW = tagPaint.measureText(humTagText) + m.u(6f)
                 drawFittedText(canvas, info.first, tr.left + cPad, topHeaderY, topLblPaint, (stackW - humTagW).coerceAtLeast(28f), m.sp(10f, 9.5f))
                 canvas.drawText(humTagText, tr.right - cPad, topHeaderY, tagPaint)
@@ -1811,17 +1830,7 @@ class OneUiCarSurfaceRenderer(
 
                 val pressLblY = divY + max(5f, tileH * 0.055f) + topLblPaint.textSize * 0.85f
                 val pressValY = tr.bottom - cPad * 0.72f
-                val pressTitle = AppStrings.tr("Pressure", "Ciśnienie")
-                val trendDisplay = if (tileW < m.u(150f)) pressureArrow else pressureTrendWord
-                val trendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = pressureBadgeColor
-                    textSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
-                    typeface = boldTypeface
-                    textAlign = Paint.Align.RIGHT
-                }
-                val trendMaxW = stackW * 0.54f
-                fitTextSize(trendDisplay, trendPaint, trendMaxW, m.sp(9.5f, 9f))
-                val trendText = ellipsizeToWidth(trendDisplay, trendPaint, trendMaxW)
+                val trendText = ellipsizeToWidth(trendDisplay, trendPaint, tagMaxW)
                 val trendW = trendPaint.measureText(trendText) + m.u(6f)
 
                 drawFittedText(canvas, pressTitle, tr.left + cPad, pressLblY, topLblPaint, (stackW - trendW).coerceAtLeast(28f), m.sp(10f, 9.5f))
