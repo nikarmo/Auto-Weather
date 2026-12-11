@@ -257,8 +257,8 @@ object AppStrings {
                     "Zimowe warunki w $cityName; uwaga na śliskie odcinki.",
                 )
                 isDrizzleOrRain -> tr("Light drizzle this hour", "Lekka mżawka w tej godzinie") to tr(
-                    "Damp pavement across $cityName; intermittent wipers recommended.",
-                    "Wilgotna nawierzchnia w $cityName; zalecane wycieraczki przerywane.",
+                    "Damp pavement across $cityName; watch for reduced grip.",
+                    "Wilgotna nawierzchnia w $cityName; zachowaj ostrożność.",
                 )
                 else -> tr(
                     "No rain expected this hour",
@@ -405,8 +405,8 @@ object AppStrings {
             "Wilgotna nawierzchnia po wcześniejszych opadach; zachowaj ostrożność.",
         )
         road == "Damp" -> tr(
-            "Slightly slick road markings; intermittent wipers recommended.",
-            "Lekko śliska nawierzchnia; zalecane wycieraczki przerywane.",
+            "Slightly slick road markings; drive with care.",
+            "Lekko śliska nawierzchnia; zachowaj ostrożność.",
         )
         else -> tr(
             "Good driving visibility and dry road surface along main routes.",

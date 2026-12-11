@@ -109,8 +109,6 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
         <div className="flex items-center gap-2.5 text-sm text-slate-500 dark:text-slate-400 tabular-nums">
           <span>{tr('Chance', 'Szansa')} {selectedPoint.probability}%</span>
           <span aria-hidden="true">·</span>
-          <span>{tr('Wipers:', 'Wycieraczki:')} {translateWiper(wiperAtPoint)}</span>
-          <span aria-hidden="true">·</span>
           <span>{tr('Peak', 'Maks.')} {formatRainRate(peakRate, units)}</span>
         </div>
       </div>
@@ -188,7 +186,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
             {tr('Heavy', 'Silny')}
           </span>
         </div>
-        <span>{tr('Tap any bar to inspect wiper & rainfall rate', 'Dotknij słupek, aby sprawdzić opady i wycieraczki')}</span>
+        <span>{tr('Tap any bar to inspect rainfall rate', 'Dotknij słupek, aby sprawdzić natężenie opadów')}</span>
       </div>
     </section>
   );

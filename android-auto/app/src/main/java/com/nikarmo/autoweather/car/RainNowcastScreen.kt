@@ -41,11 +41,10 @@ class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
                 val rateStr = WeatherFormatters.formatRainRate(pt.mmPerHour, units)
                 val ptLabel = AppStrings.localizeHourLabel(pt.label)
                 val intensity = AppStrings.rainIntensity(pt.intensityLabel)
-                val wipers = AppStrings.wiperSpeed(pt.wiperSpeed)
                 listBuilder.addItem(
                     Row.Builder()
                         .setTitle("$ptLabel · $intensity ($rateStr)")
-                        .addText("${AppStrings.tr("Chance", "Szansa")} ${pt.probability}% · ${AppStrings.tr("Wipers", "Wycieraczki")}: $wipers")
+                        .addText("${AppStrings.tr("Chance", "Szansa")} ${pt.probability}%")
                         .build()
                 )
             }

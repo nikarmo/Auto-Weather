@@ -82,7 +82,7 @@ fun MobileRadarTab(
     var imgwGrsBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var imgwGrsLabel by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(city.id, provider, palette.isDark) {
+    LaunchedEffect(city.id, (city.lat * 100.0).toInt(), (city.lng * 100.0).toInt(), provider, palette.isDark) {
         MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark)
     }
 
@@ -395,8 +395,10 @@ fun MobileRadarTab(
                         .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
+                    val rangeKm = ((40075.0 * cos(city.lat * PI / 180.0) / 128.0) * 0.76 / zoom)
+                        .coerceIn(15.0, 400.0)
                     Text(
-                        text = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(36.0 / zoom, units)}",
+                        text = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(rangeKm, units)}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,

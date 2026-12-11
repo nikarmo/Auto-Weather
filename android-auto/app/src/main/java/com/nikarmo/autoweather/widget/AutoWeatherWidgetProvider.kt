@@ -172,12 +172,11 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 views.setInt(R.id.widget_aq_dot, "setColorFilter", aqDotColor(aq))
                 views.setViewVisibility(R.id.widget_aq_dot, View.VISIBLE)
             } else {
-                val wipersText = AppStrings.tr("Wipers", "Wycieraczki")
+                val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+                val glassStatus = if (windshield != null) windshield.first else AppStrings.tr("Clear glass", "Szyby czyste")
                 views.setTextViewText(
                     R.id.widget_aq_text,
-                    "$wipersText: ${AppStrings.wiperSpeed(city.wiperRecommendation)} · ${
-                        WeatherFormatters.formatSpeed(city.windKmh, units)
-                    }",
+                    "$glassStatus · ${WeatherFormatters.formatSpeed(city.windKmh, units)}",
                 )
                 views.setViewVisibility(R.id.widget_aq_dot, View.GONE)
             }

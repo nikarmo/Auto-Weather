@@ -7,6 +7,7 @@ import com.nikarmo.autoweather.widget.AutoWeatherWidgetProvider
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1317,11 +1318,16 @@ object MockWeatherRepository {
         lastRadarDarkMode = isDark
         val city = _selectedCity.value
         val activeProvider = _provider.value
-        val key = "${city.id}:${activeProvider.name}:$isDark"
+        val coordKey = String.format(Locale.US, "%.2f,%.2f", city.lat, city.lng)
+        val key = "${city.id}:$coordKey:${activeProvider.name}:$isDark"
         val current = _radarBundle.value
+        val sameCoords = current != null &&
+            abs(current.lat - city.lat) < 0.015 &&
+            abs(current.lng - city.lng) < 0.02
         if (!force &&
             current != null &&
             current.cityId == city.id &&
+            sameCoords &&
             current.provider == activeProvider &&
             current.isDark == isDark
         ) {

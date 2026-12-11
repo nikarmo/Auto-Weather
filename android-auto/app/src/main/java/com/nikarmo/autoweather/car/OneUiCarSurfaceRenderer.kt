@@ -1696,11 +1696,17 @@ class OneUiCarSurfaceRenderer(
             else -> "$windDir · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
         }
 
-        val humidityAccent = when {
-            windshield == null -> theme.textPrimary
+        val windshieldDetail = if (windshield != null) {
+            windshield.first
+        } else {
+            AppStrings.tr("Clear glass", "Szyby czyste")
+        }
+        val windshieldDetailColor = when {
+            windshield == null -> theme.textDetail
             windshield.second -> theme.warnStatus
             else -> theme.rainAccent
         }
+        val humidityAccent = theme.textPrimary
         val pressureArrow = when (city.pressureTrend) {
             "Rising" -> "↗"
             "Falling" -> "↘"
@@ -1712,27 +1718,15 @@ class OneUiCarSurfaceRenderer(
             "Rising" -> theme.rainAccent
             else -> theme.textDetail
         }
-        val humidityTag = if (windshield != null) {
-            "${windshield.first} · ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-        } else {
-            "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-        }
-        val humidityTagColor = when {
-            windshield == null -> theme.textSecondary
-            windshield.second -> theme.warnStatus
-            else -> theme.rainAccent
-        }
-        val humidityDetail = if (windshield != null) {
-            "${windshield.first} · ${AppStrings.tr("dew", "rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-        } else {
-            "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-        }
+        val humidityTag = "${AppStrings.tr("Dew", "Rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
+        val humidityTagColor = theme.textSecondary
+        val humidityDetail = "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
 
         val tiles = listOf(
             Triple(
                 AppStrings.tr("Road Surface", "Nawierzchnia"),
                 AppStrings.roadCondition(city.roadCondition),
-                "${AppStrings.tr("Wipers", "Wycieraczki")}: ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
+                windshieldDetail,
             ) to roadAccent,
             Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visStatus) to visAccent,
             Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to windAccent,
@@ -1783,7 +1777,7 @@ class OneUiCarSurfaceRenderer(
                 val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = humidityTagColor
                     textSize = (topLblPaint.textSize * 0.88f).coerceAtLeast(m.sp(10.5f, 10f))
-                    typeface = if (windshield != null) boldTypeface else regularTypeface
+                    typeface = regularTypeface
                     textAlign = Paint.Align.RIGHT
                 }
                 val humValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1858,6 +1852,10 @@ class OneUiCarSurfaceRenderer(
                 return@forEachIndexed
             }
 
+            if (idx == 0 && windshield != null) {
+                detailPaint.color = windshieldDetailColor
+                detailPaint.typeface = boldTypeface
+            }
             fitTextSize(info.second, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
@@ -2744,12 +2742,6 @@ class OneUiCarSurfaceRenderer(
         val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
         val subCorner = (corner * 0.85f).safeCoerceIn(12f, min(tileW, tileH) * 0.28f)
 
-        val wiperMode = when {
-            peakRate >= 4.5 -> AppStrings.wiperSpeed("High")
-            peakRate >= 1.6 -> AppStrings.wiperSpeed("Normal")
-            peakRate >= 0.15 -> AppStrings.wiperSpeed("Intermittent")
-            else -> AppStrings.wiperSpeed("Off")
-        }
         val roadStatus = when {
             day.condition == WeatherCondition.SLEET -> AppStrings.tr("Sleet & Slush", "Śnieg z deszczem")
             day.condition == WeatherCondition.SNOW -> AppStrings.tr("Snowy Roads", "Zaśnieżona droga")
@@ -2759,6 +2751,15 @@ class OneUiCarSurfaceRenderer(
             day.rainTotalMm >= 0.3 -> AppStrings.tr("Damp Roads", "Wilgotna droga")
             day.condition == WeatherCondition.FOG -> AppStrings.tr("Fog · Low Vis.", "Mgła · słaba wid.")
             else -> AppStrings.tr("Dry Roads", "Sucha droga")
+        }
+        val dayGlassRisk = when {
+            day.lowC <= 1 && (day.rainChance >= 50 || day.condition == WeatherCondition.FOG) ->
+                AppStrings.tr("Windshield frost risk", "Ryzyko szronu szyb")
+            day.rainChance >= 60 || day.condition == WeatherCondition.FOG ->
+                AppStrings.tr("Fogging risk", "Parowanie szyb")
+            day.rainChance >= 35 && day.highC <= 14 ->
+                AppStrings.tr("Mild fogging", "Możliwe parowanie")
+            else -> AppStrings.tr("Clear glass", "Szyby czyste")
         }
         val peakHourText = if (peakRate >= 0.15 && peakSlot != null) {
             AppStrings.tr("Peak at ${peakSlot.hourLabel}", "Szczyt o ${peakSlot.hourLabel}")
@@ -2772,12 +2773,17 @@ class OneUiCarSurfaceRenderer(
         }
 
         val displayWindow = dayWindow.replace(" – ", "–").replace(" - ", "–")
+        val roadTileAccent = when {
+            day.condition == WeatherCondition.SLEET || day.condition == WeatherCondition.SNOW || (day.lowC <= 0 && day.rainTotalMm >= 0.3) || day.rainTotalMm >= 20.0 -> theme.warnStatus
+            day.rainTotalMm >= 0.3 || day.condition == WeatherCondition.FOG -> theme.rainAccent
+            else -> theme.dryStatus
+        }
 
         val tiles = listOf(
             Triple(AppStrings.tr("Total Rain", "Suma opadów"), WeatherFormatters.formatRainTotal(day.rainTotalMm, units), dayCond) to Color.WHITE,
             Triple(AppStrings.tr("Rain Chance", "Szansa opadów"), "${day.rainChance}%", probDesc) to theme.rainAccent,
             Triple(AppStrings.tr("Rain Window", "Godziny opadów"), displayWindow, peakHourText) to theme.textPrimary,
-            Triple(AppStrings.tr("Wipers & Road", "Wycieraczki i droga"), wiperMode, roadStatus) to if (peakRate >= 4.5) theme.warnStatus else theme.dryStatus,
+            Triple(AppStrings.tr("Road Surface", "Nawierzchnia"), roadStatus, dayGlassRisk) to roadTileAccent,
         )
 
         tiles.forEachIndexed { idx, (info, valColor) ->

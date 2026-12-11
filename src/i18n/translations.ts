@@ -341,8 +341,8 @@ export function deriveLocalizedRainHeadline(
       return {
         headline: tr('Light drizzle this hour', 'Lekka mżawka w tej godzinie'),
         subtext: tr(
-          `Damp pavement across ${cityName}; intermittent wipers recommended.`,
-          `Wilgotna nawierzchnia w ${cityName}; zalecane wycieraczki przerywane.`
+          `Damp pavement across ${cityName}; watch for reduced grip.`,
+          `Wilgotna nawierzchnia w ${cityName}; zachowaj ostrożność.`
         ),
       };
     }
@@ -544,8 +544,8 @@ export function deriveLocalizedDrivingAdvisory(
   }
   if (road === 'Damp') {
     return tr(
-      'Slightly slick surface markings; intermittent wipers recommended.',
-      'Lekko śliska nawierzchnia; zalecane wycieraczki przerywane.'
+      'Slightly slick surface markings; drive with care.',
+      'Lekko śliska nawierzchnia; zachowaj ostrożność.'
     );
   }
   return tr(

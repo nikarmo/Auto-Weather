@@ -70,7 +70,7 @@ fun MobileNowTab(
     radarBundle: LiveRadarBitmapBundle?,
     onOpenTab: (MobileTab) -> Unit,
 ) {
-    LaunchedEffect(city.id, provider, palette.isDark) {
+    LaunchedEffect(city.id, (city.lat * 100.0).toInt(), (city.lng * 100.0).toInt(), provider, palette.isDark) {
         MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark)
     }
 
@@ -392,10 +392,15 @@ fun MobileNowTab(
 
                 HorizontalDivider(color = Color(0x28FFFFFF))
 
+                val heroWindshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+                val heroGlassLabel = if (heroWindshield != null) {
+                    heroWindshield.first
+                } else {
+                    AppStrings.tr("Clear glass", "Szyby czyste")
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · " +
-                            "${AppStrings.tr("Wipers", "Wycieraczki")} ${AppStrings.wiperSpeed(city.wiperRecommendation)}",
+                        text = "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · $heroGlassLabel",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFFCD34D),
@@ -528,7 +533,7 @@ fun MobileNowTab(
                         )
                     }
                     Text(
-                        text = "${selectedPoint.probability}% · ${AppStrings.wiperSpeed(selectedPoint.wiperSpeed)}",
+                        text = "${AppStrings.tr("Chance", "Szansa")} ${selectedPoint.probability}%",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.textSecondary,
@@ -759,7 +764,6 @@ fun MobileNowTab(
             }
 
             val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
-            val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -793,23 +797,13 @@ fun MobileNowTab(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val fogColor = when {
-                    windshield == null -> null
-                    windshield.second -> palette.accentAmber
-                    else -> palette.accentSky
-                }
                 DrivingMetricTile(
                     modifier = Modifier.weight(1f),
                     label = AppStrings.tr("Humidity", "Wilgotność"),
                     value = "${city.humidity}%",
-                    subtext = if (windshield != null) {
-                        "${windshield.first} · ${AppStrings.tr("dew", "rosa")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-                    } else {
-                        "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}"
-                    },
+                    subtext = "${AppStrings.tr("Dew pt", "Punkt rosy")} ${WeatherFormatters.formatTempShort(city.dewPointC, units)}",
                     palette = palette,
-                    accentColor = fogColor,
-                    icon = { DropletGlyph(fogColor ?: palette.accentSky) },
+                    icon = { DropletGlyph(palette.accentSky) },
                 )
                 DrivingMetricTile(
                     modifier = Modifier.weight(1f),

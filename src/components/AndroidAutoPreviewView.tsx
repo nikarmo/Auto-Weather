@@ -2168,14 +2168,16 @@ function drawDrivingGrid(
       : spread <= 4 && current.humidity >= 78
       ? { label: tr('Mild fogging', 'Możliwe parowanie'), high: false }
       : null;
-  const humidityColor = windshield
+  const windshieldDetail = windshield
+    ? windshield.label
+    : tr('Clear glass', 'Szyby czyste');
+  const windshieldDetailColor = windshield
     ? windshield.high
       ? palette.warnStatus
       : palette.rainAccent
-    : palette.textPrimary;
-  const humidityDetail = windshield
-    ? `${windshield.label} · ${tr('dew', 'rosa')} ${formatTemp(current.dewPointC, units)}`
-    : `${tr('Dew pt', 'Punkt rosy')} ${formatTemp(current.dewPointC, units)}`;
+    : palette.textDetail;
+  const humidityColor = palette.textPrimary;
+  const humidityDetail = `${tr('Dew pt', 'Punkt rosy')} ${formatTemp(current.dewPointC, units)}`;
 
   const pressureArrow =
     current.pressureTrend === 'Rising' ? '↗' : current.pressureTrend === 'Falling' ? '↘' : '→';
@@ -2191,17 +2193,11 @@ function drawDrivingGrid(
       : current.pressureTrend === 'Rising'
       ? palette.rainAccent
       : palette.textDetail;
-  const humidityTag = windshield
-    ? `${windshield.label} · ${formatTemp(current.dewPointC, units)}`
-    : `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`;
-  const humidityTagColor = windshield
-    ? windshield.high
-      ? palette.warnStatus
-      : palette.rainAccent
-    : palette.textSecondary;
+  const humidityTag = `${tr('Dew', 'Rosa')} ${formatTemp(current.dewPointC, units)}`;
+  const humidityTagColor = palette.textSecondary;
 
   const tiles = [
-    { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: `${tr('Wipers:', 'Wycieraczki:')} ${translateWiper(current.wiperRecommendation)}`, valueColor: roadColor },
+    { label: tr('Road Surface', 'Nawierzchnia'), value: translateRoadCondition(current.roadCondition), detail: windshieldDetail, valueColor: roadColor },
     { label: tr('Visibility', 'Widoczność'), value: formatDistance(current.visibilityKm, units), detail: visStatus, valueColor: visColor },
     { label: tr('Wind', 'Wiatr'), value: formatSpeed(current.windKmh, units), detail: windDetail, valueColor: windColor },
     { label: tr('Humidity', 'Wilgotność'), value: `${current.humidity}%`, detail: humidityDetail, valueColor: humidityColor },
@@ -2241,7 +2237,7 @@ function drawDrivingGrid(
       drawFittedText(ctx, tile.label, tx + compactPad, topHeaderY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - humTagW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = humidityTagColor;
-      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, windshield ? 600 : 500, tagSize, '"Plus Jakarta Sans", sans-serif', humTagMaxW, m.sp(9, 8.8));
+      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, 500, tagSize, '"Plus Jakarta Sans", sans-serif', humTagMaxW, m.sp(9, 8.8));
 
       ctx.textAlign = 'left';
       ctx.fillStyle = tile.valueColor;
@@ -2306,8 +2302,8 @@ function drawDrivingGrid(
     ctx.fillStyle = tile.valueColor;
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
-    ctx.fillStyle = palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    ctx.fillStyle = idx === 0 && windshield ? windshieldDetailColor : palette.textDetail;
+    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, idx === 0 && windshield ? 600 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -3250,15 +3246,6 @@ function drawDayRainCanvas(
   const tileH = Math.max(48, (metricsH - mGap * (rows - 1)) / rows);
   const subR = clamp(corner * 0.85, 12, Math.min(tileW, tileH) * 0.25);
 
-  const wiperMode = translateWiper(
-    peakRate >= 4.5
-      ? 'High'
-      : peakRate >= 1.6
-      ? 'Normal'
-      : peakRate >= 0.15
-      ? 'Intermittent'
-      : 'Off'
-  );
   const roadStatus =
     day.condition === 'sleet'
       ? tr('Sleet & Slush', 'Śnieg z deszczem')
@@ -3275,6 +3262,14 @@ function drawDayRainCanvas(
       : day.condition === 'fog'
       ? tr('Fog · Low Vis.', 'Mgła · słaba wid.')
       : tr('Dry Roads', 'Sucha droga');
+  const dayGlassRisk =
+    day.lowC <= 1 && (day.rainChance >= 50 || day.condition === 'fog')
+      ? tr('Windshield frost risk', 'Ryzyko szronu szyb')
+      : day.rainChance >= 60 || day.condition === 'fog'
+      ? tr('Fogging risk', 'Parowanie szyb')
+      : day.rainChance >= 35 && day.highC <= 14
+      ? tr('Mild fogging', 'Możliwe parowanie')
+      : tr('Clear glass', 'Szyby czyste');
   const peakHourText =
     peakRate >= 0.15 && peakSlot ? `${tr('Peak at', 'Maks. o')} ${peakSlot.hourLabel}` : tr('Clear all day', 'Bez opadów');
   const probDesc =
@@ -3283,6 +3278,12 @@ function drawDayRainCanvas(
       : day.rainChance >= 40
       ? tr('Scattered showers', 'Przelotne opady')
       : tr('Low rain risk', 'Małe ryzyko opadów');
+  const roadTileColor =
+    day.condition === 'sleet' || day.condition === 'snow' || (day.lowC <= 0 && day.rainTotalMm >= 0.3) || day.rainTotalMm >= 20
+      ? palette.warnStatus
+      : day.rainTotalMm >= 0.3 || day.condition === 'fog'
+      ? palette.rainAccent
+      : palette.dryStatus;
 
   const tiles = [
     {
@@ -3307,10 +3308,10 @@ function drawDayRainCanvas(
       hero: false,
     },
     {
-      label: tr('Wipers & Road', 'Wycieraczki i droga'),
-      value: wiperMode,
-      detail: roadStatus,
-      valColor: peakRate >= 4.5 ? palette.warnStatus : palette.dryStatus,
+      label: tr('Road Surface', 'Nawierzchnia'),
+      value: roadStatus,
+      detail: dayGlassRisk,
+      valColor: roadTileColor,
       hero: false,
     },
   ];

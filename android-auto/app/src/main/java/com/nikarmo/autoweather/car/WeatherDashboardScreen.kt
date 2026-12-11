@@ -500,8 +500,10 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val tempSummary = "${WeatherFormatters.formatTemp(city.tempC, units)} · ${AppStrings.conditionLabel(city.condition, city.conditionLabel)}"
+        val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+        val glassLabel = if (windshield != null) windshield.first else AppStrings.tr("Clear glass", "Szyby czyste")
         val drivingMetrics =
-            "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · ${AppStrings.tr("Wipers", "Wycieraczki")} ${AppStrings.wiperSpeed(city.wiperRecommendation)} · ${AppStrings.tr("Vis", "Wid.")} ${
+            "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · $glassLabel · ${AppStrings.tr("Vis", "Wid.")} ${
                 WeatherFormatters.formatDistance(city.visibilityKm, units)
             } · ${AppStrings.tr("Wind", "Wiatr")} ${WeatherFormatters.formatSpeed(city.windKmh, units)} ${AppStrings.windDir(city.windDirection)}"
 

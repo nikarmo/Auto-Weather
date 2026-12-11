@@ -377,7 +377,7 @@ export function DashboardView({
                 {tr('Driving Conditions', 'Warunki drogowe')}
               </h3>
               <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                {tr('Rain rate', 'Opady')} {formatRainRate(current.rainRateMmH, units)} · {tr('Wipers', 'Wycieraczki')} {translateWiper(current.wiperRecommendation)}
+                {tr('Rain rate', 'Opady')} {formatRainRate(current.rainRateMmH, units)}
               </span>
             </div>
 

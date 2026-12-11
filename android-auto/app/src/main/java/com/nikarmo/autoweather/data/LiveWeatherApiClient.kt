@@ -40,6 +40,8 @@ data class LiveRadarBitmapBundle(
     val isDark: Boolean,
     val frameLabel: String,
     val cityId: String,
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
     val frames: List<LiveRadarFrame> = emptyList(),
 )
 
@@ -295,10 +297,14 @@ object LiveWeatherApiClient {
     ): LiveRadarBitmapBundle? {
         val zoom = 7
         val tileSize = 256
+        val compositeSize = tileSize * 2
+        val halfSize = compositeSize * 0.5f
         val maxTile = (1 shl zoom) - 1
         val (centerTx, centerTy) = latLngToTile(city.lat, city.lng, zoom)
         val baseTx = floor(centerTx).toInt()
         val baseTy = floor(centerTy).toInt()
+        val fracX = centerTx - baseTx
+        val fracY = centerTy - baseTy
 
         val frameSpecs: List<RadarFrameSpec> = when {
             provider == WeatherProvider.OPEN_METEO || provider == WeatherProvider.GOOGLE_WEATHER -> {
@@ -314,7 +320,7 @@ object LiveWeatherApiClient {
         }
 
         val baseComposite = try {
-            Bitmap.createBitmap(tileSize * 3, tileSize * 3, Bitmap.Config.RGB_565)
+            Bitmap.createBitmap(compositeSize, compositeSize, Bitmap.Config.RGB_565)
         } catch (_: Throwable) {
             return null
         }
@@ -333,8 +339,8 @@ object LiveWeatherApiClient {
                 val tx = ((baseTx + dx) % (maxTile + 1) + (maxTile + 1)) % (maxTile + 1)
                 val ty = baseTy + dy
                 if (ty < 0 || ty > maxTile) continue
-                val drawX = ((dx + 1) * tileSize).toFloat()
-                val drawY = ((dy + 1) * tileSize).toFloat()
+                val drawX = (halfSize + (dx - fracX) * tileSize).toFloat()
+                val drawY = (halfSize + (dy - fracY) * tileSize).toFloat()
                 tileCoords.add(Triple(tx, ty, drawX to drawY))
 
                 val baseTile = downloadBitmap(
@@ -372,6 +378,8 @@ object LiveWeatherApiClient {
                 isDark = isDark,
                 frameLabel = fallbackLabel,
                 cityId = city.id,
+                lat = city.lat,
+                lng = city.lng,
                 frames = listOf(LiveRadarFrame(baseComposite, fallbackLabel, isNowcast = false)),
             )
         }
@@ -430,6 +438,8 @@ object LiveWeatherApiClient {
             isDark = isDark,
             frameLabel = primaryFrame.label,
             cityId = city.id,
+            lat = city.lat,
+            lng = city.lng,
             frames = builtFrames,
         )
     }
