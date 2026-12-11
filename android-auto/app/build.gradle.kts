@@ -67,8 +67,8 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 51
-        versionName = "1.4.29"
+        versionCode = 53
+        versionName = "1.4.31"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
@@ -77,8 +77,23 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            val persistentB64 = file("debug-keystore.b64")
             val persistentDebugKeystore = file("debug.keystore")
-            if (persistentDebugKeystore.exists()) {
+            if (persistentB64.exists()) {
+                val decodedKeystore = java.io.File(
+                    System.getProperty("java.io.tmpdir"),
+                    "autoweather-persistent-debug.keystore"
+                )
+                val expectedBytes = java.util.Base64.getMimeDecoder().decode(persistentB64.readText())
+                if (!decodedKeystore.exists() || !decodedKeystore.readBytes().contentEquals(expectedBytes)) {
+                    decodedKeystore.parentFile?.mkdirs()
+                    decodedKeystore.writeBytes(expectedBytes)
+                }
+                storeFile = decodedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            } else if (persistentDebugKeystore.exists()) {
                 storeFile = persistentDebugKeystore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"

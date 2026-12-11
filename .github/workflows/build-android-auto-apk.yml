@@ -48,6 +48,11 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: gradle assembleDebug --stacktrace
 
+      - name: Verify Persistent Debug Signing Certificate
+        run: |
+          test -f android-auto/app/debug-keystore.b64
+          keytool -printcert -jarfile android-auto/app/build/outputs/apk/debug/app-debug.apk | grep -E "Owner:|SHA256:"
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v7
         with:

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -147,38 +148,26 @@ fun WeatherGlyphIcon(
         val r = minOf(w, h) * 0.46f
 
         fun drawCrescentMoon(mx: Float, my: Float, mr: Float) {
+            val moonColor = Color(0xFFFDE047)
+            val innerCx = mx + mr * 0.44f
+            val innerCy = my - mr * 0.32f
+            val innerR = mr * 0.84f
             val moonPath = Path().apply {
-                // Smooth crescent moon facing right-upward
-                moveTo(mx + mr * 0.22f, my - mr * 0.92f)
-                cubicTo(mx - mr * 0.72f, my - mr * 0.96f, mx - mr * 1.05f, my + mr * 0.26f, mx - mr * 0.14f, my + mr * 0.88f)
-                cubicTo(mx + mr * 0.46f, my + mr * 1.12f, mx + mr * 0.96f, my + mr * 0.62f, mx + mr * 0.88f, my + mr * 0.18f)
-                cubicTo(mx + mr * 0.30f, my + mr * 0.54f, mx - mr * 0.34f, my - mr * 0.14f, mx + mr * 0.22f, my - mr * 0.92f)
+                arcTo(
+                    rect = Rect(mx - mr, my - mr, mx + mr, my + mr),
+                    startAngleDegrees = 21.11f,
+                    sweepAngleDegrees = 245.72f,
+                    forceMoveTo = true,
+                )
+                arcTo(
+                    rect = Rect(innerCx - innerR, innerCy - innerR, innerCx + innerR, innerCy + innerR),
+                    startAngleDegrees = -126.13f,
+                    sweepAngleDegrees = -179.80f,
+                    forceMoveTo = false,
+                )
                 close()
             }
-            drawPath(
-                path = moonPath,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFFEF9C3), Color(0xFFFACC15)),
-                    start = Offset(mx - mr, my - mr),
-                    end = Offset(mx + mr, my + mr),
-                ),
-            )
-            // Subtle 4-point star sparkle near crescent opening
-            val sx = mx + mr * 0.78f
-            val sy = my - mr * 0.46f
-            val sr = mr * 0.30f
-            val star = Path().apply {
-                moveTo(sx, sy - sr)
-                lineTo(sx + sr * 0.28f, sy - sr * 0.28f)
-                lineTo(sx + sr, sy)
-                lineTo(sx + sr * 0.28f, sy + sr * 0.28f)
-                lineTo(sx, sy + sr)
-                lineTo(sx - sr * 0.28f, sy + sr * 0.28f)
-                lineTo(sx - sr, sy)
-                lineTo(sx - sr * 0.28f, sy - sr * 0.28f)
-                close()
-            }
-            drawPath(path = star, color = Color(0xFFFDE047))
+            drawPath(path = moonPath, color = moonColor)
         }
 
         if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
@@ -215,15 +204,10 @@ fun WeatherGlyphIcon(
                 }
             } else {
                 if (condition == WeatherCondition.CLEAR) {
-                    drawCircle(
-                        color = Color(0x28FEF08A),
-                        radius = r * 0.78f,
-                        center = Offset(cx, cy),
-                    )
-                    drawCrescentMoon(cx - r * 0.04f, cy + r * 0.04f, r * 0.62f)
+                    drawCrescentMoon(cx, cy, r * 0.66f)
                     return@Canvas
                 } else {
-                    drawCrescentMoon(cx + r * 0.32f, cy - r * 0.34f, r * 0.38f)
+                    drawCrescentMoon(cx + r * 0.32f, cy - r * 0.32f, r * 0.38f)
                 }
             }
         }

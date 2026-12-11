@@ -213,13 +213,17 @@ function drawWeatherGlyph(
       ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const moonGrad = ctx.createLinearGradient(orbX - orbR, orbY - orbR, orbX + orbR, orbY + orbR);
-      moonGrad.addColorStop(0, '#FEF3C7');
-      moonGrad.addColorStop(1, '#CBD5E1');
-      ctx.fillStyle = moonGrad;
+      const deg = Math.PI / 180;
+      const mr = condition === 'clear' ? r * 0.66 : r * 0.38;
+      const mx = condition === 'clear' ? cx : cx + r * 0.32;
+      const my = condition === 'clear' ? cy : cy - r * 0.32;
+      const innerCx = mx + mr * 0.44;
+      const innerCy = my - mr * 0.32;
+      const innerR = mr * 0.84;
+      ctx.fillStyle = '#FDE047';
       ctx.beginPath();
-      ctx.arc(orbX, orbY, orbR, 0.22 * Math.PI, 1.78 * Math.PI, false);
-      ctx.quadraticCurveTo(orbX - orbR * 0.12, orbY, orbX + orbR * Math.cos(0.22 * Math.PI), orbY + orbR * Math.sin(0.22 * Math.PI));
+      ctx.arc(mx, my, mr, 21.11 * deg, (21.11 + 245.72) * deg, false);
+      ctx.arc(innerCx, innerCy, innerR, -126.13 * deg, (-126.13 - 179.8) * deg, true);
       ctx.closePath();
       ctx.fill();
     }

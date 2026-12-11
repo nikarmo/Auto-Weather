@@ -3506,40 +3506,28 @@ class OneUiCarSurfaceRenderer(
         val r = (size * 0.5f).coerceAtLeast(4f)
 
         fun drawMoon(mx: Float, my: Float, mr: Float) {
+            val innerCx = mx + mr * 0.44f
+            val innerCy = my - mr * 0.32f
+            val innerR = mr * 0.84f
             val moonPath = Path().apply {
-                moveTo(mx + mr * 0.22f, my - mr * 0.92f)
-                cubicTo(mx - mr * 0.72f, my - mr * 0.96f, mx - mr * 1.05f, my + mr * 0.26f, mx - mr * 0.14f, my + mr * 0.88f)
-                cubicTo(mx + mr * 0.46f, my + mr * 1.12f, mx + mr * 0.96f, my + mr * 0.62f, mx + mr * 0.88f, my + mr * 0.18f)
-                cubicTo(mx + mr * 0.30f, my + mr * 0.54f, mx - mr * 0.34f, my - mr * 0.14f, mx + mr * 0.22f, my - mr * 0.92f)
+                arcTo(
+                    RectF(mx - mr, my - mr, mx + mr, my + mr),
+                    21.11f,
+                    245.72f,
+                    true,
+                )
+                arcTo(
+                    RectF(innerCx - innerR, innerCy - innerR, innerCx + innerR, innerCy + innerR),
+                    -126.13f,
+                    -179.80f,
+                    false,
+                )
                 close()
             }
             val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    mx - mr,
-                    my - mr,
-                    mx + mr,
-                    my + mr,
-                    Color.parseColor("#FEF9C3"),
-                    Color.parseColor("#FACC15"),
-                    Shader.TileMode.CLAMP,
-                )
+                color = Color.parseColor("#FDE047")
             }
             canvas.drawPath(moonPath, moonPaint)
-            val sx = mx + mr * 0.78f
-            val sy = my - mr * 0.46f
-            val sr = mr * 0.30f
-            val star = Path().apply {
-                moveTo(sx, sy - sr)
-                lineTo(sx + sr * 0.28f, sy - sr * 0.28f)
-                lineTo(sx + sr, sy)
-                lineTo(sx + sr * 0.28f, sy + sr * 0.28f)
-                lineTo(sx, sy + sr)
-                lineTo(sx - sr * 0.28f, sy + sr * 0.28f)
-                lineTo(sx - sr, sy)
-                lineTo(sx - sr * 0.28f, sy - sr * 0.28f)
-                close()
-            }
-            canvas.drawPath(star, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FDE047") })
         }
 
         if (condition == WeatherCondition.CLEAR || condition == WeatherCondition.PARTLY_CLOUDY) {
@@ -3562,11 +3550,10 @@ class OneUiCarSurfaceRenderer(
                 if (condition == WeatherCondition.CLEAR) return
             } else {
                 if (condition == WeatherCondition.CLEAR) {
-                    canvas.drawCircle(cx, cy, r * 0.76f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 254, 240, 138) })
-                    drawMoon(cx - r * 0.04f, cy + r * 0.04f, r * 0.62f)
+                    drawMoon(cx, cy, r * 0.66f)
                     return
                 } else {
-                    drawMoon(cx + r * 0.32f, cy - r * 0.34f, r * 0.38f)
+                    drawMoon(cx + r * 0.32f, cy - r * 0.32f, r * 0.38f)
                 }
             }
         }

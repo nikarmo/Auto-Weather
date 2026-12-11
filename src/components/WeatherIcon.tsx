@@ -30,10 +30,6 @@ export function WeatherIcon({ condition, size = 48, className = '', isDay = true
           <stop offset="0%" stopColor="#FFE169" />
           <stop offset="100%" stopColor="#F59E0B" />
         </linearGradient>
-        <linearGradient id={`moon-${uid}`} x1="18" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FEF9C3" />
-          <stop offset="100%" stopColor="#FACC15" />
-        </linearGradient>
         <linearGradient id={`cloud-light-${uid}`} x1="20" y1="18" x2="46" y2="48" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
           <stop offset="100%" stopColor="#CBD5E1" />
@@ -57,13 +53,10 @@ export function WeatherIcon({ condition, size = 48, className = '', isDay = true
 
       {condition === 'clear' && !isDay && (
         <g>
-          <circle cx="31" cy="33" r="20" fill="#FEF08A" fillOpacity="0.14" />
           <path
-            d="M42.8 40.5A15.8 15.8 0 0 1 24.4 16.4A16.5 16.5 0 1 0 47.4 39.2A15.8 15.8 0 0 1 42.8 40.5Z"
-            fill={`url(#moon-${uid})`}
+            d="M48.26 39.66A18.5 18.5 0 1 1 29.98 14.53A15.54 15.54 0 0 0 48.26 39.66Z"
+            fill="#FDE047"
           />
-          <path d="M46 15L47.3 18.7L51 20L47.3 21.3L46 25L44.7 21.3L41 20L44.7 18.7Z" fill="#FDE047" />
-          <path d="M37 11L37.8 13.2L40 14L37.8 14.8L37 17L36.2 14.8L34 14L36.2 13.2Z" fill="#E0F2FE" />
         </g>
       )}
 
@@ -72,13 +65,10 @@ export function WeatherIcon({ condition, size = 48, className = '', isDay = true
           {isDay ? (
             <circle cx="42" cy="23" r="11" fill={`url(#sun-${uid})`} />
           ) : (
-            <g>
-              <path
-                d="M48.6 28.8A10.2 10.2 0 0 1 37.2 13.2A10.6 10.6 0 1 0 51.6 28A10.2 10.2 0 0 1 48.6 28.8Z"
-                fill={`url(#moon-${uid})`}
-              />
-              <path d="M51 11L51.8 13.2L54 14L51.8 14.8L51 17L50.2 14.8L48 14L50.2 13.2Z" fill="#FDE047" />
-            </g>
+            <path
+              d="M52.73 26.14A11.5 11.5 0 1 1 41.36 10.52A9.66 9.66 0 0 0 52.73 26.14Z"
+              fill="#FDE047"
+            />
           )}
           <path
             d="M19 46H45C50.5228 46 55 41.5228 55 36C55 30.8691 51.1355 26.6426 46.1583 26.0663C44.5446 19.696 38.7745 15 31.9 15C23.8351 15 17.3 21.5351 17.3 29.6C17.3 30.0445 17.3199 30.4844 17.3587 30.9189C13.1518 32.0258 10 35.853 10 40.4C10 43.4928 14.0294 46 19 46Z"
