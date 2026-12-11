@@ -6,4 +6,5 @@
     <color name="widget_divider">#1FFFFFFF</color>
     <color name="widget_icon_tint">#E2E8F0</color>
     <color name="widget_accent_road">#FDE68A</color>
+    <color name="widget_accent_rain">#38BDF8</color>
 </resources>

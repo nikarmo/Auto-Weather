@@ -225,5 +225,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/auto_weather_compact_widget_info" />
         </receiver>
+
+        <!-- Samsung One UI 4x4 Forecast Home Screen Widget -->
+        <receiver
+            android:name=".widget.AutoWeatherForecastWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_forecast_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.nikarmo.autoweather.action.REFRESH_FORECAST_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/auto_weather_forecast_widget_info" />
+        </receiver>
     </application>
 </manifest>

@@ -52,6 +52,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                     }
                 }
                 AutoWeatherCompactWidgetProvider.updateAllCompactWidgets(appCtx)
+                AutoWeatherForecastWidgetProvider.updateAllForecastWidgets(appCtx)
             } catch (_: Throwable) {
                 // Keep widget updates resilient across launcher restarts
             }

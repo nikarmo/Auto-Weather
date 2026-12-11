@@ -11,4 +11,5 @@
     <color name="widget_divider">#1A0F172A</color>
     <color name="widget_icon_tint">#334155</color>
     <color name="widget_accent_road">#B45309</color>
+    <color name="widget_accent_rain">#0284C7</color>
 </resources>

@@ -1,6 +1,7 @@
 package com.nikarmo.autoweather
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,9 +72,26 @@ import com.nikarmo.autoweather.ui.ThemeModeIcon
 import com.nikarmo.autoweather.ui.resolveMobilePalette
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_INITIAL_TAB = "com.nikarmo.autoweather.extra.INITIAL_TAB"
+
+        private fun parseInitialTab(intent: Intent?): MobileTab? {
+            return when (intent?.getStringExtra(EXTRA_INITIAL_TAB)) {
+                "NOW" -> MobileTab.NOW
+                "RADAR" -> MobileTab.RADAR
+                "FORECAST" -> MobileTab.FORECAST
+                "PLACES" -> MobileTab.PLACES
+                else -> null
+            }
+        }
+    }
+
+    private var requestedTabState = mutableStateOf<MobileTab?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AutoWeatherApplication.installCrashHandler(this)
+        requestedTabState.value = parseInitialTab(intent)
         runCatching { MockWeatherRepository.setPhoneActivityForeground(true, this) }
         runCatching { MockWeatherRepository.init(this) }
         runCatching { MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(this) }
@@ -101,13 +120,26 @@ class MainActivity : ComponentActivity() {
                 }
                 MaterialTheme(colorScheme = scheme) {
                     Surface(modifier = Modifier.fillMaxSize(), color = palette.bg) {
-                        OneUiMobileApp(palette = palette)
+                        OneUiMobileApp(
+                            palette = palette,
+                            requestedTab = requestedTabState.value,
+                            onConsumeRequestedTab = { requestedTabState.value = null },
+                        )
                     }
                 }
             }
         } catch (t: Throwable) {
             AutoWeatherApplication.reportAndShowCrash(this, t)
             finish()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = parseInitialTab(intent)
+        if (target != null) {
+            requestedTabState.value = target
         }
     }
 
@@ -125,7 +157,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun OneUiMobileApp(palette: MobilePalette) {
+private fun OneUiMobileApp(
+    palette: MobilePalette,
+    requestedTab: MobileTab? = null,
+    onConsumeRequestedTab: () -> Unit = {},
+) {
     val context = LocalContext.current
     val activeCity by MockWeatherRepository.selectedCity.collectAsState()
     val cities by MockWeatherRepository.citiesFlow.collectAsState()
@@ -146,8 +182,15 @@ private fun OneUiMobileApp(palette: MobilePalette) {
     val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
     val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
-    var activeTab by remember { mutableStateOf(MobileTab.NOW) }
+    var activeTab by remember { mutableStateOf(requestedTab ?: MobileTab.NOW) }
     var placeFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            activeTab = requestedTab
+            onConsumeRequestedTab()
+        }
+    }
 
     val isSpeaking = voiceState != GeminiVoiceBriefingManager.BriefingState.IDLE
 

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Auto Weather</string>
+    <string name="widget_description">Temperatura na żywo, stan drogi, opady 60 min i jakość powietrza</string>
+    <string name="widget_compact_label">Auto Weather (4×1)</string>
+    <string name="widget_compact_description">Minimalistyczny pasek 4×1: temperatura, ikona pogody i stan drogi</string>
+    <string name="widget_forecast_label">Auto Weather · Prognoza (4×4)</string>
+    <string name="widget_forecast_description">Bieżąca pogoda, prognoza godzinowa i 5-dniowa z szansą opadów</string>
 </resources>

@@ -390,11 +390,25 @@ fun TabNowIcon(
                         )
                     }
                 } else {
+                    val mx = w * 0.52f
+                    val my = h * 0.50f
+                    val mr = w * 0.34f
+                    val innerCx = mx + mr * 0.44f
+                    val innerCy = my - mr * 0.32f
+                    val innerR = mr * 0.84f
                     val moon = Path().apply {
-                        moveTo(w * 0.64f, h * 0.16f)
-                        cubicTo(w * 0.36f, h * 0.20f, w * 0.34f, h * 0.66f, w * 0.72f, h * 0.72f)
-                        cubicTo(w * 0.52f, h * 0.90f, w * 0.16f, h * 0.76f, w * 0.18f, h * 0.46f)
-                        cubicTo(w * 0.20f, h * 0.18f, w * 0.46f, h * 0.10f, w * 0.64f, h * 0.16f)
+                        arcTo(
+                            rect = Rect(mx - mr, my - mr, mx + mr, my + mr),
+                            startAngleDegrees = 21.11f,
+                            sweepAngleDegrees = 245.72f,
+                            forceMoveTo = true,
+                        )
+                        arcTo(
+                            rect = Rect(innerCx - innerR, innerCy - innerR, innerCx + innerR, innerCy + innerR),
+                            startAngleDegrees = -126.13f,
+                            sweepAngleDegrees = -179.80f,
+                            forceMoveTo = false,
+                        )
                         close()
                     }
                     drawPath(moon, color = color, style = stroke)
@@ -426,15 +440,34 @@ fun TabNowIcon(
                         )
                     }
                 } else {
+                    val mx = w * 0.72f
+                    val my = h * 0.29f
+                    val mr = w * 0.21f
+                    val innerCx = mx + mr * 0.44f
+                    val innerCy = my - mr * 0.32f
+                    val innerR = mr * 0.84f
                     val miniMoon = Path().apply {
-                        moveTo(w * 0.72f, h * 0.16f)
-                        cubicTo(w * 0.57f, h * 0.20f, w * 0.58f, h * 0.42f, w * 0.77f, h * 0.45f)
-                        cubicTo(w * 0.86f, h * 0.38f, w * 0.86f, h * 0.22f, w * 0.72f, h * 0.16f)
+                        arcTo(
+                            rect = Rect(mx - mr, my - mr, mx + mr, my + mr),
+                            startAngleDegrees = 21.11f,
+                            sweepAngleDegrees = 245.72f,
+                            forceMoveTo = true,
+                        )
+                        arcTo(
+                            rect = Rect(innerCx - innerR, innerCy - innerR, innerCx + innerR, innerCy + innerR),
+                            startAngleDegrees = -126.13f,
+                            sweepAngleDegrees = -179.80f,
+                            forceMoveTo = false,
+                        )
                         close()
                     }
-                    drawPath(miniMoon, color = color, style = Stroke(sw * 0.85f, join = StrokeJoin.Round))
+                    drawPath(
+                        miniMoon,
+                        color = color,
+                        style = Stroke(sw * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
-                drawCloudOutline(yShift = h * 0.14f, scale = 0.92f, xShift = -w * 0.04f)
+                drawCloudOutline(yShift = h * 0.16f, scale = 0.88f, xShift = -w * 0.06f)
             }
 
             WeatherCondition.CLOUDY -> {
