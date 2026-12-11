@@ -1261,7 +1261,7 @@ class OneUiCarSurfaceRenderer(
             }
             val advBoxH = if (showAdvisory) m.u(54f).coerceIn(42f, 82f) else 0f
             val dayBarH = if (hasDaylight) m.u(16.5f).coerceIn(13f, 22f) else 0f
-            val dayBarGap = if (hasDaylight) m.u(9f).coerceIn(7f, 13f) else 0f
+            val dayBarGap = if (hasDaylight) m.u(14f).coerceIn(11f, 20f) else 0f
             val dayBarBottom = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
             val aboveBarBottom = dayBarBottom - (if (hasDaylight) dayBarH + dayBarGap else 0f)
             val aqRowGap = subPaint.textSize * 1.55f
@@ -1336,7 +1336,7 @@ class OneUiCarSurfaceRenderer(
         } else {
             val showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= m.u(200f)
             val dayBarH = if (showWideDayBar) m.u(16f).coerceIn(13f, 21f) else 0f
-            val dayBarGap = if (showWideDayBar) m.u(9f).coerceIn(7f, 12f) else 0f
+            val dayBarGap = if (showWideDayBar) m.u(14f).coerceIn(11f, 19f) else 0f
             val barBottom = rect.bottom - p * 0.56f
             val aboveBarBottom = if (showWideDayBar) barBottom - dayBarH - dayBarGap else rect.bottom - p * 0.68f
             val aqRowGap = subPaint.textSize * 1.56f

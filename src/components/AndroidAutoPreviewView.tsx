@@ -1911,7 +1911,7 @@ function drawHero(
   if (isTallHero) {
     const advBoxH = showAdvisory ? clamp(m.u(46), 38, 58) : 0;
     const dayBarH = hasDaylight ? clamp(m.u(16), 13, 21) : 0;
-    const dayBarGap = hasDaylight ? clamp(m.u(9), 7, 12) : 0;
+    const dayBarGap = hasDaylight ? clamp(m.u(14), 11, 20) : 0;
     const dayBarBottom = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
     const aboveBarBottom = dayBarBottom - (hasDaylight ? dayBarH + dayBarGap : 0);
     const aqRowGap = subSize * 1.55;
@@ -1979,7 +1979,7 @@ function drawHero(
   } else {
     const showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= Math.max(208, m.u(200));
     const dayBarH = showWideDayBar ? clamp(m.u(15.5), 13, 20) : 0;
-    const dayBarGap = showWideDayBar ? clamp(m.u(9), 7, 12) : 0;
+    const dayBarGap = showWideDayBar ? clamp(m.u(14), 11, 19) : 0;
     const barBottom = y + h - p * 0.56;
     const aboveBarBottom = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.68;
     const aqRowGap = subSize * 1.56;
