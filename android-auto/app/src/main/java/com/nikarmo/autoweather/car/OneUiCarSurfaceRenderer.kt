@@ -35,6 +35,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -171,6 +172,8 @@ class OneUiCarSurfaceRenderer(
     private var radarFrameIndex: Int = 0
     private var lastRadarStepMs: Long = 0L
     private var lastRadarBundleIdentity: Int = 0
+    private val radarZoomInRect = RectF()
+    private val radarZoomOutRect = RectF()
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -398,10 +401,16 @@ class OneUiCarSurfaceRenderer(
             MockWeatherRepository.notifyCarUserInteraction()
             if (kotlin.math.abs(scaleFactor - 1f) < 0.04f) return
             val now = System.currentTimeMillis()
+            val mode = MockWeatherRepository.canvasMode.value
+            if (mode == CarCanvasMode.RAIN_RADAR) {
+                if (now - lastGestureActionMs < 180L) return
+                MockWeatherRepository.adjustRadarZoom(if (scaleFactor > 1f) 0.5f else -0.5f)
+                lastGestureActionMs = now
+                return
+            }
             if (now - lastGestureActionMs < 260L) return
 
             val step = if (scaleFactor > 1f) 1 else -1
-            val mode = MockWeatherRepository.canvasMode.value
             if (mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP) {
                 if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
             } else {
@@ -414,13 +423,24 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Handles direct screen taps on the 7-day selector strip in Day Rain / Day Temp views.
+     * Handles direct screen taps on the 7-day selector strip and on-screen radar zoom buttons.
      */
     @RequiresCarApi(5)
     override fun onClick(x: Float, y: Float) {
         try {
             MockWeatherRepository.notifyCarUserInteraction()
             val mode = MockWeatherRepository.canvasMode.value
+            if (mode == CarCanvasMode.RAIN_RADAR) {
+                if (!radarZoomInRect.isEmpty && radarZoomInRect.contains(x, y)) {
+                    MockWeatherRepository.adjustRadarZoom(+0.5f)
+                    return
+                }
+                if (!radarZoomOutRect.isEmpty && radarZoomOutRect.contains(x, y)) {
+                    MockWeatherRepository.adjustRadarZoom(-0.5f)
+                    return
+                }
+                return
+            }
             if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
             val days = MockWeatherRepository.selectedCity.value.daily
             if (days.isEmpty()) return
@@ -3269,13 +3289,20 @@ class OneUiCarSurfaceRenderer(
             null
         }
 
+        val mapZoom = MockWeatherRepository.radarZoom.value
+        val visualScale = if (liveBundle != null) {
+            2.0.pow((mapZoom - liveBundle.tileZoom).toDouble()).toFloat().coerceIn(0.60f, 3.2f)
+        } else {
+            1f
+        }
+
         if (liveBundle != null) {
             val bmp = activeRadarFrame?.bitmap ?: liveBundle.bitmap
             // Cover the entire surface edge-to-edge (no dark borders behind floating action strips)
             // while staying centered on the visible Coolwalk viewport (adapts cleanly next to Spotify).
             val spanX = max(cx, (surfaceWidth.toFloat() - cx)).coerceAtLeast(safe.width() * 0.5f) * 2f
             val spanY = max(cy, (surfaceHeight.toFloat() - cy)).coerceAtLeast(safe.height() * 0.5f) * 2f
-            val scale = max(spanX / bmp.width.toFloat(), spanY / bmp.height.toFloat())
+            val scale = max(spanX / bmp.width.toFloat(), spanY / bmp.height.toFloat()) * visualScale
             val drawW = bmp.width * scale
             val drawH = bmp.height * scale
             val dst = RectF(
@@ -3491,6 +3518,73 @@ class OneUiCarSurfaceRenderer(
                     cursorX += dotR * 2f + dotGap
                 }
             }
+        }
+
+        // Compact range badge + touchable +/- zoom buttons on the right when MapActionStrip is hidden
+        val rangeKm = ((40075.0 * cos(city.lat * PI / 180.0) / 2.0.pow(mapZoom.toDouble())) * 0.76)
+            .coerceIn(15.0, 700.0)
+        val rangeLabel = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(rangeKm, units)}"
+        val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = m.sp(14.5f, 12.5f)
+            typeface = boldTypeface
+        }
+        val rangePadX = m.u(12f).coerceIn(8f, 20f)
+        val rangeH = m.u(30f).coerceIn(24f, 44f)
+        val rangeW = rangePaint.measureText(rangeLabel) + rangePadX * 2f
+        val rangeRect = RectF(
+            hudRect.left,
+            hudRect.top - m.u(8f).coerceIn(5f, 14f) - rangeH,
+            hudRect.left + rangeW,
+            hudRect.top - m.u(8f).coerceIn(5f, 14f),
+        )
+        canvas.drawRoundRect(rangeRect, rangeH * 0.5f, rangeH * 0.5f, hudBg)
+        canvas.drawRoundRect(rangeRect, rangeH * 0.5f, rangeH * 0.5f, hudBorder)
+        canvas.drawText(
+            rangeLabel,
+            rangeRect.left + rangePadX,
+            rangeRect.centerY() + rangePaint.textSize * 0.35f,
+            rangePaint,
+        )
+
+        if (!MockWeatherRepository.isMapActionStripVisible) {
+            val btnSize = m.u(44f).coerceIn(36f, 64f)
+            val btnGap = m.u(8f).coerceIn(6f, 14f)
+            val btnRight = hudRect.right
+            val btnBottom = hudRect.top - m.u(10f).coerceIn(6f, 16f)
+            radarZoomOutRect.set(btnRight - btnSize, btnBottom - btnSize, btnRight, btnBottom)
+            radarZoomInRect.set(
+                btnRight - btnSize,
+                radarZoomOutRect.top - btnGap - btnSize,
+                btnRight,
+                radarZoomOutRect.top - btnGap,
+            )
+            val btnCorner = m.u(14f).coerceIn(10f, 22f)
+            val btnTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.textPrimary
+                textSize = m.sp(24f, 19f)
+                typeface = boldTypeface
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawRoundRect(radarZoomInRect, btnCorner, btnCorner, hudBg)
+            canvas.drawRoundRect(radarZoomInRect, btnCorner, btnCorner, hudBorder)
+            canvas.drawText(
+                "+",
+                radarZoomInRect.centerX(),
+                radarZoomInRect.centerY() + btnTextPaint.textSize * 0.34f,
+                btnTextPaint,
+            )
+            canvas.drawRoundRect(radarZoomOutRect, btnCorner, btnCorner, hudBg)
+            canvas.drawRoundRect(radarZoomOutRect, btnCorner, btnCorner, hudBorder)
+            canvas.drawText(
+                "−",
+                radarZoomOutRect.centerX(),
+                radarZoomOutRect.centerY() + btnTextPaint.textSize * 0.34f,
+                btnTextPaint,
+            )
+        } else {
+            radarZoomInRect.setEmpty()
+            radarZoomOutRect.setEmpty()
         }
     }
 

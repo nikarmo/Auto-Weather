@@ -8,6 +8,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -363,6 +364,9 @@ object MockWeatherRepository {
 
     private val _radarBundle = MutableStateFlow<LiveRadarBitmapBundle?>(null)
     val radarBundle: StateFlow<LiveRadarBitmapBundle?> = _radarBundle.asStateFlow()
+
+    private val _radarZoom = MutableStateFlow(7.0f)
+    val radarZoom: StateFlow<Float> = _radarZoom.asStateFlow()
 
     private val _canvasMode = MutableStateFlow(CarCanvasMode.ONE_UI_DASHBOARD)
     val canvasMode: StateFlow<CarCanvasMode> = _canvasMode.asStateFlow()
@@ -1313,13 +1317,36 @@ object MockWeatherRepository {
     private var lastRadarAttemptKey: String = ""
     @Volatile
     private var lastRadarAttemptMs: Long = 0L
+    @Volatile
+    private var pendingRadarRefresh: Boolean = false
+
+    fun targetRadarTileZoom(zoom: Float = _radarZoom.value): Int {
+        return floor(zoom + 0.25f).toInt().coerceIn(5, 7)
+    }
+
+    fun setRadarZoom(nextZoom: Float) {
+        val clamped = nextZoom.coerceIn(5.0f, 8.5f)
+        if (abs(_radarZoom.value - clamped) < 0.005f) return
+        _radarZoom.value = clamped
+        notifyListeners()
+        val desiredTileZoom = targetRadarTileZoom(clamped)
+        val current = _radarBundle.value
+        if (current == null || current.tileZoom != desiredTileZoom) {
+            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+        }
+    }
+
+    fun adjustRadarZoom(delta: Float) {
+        setRadarZoom(_radarZoom.value + delta)
+    }
 
     fun refreshRadarIfNeeded(isDark: Boolean, force: Boolean = false) {
         lastRadarDarkMode = isDark
         val city = _selectedCity.value
         val activeProvider = _provider.value
+        val desiredTileZoom = targetRadarTileZoom(_radarZoom.value)
         val coordKey = String.format(Locale.US, "%.2f,%.2f", city.lat, city.lng)
-        val key = "${city.id}:$coordKey:${activeProvider.name}:$isDark"
+        val key = "${city.id}:$coordKey:${activeProvider.name}:$isDark:z$desiredTileZoom"
         val current = _radarBundle.value
         val sameCoords = current != null &&
             abs(current.lat - city.lat) < 0.015 &&
@@ -1329,16 +1356,23 @@ object MockWeatherRepository {
             current.cityId == city.id &&
             sameCoords &&
             current.provider == activeProvider &&
-            current.isDark == isDark
+            current.isDark == isDark &&
+            current.tileZoom == desiredTileZoom
         ) {
             return
         }
         val now = System.currentTimeMillis()
-        if (isRadarFetching) return
+        if (isRadarFetching) {
+            if (force || lastRadarAttemptKey != key) {
+                pendingRadarRefresh = true
+            }
+            return
+        }
         if (!force && lastRadarAttemptKey == key && (now - lastRadarAttemptMs) < 30_000L) {
             return
         }
         isRadarFetching = true
+        pendingRadarRefresh = false
         lastRadarAttemptKey = key
         lastRadarAttemptMs = now
         scope.launch {
@@ -1349,6 +1383,7 @@ object MockWeatherRepository {
                         provider = activeProvider,
                         isDark = isDark,
                         owmApiKey = getEffectiveOpenWeatherApiKey(),
+                        tileZoom = desiredTileZoom,
                     )
                 } catch (_: Throwable) {
                     null
@@ -1359,6 +1394,10 @@ object MockWeatherRepository {
                 }
             } finally {
                 isRadarFetching = false
+                if (pendingRadarRefresh) {
+                    pendingRadarRefresh = false
+                    refreshRadarIfNeeded(lastRadarDarkMode, force = false)
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.LiveRadarBitmapBundle
+import com.nikarmo.autoweather.data.LiveWeatherApiClient
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
@@ -58,12 +62,13 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import com.nikarmo.autoweather.data.LiveWeatherApiClient
 
 @Composable
 fun MobileRadarTab(
@@ -73,9 +78,10 @@ fun MobileRadarTab(
     palette: MobilePalette,
     radarBundle: LiveRadarBitmapBundle?,
 ) {
-    var offsetMinutes by remember(city.id) { mutableFloatStateOf(0f) }
+    var offsetMinutes by remember(city.id) { mutableFloatStateOf(-30f) }
     var isPlaying by remember { mutableStateOf(true) }
-    var zoom by remember { mutableFloatStateOf(1.0f) }
+    val mapZoom by MockWeatherRepository.radarZoom.collectAsState()
+    var panOffset by remember(city.id) { mutableStateOf(Offset.Zero) }
     var showWind by remember { mutableStateOf(true) }
     var showRings by remember { mutableStateOf(true) }
     var showImgwGrsMap by remember(provider) { mutableStateOf(false) }
@@ -129,6 +135,33 @@ fun MobileRadarTab(
     } else {
         null
     }
+    val validFrames = if (liveBundle != null) {
+        liveBundle.frames.filter { !it.bitmap.isRecycled && it.bitmap.width > 0 && it.bitmap.height > 0 }
+    } else {
+        emptyList()
+    }
+    val activeFrameIndex = if (validFrames.size > 1) {
+        val progress = ((offsetMinutes + 30f) / 120f).coerceIn(0f, 1f)
+        (progress * (validFrames.size - 1)).roundToInt().coerceIn(0, validFrames.lastIndex)
+    } else {
+        0
+    }
+    val activeFrame = if (validFrames.isNotEmpty()) validFrames[activeFrameIndex] else null
+    val visualScale = if (liveBundle != null) {
+        2.0.pow((mapZoom - liveBundle.tileZoom).toDouble()).toFloat().coerceIn(0.60f, 3.2f)
+    } else {
+        2.0.pow((mapZoom - 7.0f).toDouble()).toFloat().coerceIn(0.60f, 3.2f)
+    }
+    val activeFrameSubtitle = if (activeFrame != null) {
+        val phaseTag = if (activeFrame.isNowcast) {
+            AppStrings.tr("Forecast", "Prognoza")
+        } else {
+            AppStrings.tr("Live", "Na żywo")
+        }
+        "${activeFrame.label} · $phaseTag"
+    } else {
+        offsetLabel
+    }
     val windDeg = compassToDegrees(city.windDirection)
 
     Column(
@@ -162,9 +195,9 @@ fun MobileRadarTab(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "$offsetLabel · ${provider.radarLabel} · ${WeatherFormatters.formatRainRate(rateAtOffset, units)}",
+                        text = "$activeFrameSubtitle · ${provider.radarLabel} · ${WeatherFormatters.formatRainRate(rateAtOffset, units)}",
                         fontSize = 12.sp,
-                        color = palette.accentSky,
+                        color = if (activeFrame != null && activeFrame.isNowcast) palette.accentAmber else palette.accentSky,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -197,13 +230,28 @@ fun MobileRadarTab(
 
             HorizontalDivider(color = palette.divider)
 
-            // Main Live Radar Map Viewport
+            // Main Live Radar Map Viewport (supports pinch-to-zoom & drag-to-pan)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clipToBounds()
-                    .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7)),
+                    .background(if (palette.isDark) Color(0xFF0C121D) else Color(0xFFE6EEF7))
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, gestureZoom, _ ->
+                            if (gestureZoom != 1f && gestureZoom > 0.01f) {
+                                val deltaZoom = (ln(gestureZoom.toDouble()) / ln(2.0)).toFloat()
+                                MockWeatherRepository.adjustRadarZoom(deltaZoom)
+                            }
+                            if (pan != Offset.Zero) {
+                                val maxPan = 220f
+                                panOffset = Offset(
+                                    x = (panOffset.x + pan.x).coerceIn(-maxPan, maxPan),
+                                    y = (panOffset.y + pan.y).coerceIn(-maxPan, maxPan),
+                                )
+                            }
+                        }
+                    },
             ) {
                 val currentGrsBmp = imgwGrsBitmap
                 val activeGrsBmp = if (
@@ -224,29 +272,34 @@ fun MobileRadarTab(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer(
-                                scaleX = zoom,
-                                scaleY = zoom,
+                                scaleX = visualScale.coerceAtLeast(1.0f),
+                                scaleY = visualScale.coerceAtLeast(1.0f),
+                                translationX = panOffset.x,
+                                translationY = panOffset.y,
                             ),
                     )
                 } else if (liveBundle != null) {
+                    val displayBmp = if (activeFrame != null) activeFrame.bitmap else liveBundle.bitmap
                     Image(
-                        bitmap = liveBundle.bitmap.asImageBitmap(),
+                        bitmap = displayBmp.asImageBitmap(),
                         contentDescription = AppStrings.tr("Live Rain Radar", "Radar opadów na żywo"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer(
-                                scaleX = zoom,
-                                scaleY = zoom,
+                                scaleX = visualScale,
+                                scaleY = visualScale,
+                                translationX = panOffset.x,
+                                translationY = panOffset.y,
                             ),
                     )
                 }
 
                 if (activeGrsBmp == null) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width * 0.5f
-                        val cy = size.height * 0.5f
-                        val baseScale = (minOf(size.width, size.height) * 0.5f) * zoom
+                        val cx = size.width * 0.5f + panOffset.x
+                        val cy = size.height * 0.5f + panOffset.y
+                        val baseScale = (minOf(size.width, size.height) * 0.5f) * visualScale
 
                     // Fallback grid + drifting Doppler cells when tiles are loading/offline
                     if (liveBundle == null) {
@@ -364,10 +417,10 @@ fun MobileRadarTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     RadarMapFab(label = "+", palette = palette) {
-                        zoom = (zoom + 0.30f).coerceAtMost(2.2f)
+                        MockWeatherRepository.adjustRadarZoom(+0.5f)
                     }
                     RadarMapFab(label = "−", palette = palette) {
-                        zoom = (zoom - 0.30f).coerceAtLeast(0.85f)
+                        MockWeatherRepository.adjustRadarZoom(-0.5f)
                     }
                     Box(
                         modifier = Modifier
@@ -376,7 +429,8 @@ fun MobileRadarTab(
                             .background(if (palette.isDark) Color(0xE0151A23) else Color(0xEBFFFFFF))
                             .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
                             .clickable {
-                                zoom = 1.0f
+                                panOffset = Offset.Zero
+                                MockWeatherRepository.setRadarZoom(7.0f)
                                 MockWeatherRepository.refreshRadarIfNeeded(isDark = palette.isDark, force = true)
                             },
                         contentAlignment = Alignment.Center,
@@ -395,8 +449,8 @@ fun MobileRadarTab(
                         .border(1.dp, palette.cardBorder, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    val rangeKm = ((40075.0 * cos(city.lat * PI / 180.0) / 128.0) * 0.76 / zoom)
-                        .coerceIn(15.0, 400.0)
+                    val rangeKm = ((40075.0 * cos(city.lat * PI / 180.0) / 2.0.pow(mapZoom.toDouble())) * 0.76)
+                        .coerceIn(15.0, 700.0)
                     Text(
                         text = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(rangeKm, units)}",
                         fontSize = 11.sp,
@@ -408,7 +462,13 @@ fun MobileRadarTab(
                         fontSize = 11.sp,
                         color = palette.textSecondary,
                     )
-                    if (liveBundle != null) {
+                    if (activeFrame != null) {
+                        Text(
+                            text = "${AppStrings.tr("Frame", "Klatka")}: $activeFrameSubtitle",
+                            fontSize = 10.sp,
+                            color = if (activeFrame.isNowcast) palette.accentAmber else palette.accentSky,
+                        )
+                    } else if (liveBundle != null) {
                         Text(
                             text = "${AppStrings.tr("Frame", "Klatka")}: ${liveBundle.frameLabel}",
                             fontSize = 10.sp,
@@ -442,6 +502,39 @@ fun MobileRadarTab(
                             ),
                     )
                     Text(AppStrings.tr("Heavy", "Silny"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textSecondary)
+                }
+
+                // Bottom-Right Live Loop Frame Dots
+                if (validFrames.size > 1 && activeGrsBmp == null) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(14.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isDark) Color(0xDB0D131E) else Color(0xEBFFFFFF))
+                            .border(1.dp, palette.cardBorder, CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        validFrames.forEachIndexed { idx, frame ->
+                            val isCurrent = idx == activeFrameIndex
+                            Box(
+                                modifier = Modifier
+                                    .width(if (isCurrent) 14.dp else 6.dp)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isCurrent && frame.isNowcast -> palette.accentAmber
+                                            isCurrent -> palette.accentSky
+                                            frame.isNowcast -> Color(0x66F59E0B)
+                                            else -> Color(0x6694A3B8)
+                                        }
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
 

@@ -34,7 +34,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         ONE_UI,
         DAY_RAIN,
         DAY_TEMP,
-        SECONDARY,
+        RAIN_OUTLOOK,
+        RAIN_RADAR,
     }
 
     companion object {
@@ -201,7 +202,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         CarCanvasMode.ONE_UI_DASHBOARD -> ActionStripGroup.ONE_UI
         CarCanvasMode.DAY_RAIN -> ActionStripGroup.DAY_RAIN
         CarCanvasMode.DAY_TEMP -> ActionStripGroup.DAY_TEMP
-        CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.RAIN_RADAR -> ActionStripGroup.SECONDARY
+        CarCanvasMode.RAIN_OUTLOOK -> ActionStripGroup.RAIN_OUTLOOK
+        CarCanvasMode.RAIN_RADAR -> ActionStripGroup.RAIN_RADAR
     }
 
     /**
@@ -444,24 +446,42 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             val speakerIcon = tintedIcon(
                 if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker
             )
-            val mapActionStrip = ActionStrip.Builder()
+            val mapStripBuilder = ActionStrip.Builder()
                 .addAction(
                     Action.Builder(Action.PAN)
                         .setIcon(panIcon)
                         .build()
                 )
-                .addAction(
-                    Action.Builder()
-                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
-                        .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(-1) })
-                        .build()
-                )
-                .addAction(
-                    Action.Builder()
-                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
-                        .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(+1) })
-                        .build()
-                )
+            if (mode == CarCanvasMode.RAIN_RADAR) {
+                mapStripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_zoom_in))
+                            .setOnClickListener(safeClick { MockWeatherRepository.adjustRadarZoom(+0.5f) })
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_zoom_out))
+                            .setOnClickListener(safeClick { MockWeatherRepository.adjustRadarZoom(-0.5f) })
+                            .build()
+                    )
+            } else {
+                mapStripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_chevron_left))
+                            .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(-1) })
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setIcon(tintedIcon(R.drawable.ic_chevron_right))
+                            .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(+1) })
+                            .build()
+                    )
+            }
+            val mapActionStrip = mapStripBuilder
                 .addAction(
                     Action.Builder()
                         .setIcon(speakerIcon)

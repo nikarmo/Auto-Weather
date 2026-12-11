@@ -42,6 +42,7 @@ data class LiveRadarBitmapBundle(
     val cityId: String,
     val lat: Double = 0.0,
     val lng: Double = 0.0,
+    val tileZoom: Int = 7,
     val frames: List<LiveRadarFrame> = emptyList(),
 )
 
@@ -294,8 +295,9 @@ object LiveWeatherApiClient {
         provider: WeatherProvider,
         isDark: Boolean,
         owmApiKey: String,
+        tileZoom: Int = 7,
     ): LiveRadarBitmapBundle? {
-        val zoom = 7
+        val zoom = tileZoom.coerceIn(5, 7)
         val tileSize = 256
         val compositeSize = tileSize * 2
         val halfSize = compositeSize * 0.5f
@@ -380,6 +382,7 @@ object LiveWeatherApiClient {
                 cityId = city.id,
                 lat = city.lat,
                 lng = city.lng,
+                tileZoom = zoom,
                 frames = listOf(LiveRadarFrame(baseComposite, fallbackLabel, isNowcast = false)),
             )
         }
@@ -440,6 +443,7 @@ object LiveWeatherApiClient {
             cityId = city.id,
             lat = city.lat,
             lng = city.lng,
+            tileZoom = zoom,
             frames = builtFrames,
         )
     }
