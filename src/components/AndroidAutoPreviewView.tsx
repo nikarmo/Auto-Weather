@@ -1796,7 +1796,13 @@ function drawHero(
     drawFittedText(ctx, city.routeCorridor, x + p, subRowY, 400, subSize, '"Plus Jakarta Sans", sans-serif', isTallHero ? innerW : leftMetaMaxW, m.sp(10.5, 10.5));
   }
 
-  const condLbl = translateCondition(current.condition, current.conditionLabel);
+  const rawCondLbl = translateCondition(current.condition, current.conditionLabel);
+  const condLbl =
+    current.condition === 'partly-cloudy'
+      ? tr(rawCondLbl, 'Częśc. zachm.')
+      : current.condition === 'fog'
+      ? tr(rawCondLbl, 'Mgła')
+      : rawCondLbl;
   const tempText = formatTemp(current.tempC, units);
 
   const drawHeroAq = (topY: number, bottomY: number, tempWidth: number) => {
@@ -1916,10 +1922,10 @@ function drawHero(
     ctx.font = `500 ${fittedTempSize}px "Outfit", sans-serif`;
     ctx.fillText(tempText, x + p, midY + tempSize * 0.3);
 
-    const rightTopY = y + p + titleSize * 0.85 + 6;
+    const rightTopY = y + p + titleSize * 0.85 + subSize * 0.8 + 4;
     const iconCy = aq
-      ? Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.28)
-      : Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.1);
+      ? Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.18)
+      : Math.max(rightTopY + iconSize * 0.46, midY - iconSize * 0.04);
     drawWeatherGlyph(ctx, x + w - p - iconSize * 0.5, iconCy, iconSize, current.condition, false, isDay);
 
     const advBoxH = showAdvisory ? clamp(m.u(46), 38, 58) : 0;
@@ -2007,14 +2013,14 @@ function drawHero(
       drawHeroDaylightBar(x + p, barBottom - dayBarH, innerW, dayBarH);
     }
 
-    const rightTop = y + p + titleSize * 0.85 + 5;
+    const rightTop = y + p + titleSize * 0.85 + subSize * 0.72 + 4;
     const middleBandBottom = bottomLineY - subSize * 1.68;
     const iconMidY = showWideDayBar
-      ? (rightTop + middleBandBottom) * 0.46
-      : y + h * 0.44;
+      ? (rightTop + middleBandBottom) * 0.5
+      : y + h * 0.47;
     const iconCy = aq
-      ? Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - effectiveIconSize * 0.22)
-      : Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - 4);
+      ? Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - effectiveIconSize * 0.14)
+      : Math.max(rightTop + effectiveIconSize * 0.45, iconMidY - 2);
     drawWeatherGlyph(ctx, x + w - p - effectiveIconSize * 0.5, iconCy, effectiveIconSize, current.condition, false, isDay);
 
     if (aq) {

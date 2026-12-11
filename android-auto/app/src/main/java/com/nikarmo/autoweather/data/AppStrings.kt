@@ -50,6 +50,15 @@ object AppStrings {
         }
     }
 
+    fun carConditionLabel(condition: WeatherCondition, fallbackEn: String = ""): String {
+        if (!isPolish) return conditionLabel(condition, fallbackEn)
+        return when (condition) {
+            WeatherCondition.PARTLY_CLOUDY -> "Częśc. zachm."
+            WeatherCondition.FOG -> "Mgła"
+            else -> conditionLabel(condition, fallbackEn)
+        }
+    }
+
     fun roadCondition(road: String): String {
         if (!isPolish) return road
         return when (road) {

@@ -1245,7 +1245,7 @@ class OneUiCarSurfaceRenderer(
             drawFittedText(canvas, city.routeCorridor, tx, topY + subPaint.textSize * 1.28f, subPaint, innerW, m.sp(12.5f, 11.5f))
         }
 
-        val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
+        val condLabel = AppStrings.carConditionLabel(city.condition, city.conditionLabel)
         val highLbl = AppStrings.tr("H", "Max")
         val lowLbl = AppStrings.tr("L", "Min")
         val tempText = WeatherFormatters.formatTempShort(city.tempC, units)
@@ -1267,9 +1267,9 @@ class OneUiCarSurfaceRenderer(
                 m.sp(32f, 28f),
             )
             val iconCy = if (aq != null) {
-                max(topY + m.u(6f) + iconSize * 0.46f, midY - iconSize * 0.28f)
+                max(topY + subPaint.textSize * 0.80f + iconSize * 0.46f, midY - iconSize * 0.18f)
             } else {
-                max(topY + m.u(6f) + iconSize * 0.46f, midY - iconSize * 0.10f)
+                max(topY + subPaint.textSize * 0.80f + iconSize * 0.46f, midY - iconSize * 0.04f)
             }
             drawOneUiWeatherGlyph(
                 canvas,
@@ -1383,17 +1383,17 @@ class OneUiCarSurfaceRenderer(
                 drawHeroDaylightBar(canvas, barRect, city, m)
             }
 
-            val rightTop = topY + m.u(5f)
+            val rightTop = topY + subPaint.textSize * 0.72f + m.u(4f)
             val middleBandBottom = condY - subPaint.textSize * 1.68f
             val iconMidY = if (showWideDayBar) {
-                (rightTop + middleBandBottom) * 0.46f
+                (rightTop + middleBandBottom) * 0.50f
             } else {
-                rect.top + h * 0.44f
+                rect.top + h * 0.47f
             }
             val iconCy = if (aq != null) {
-                max(rightTop + effectiveIconSize * 0.45f, iconMidY - effectiveIconSize * 0.22f)
+                max(rightTop + effectiveIconSize * 0.45f, iconMidY - effectiveIconSize * 0.14f)
             } else {
-                max(rightTop + effectiveIconSize * 0.45f, iconMidY - m.u(4f))
+                max(rightTop + effectiveIconSize * 0.45f, iconMidY - m.u(2f))
             }
             drawOneUiWeatherGlyph(
                 canvas,
