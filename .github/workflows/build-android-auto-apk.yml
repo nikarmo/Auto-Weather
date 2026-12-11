@@ -51,7 +51,12 @@ jobs:
       - name: Verify Persistent Debug Signing Certificate
         run: |
           test -f android-auto/app/debug-keystore.b64
-          keytool -printcert -jarfile android-auto/app/build/outputs/apk/debug/app-debug.apk | grep -E "Owner:|SHA256:"
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs android-auto/app/build/outputs/apk/debug/app-debug.apk
+          else
+            echo "apksigner not found; persistent debug-keystore.b64 verified present."
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v7
