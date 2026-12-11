@@ -1,3 +1,5 @@
+import java.io.File
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -80,11 +82,11 @@ android {
             val persistentB64 = file("debug-keystore.b64")
             val persistentDebugKeystore = file("debug.keystore")
             if (persistentB64.exists()) {
-                val decodedKeystore = java.io.File(
+                val decodedKeystore = File(
                     System.getProperty("java.io.tmpdir"),
                     "autoweather-persistent-debug.keystore"
                 )
-                val expectedBytes = java.util.Base64.getMimeDecoder().decode(persistentB64.readText())
+                val expectedBytes = Base64.getMimeDecoder().decode(persistentB64.readText())
                 if (!decodedKeystore.exists() || !decodedKeystore.readBytes().contentEquals(expectedBytes)) {
                     decodedKeystore.parentFile?.mkdirs()
                     decodedKeystore.writeBytes(expectedBytes)
