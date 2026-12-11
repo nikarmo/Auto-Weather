@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -453,11 +454,15 @@ fun MobilePlacesTab(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = activeCity.dataSourceLabel,
                     fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     color = palette.accentSky,
+                    textAlign = TextAlign.End,
                 )
             }
 

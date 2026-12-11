@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -533,11 +534,11 @@ private fun BottomTabItem(
     val contentColor = if (selected) palette.activeTabContent else palette.inactiveTabContent
     Column(
         modifier = modifier
-            .height(54.dp)
+            .heightIn(min = 58.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) palette.activeTabBg else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -546,6 +547,7 @@ private fun BottomTabItem(
         Text(
             text = label,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,

@@ -21,6 +21,8 @@ import androidx.work.WorkerParameters
 import com.nikarmo.autoweather.MainActivity
 import com.nikarmo.autoweather.R
 import com.nikarmo.autoweather.widget.AutoWeatherWidgetProvider
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -119,6 +121,48 @@ object WeatherAlertNotifier {
         )
     }
 
+    private fun normalizeAscii(raw: String): String {
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        val stripped = decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        return stripped
+            .replace('ł', 'l')
+            .replace('Ł', 'l')
+            .lowercase(Locale.US)
+    }
+
+    private fun weatherConditionSmallIcon(condition: WeatherCondition, isDay: Boolean): Int = when (condition) {
+        WeatherCondition.THUNDERSTORM -> R.drawable.ic_weather_storm
+        WeatherCondition.SNOW -> R.drawable.ic_weather_snow
+        WeatherCondition.SLEET -> R.drawable.ic_weather_sleet
+        WeatherCondition.FOG -> R.drawable.ic_weather_fog
+        WeatherCondition.HEAVY_RAIN, WeatherCondition.RAIN, WeatherCondition.DRIZZLE -> R.drawable.ic_weather_rain
+        WeatherCondition.CLOUDY -> R.drawable.ic_weather_cloudy
+        WeatherCondition.PARTLY_CLOUDY -> if (isDay) R.drawable.ic_weather_partly_cloudy else R.drawable.ic_weather_partly_cloudy_night
+        WeatherCondition.CLEAR -> if (isDay) R.drawable.ic_weather_sun else R.drawable.ic_weather_moon
+    }
+
+    private fun imgwWarningSmallIcon(warning: ImgwWarning, city: WeatherCityData): Int {
+        val text = normalizeAscii("${warning.event} ${warning.description}")
+        return when {
+            text.contains("burz") || text.contains("grad") || text.contains("storm") || text.contains("thunder") ->
+                R.drawable.ic_weather_storm
+            text.contains("oblodzen") || text.contains("gololed") || text.contains("przymroz") ||
+                text.contains("mroz") || text.contains("marznac") || text.contains("ice") || text.contains("frost") ->
+                R.drawable.ic_notif_ice
+            text.contains("snieg") || text.contains("zawie") || text.contains("zamiec") || text.contains("snow") ->
+                R.drawable.ic_weather_snow
+            text.contains("mgla") || text.contains("mgly") || text.contains("mgiel") || text.contains("fog") ->
+                R.drawable.ic_weather_fog
+            text.contains("wiatr") || text.contains("wichur") || text.contains("wind") ->
+                R.drawable.ic_notif_wind
+            text.contains("deszcz") || text.contains("ulew") || text.contains("opad") || text.contains("rain") ->
+                R.drawable.ic_weather_rain
+            text.contains("upal") || text.contains("heat") ->
+                R.drawable.ic_weather_sun
+            else -> weatherConditionSmallIcon(city.condition, city.isDay)
+        }
+    }
+
     fun evaluateAndNotify(context: Context, city: WeatherCityData, units: UnitSystem) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
@@ -148,13 +192,15 @@ object WeatherAlertNotifier {
                     .joinToString(" · ")
                     .ifBlank { warning.event }
 
+                val warningIcon = imgwWarningSmallIcon(warning, city)
                 val notif = NotificationCompat.Builder(context, CHANNEL_IMGW)
-                    .setSmallIcon(R.drawable.ic_weather_storm)
+                    .setSmallIcon(warningIcon)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
                     .setContentIntent(createLaunchPendingIntent(context, 2100 + (warning.id.hashCode() and 0xFF)))
                     .build()
@@ -205,12 +251,19 @@ object WeatherAlertNotifier {
                     "Spodziewane opady do $rateStr. ${AppStrings.localizeRainHeadline(city.rainSummaryHeadline)}.",
                 )
 
+                val precipIcon = when {
+                    isSnowy || city.condition == WeatherCondition.SNOW -> R.drawable.ic_weather_snow
+                    city.condition == WeatherCondition.SLEET -> R.drawable.ic_weather_sleet
+                    city.condition == WeatherCondition.THUNDERSTORM -> R.drawable.ic_weather_storm
+                    else -> R.drawable.ic_weather_rain
+                }
                 val notif = NotificationCompat.Builder(context, CHANNEL_RAIN)
-                    .setSmallIcon(R.drawable.ic_rain_drop)
+                    .setSmallIcon(precipIcon)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setOnlyAlertOnce(true)
                     .setAutoCancel(true)
                     .setContentIntent(createLaunchPendingIntent(context, 2201))
                     .build()

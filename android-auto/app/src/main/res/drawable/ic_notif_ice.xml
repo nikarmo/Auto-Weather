@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp monochrome snowflake/ice crystal for icing, frost & freeze alerts -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,2.5V21.5 M3.77,7.25L20.23,16.75 M3.77,16.75L20.23,7.25" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.5,4.8L12,7.2L14.5,4.8 M9.5,19.2L12,16.8L14.5,19.2 M5.4,10.6L8.2,9.8L7.4,7.0 M18.6,13.4L15.8,14.2L16.6,17.0 M7.4,17.0L8.2,14.2L5.4,13.4 M16.6,7.0L15.8,9.8L18.6,10.6" />
+</vector>
