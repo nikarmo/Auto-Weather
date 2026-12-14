@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CarAppTheme">
+        <item name="carColorPrimary">@color/oneui_sky_accent</item>
+        <item name="carColorPrimaryDark">@color/oneui_blue_primary</item>
+        <item name="carColorSecondary">@color/oneui_blue_primary</item>
+        <item name="carColorSecondaryDark">@color/oneui_blue_dark</item>
+    </style>
+</resources>

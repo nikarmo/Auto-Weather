@@ -6,4 +6,6 @@
     <string name="widget_compact_description">Minimalist 4×1 strip: temperature, weather icon &amp; road/rain alert</string>
     <string name="widget_forecast_label">Auto Weather · Forecast (4×4)</string>
     <string name="widget_forecast_description">Current weather, hourly forecast &amp; 5-day outlook with rain chance</string>
+    <string name="widget_square_label">Auto Weather · Tile (2×2)</string>
+    <string name="widget_square_description">Glanceable 2×2 tile for home screen &amp; Android Auto Cielo dashboard</string>
 </resources>

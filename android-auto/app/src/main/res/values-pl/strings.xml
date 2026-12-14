@@ -6,4 +6,6 @@
     <string name="widget_compact_description">Minimalistyczny pasek 4×1: temperatura, ikona pogody i stan drogi</string>
     <string name="widget_forecast_label">Auto Weather · Prognoza (4×4)</string>
     <string name="widget_forecast_description">Bieżąca pogoda, prognoza godzinowa i 5-dniowa z szansą opadów</string>
+    <string name="widget_square_label">Auto Weather · Kafelek (2×2)</string>
+    <string name="widget_square_description">Kompaktowy kafelek 2×2 na ekran główny i pulpit Android Auto Cielo</string>
 </resources>

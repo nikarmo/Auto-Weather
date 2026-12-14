@@ -1,5 +1,6 @@
 package com.nikarmo.autoweather.car
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -11,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -19,6 +21,7 @@ import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.annotations.RequiresCarApi
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -71,66 +74,150 @@ private data class CarUiTheme(
     val warnStatus: Int,
 ) {
     companion object {
-        fun resolve(isDark: Boolean): CarUiTheme = if (isDark) {
-            CarUiTheme(
-                isDark = true,
-                bg = Color.parseColor("#090C11"),
-                cardBg = Color.parseColor("#151A23"),
-                cardStroke = Color.argb(24, 255, 255, 255),
-                slotBg = Color.parseColor("#1D2432"),
-                textPrimary = Color.WHITE,
-                textSecondary = Color.parseColor("#94A3B8"),
-                textDetail = Color.parseColor("#CBD5E1"),
-                divider = Color.argb(20, 255, 255, 255),
-                guideLine = Color.argb(38, 148, 163, 184),
-                rainAccent = Color.parseColor("#38BDF8"),
-                rainMuted = Color.parseColor("#64748B"),
-                warmAccent = Color.parseColor("#FBBF24"),
-                feelsAccent = Color.parseColor("#FCD34D"),
-                advisoryText = Color.parseColor("#FCD34D"),
-                dryBar = Color.parseColor("#2A3446"),
-                trackBg = Color.argb(26, 255, 255, 255),
-                radarBg = Color.parseColor("#0C121D"),
-                radarGrid = Color.argb(20, 148, 163, 184),
-                radarRoadPrimary = Color.argb(95, 148, 163, 184),
-                radarRoadSecondary = Color.argb(52, 148, 163, 184),
-                radarRing = Color.argb(65, 148, 163, 184),
-                hudBg = Color.argb(232, 21, 26, 35),
-                hudStroke = Color.argb(36, 255, 255, 255),
-                vehicleDiscBg = Color.parseColor("#0B0E14"),
-                dryStatus = Color.parseColor("#F8FAFC"),
-                warnStatus = Color.parseColor("#F59E0B"),
-            )
-        } else {
-            CarUiTheme(
-                isDark = false,
-                bg = Color.parseColor("#EEF2F7"),
-                cardBg = Color.parseColor("#FFFFFF"),
-                cardStroke = Color.argb(24, 15, 23, 42),
-                slotBg = Color.parseColor("#F1F5F9"),
-                textPrimary = Color.parseColor("#0F172A"),
-                textSecondary = Color.parseColor("#475569"),
-                textDetail = Color.parseColor("#334155"),
-                divider = Color.argb(22, 15, 23, 42),
-                guideLine = Color.argb(42, 71, 85, 105),
-                rainAccent = Color.parseColor("#0284C7"),
-                rainMuted = Color.parseColor("#64748B"),
-                warmAccent = Color.parseColor("#B45309"),
-                feelsAccent = Color.parseColor("#C2410C"),
-                advisoryText = Color.parseColor("#B45309"),
-                dryBar = Color.parseColor("#DCE4F0"),
-                trackBg = Color.argb(26, 15, 23, 42),
-                radarBg = Color.parseColor("#E6EEF7"),
-                radarGrid = Color.argb(24, 51, 65, 85),
-                radarRoadPrimary = Color.argb(150, 100, 116, 139),
-                radarRoadSecondary = Color.argb(85, 100, 116, 139),
-                radarRing = Color.argb(85, 71, 85, 105),
-                hudBg = Color.argb(242, 255, 255, 255),
-                hudStroke = Color.argb(34, 15, 23, 42),
-                vehicleDiscBg = Color.WHITE,
-                dryStatus = Color.parseColor("#0F172A"),
-                warnStatus = Color.parseColor("#B45309"),
-            )
+        fun resolve(
+            context: Context,
+            isDark: Boolean,
+            useDynamicCielo: Boolean = true,
+        ): CarUiTheme {
+            val base = if (isDark) {
+                CarUiTheme(
+                    isDark = true,
+                    bg = Color.parseColor("#090C11"),
+                    cardBg = Color.parseColor("#151A23"),
+                    cardStroke = Color.argb(24, 255, 255, 255),
+                    slotBg = Color.parseColor("#1D2432"),
+                    textPrimary = Color.WHITE,
+                    textSecondary = Color.parseColor("#94A3B8"),
+                    textDetail = Color.parseColor("#CBD5E1"),
+                    divider = Color.argb(20, 255, 255, 255),
+                    guideLine = Color.argb(38, 148, 163, 184),
+                    rainAccent = Color.parseColor("#38BDF8"),
+                    rainMuted = Color.parseColor("#64748B"),
+                    warmAccent = Color.parseColor("#FBBF24"),
+                    feelsAccent = Color.parseColor("#FCD34D"),
+                    advisoryText = Color.parseColor("#FCD34D"),
+                    dryBar = Color.parseColor("#2A3446"),
+                    trackBg = Color.argb(26, 255, 255, 255),
+                    radarBg = Color.parseColor("#0C121D"),
+                    radarGrid = Color.argb(20, 148, 163, 184),
+                    radarRoadPrimary = Color.argb(95, 148, 163, 184),
+                    radarRoadSecondary = Color.argb(52, 148, 163, 184),
+                    radarRing = Color.argb(65, 148, 163, 184),
+                    hudBg = Color.argb(232, 21, 26, 35),
+                    hudStroke = Color.argb(36, 255, 255, 255),
+                    vehicleDiscBg = Color.parseColor("#0B0E14"),
+                    dryStatus = Color.parseColor("#F8FAFC"),
+                    warnStatus = Color.parseColor("#F59E0B"),
+                )
+            } else {
+                CarUiTheme(
+                    isDark = false,
+                    bg = Color.parseColor("#EEF2F7"),
+                    cardBg = Color.parseColor("#FFFFFF"),
+                    cardStroke = Color.argb(24, 15, 23, 42),
+                    slotBg = Color.parseColor("#F1F5F9"),
+                    textPrimary = Color.parseColor("#0F172A"),
+                    textSecondary = Color.parseColor("#475569"),
+                    textDetail = Color.parseColor("#334155"),
+                    divider = Color.argb(22, 15, 23, 42),
+                    guideLine = Color.argb(42, 71, 85, 105),
+                    rainAccent = Color.parseColor("#0284C7"),
+                    rainMuted = Color.parseColor("#64748B"),
+                    warmAccent = Color.parseColor("#B45309"),
+                    feelsAccent = Color.parseColor("#C2410C"),
+                    advisoryText = Color.parseColor("#B45309"),
+                    dryBar = Color.parseColor("#DCE4F0"),
+                    trackBg = Color.argb(26, 15, 23, 42),
+                    radarBg = Color.parseColor("#E6EEF7"),
+                    radarGrid = Color.argb(24, 51, 65, 85),
+                    radarRoadPrimary = Color.argb(150, 100, 116, 139),
+                    radarRoadSecondary = Color.argb(85, 100, 116, 139),
+                    radarRing = Color.argb(85, 71, 85, 105),
+                    hudBg = Color.argb(242, 255, 255, 255),
+                    hudStroke = Color.argb(34, 15, 23, 42),
+                    vehicleDiscBg = Color.WHITE,
+                    dryStatus = Color.parseColor("#0F172A"),
+                    warnStatus = Color.parseColor("#B45309"),
+                )
+            }
+
+            if (!useDynamicCielo || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                return base
+            }
+
+            return try {
+                val accent = context.getColor(
+                    if (isDark) android.R.color.system_accent1_200
+                    else android.R.color.system_accent1_600
+                )
+                val tonalBg = context.getColor(
+                    if (isDark) android.R.color.system_neutral1_900
+                    else android.R.color.system_neutral1_50
+                )
+                val tonalSlot = context.getColor(
+                    if (isDark) android.R.color.system_neutral1_800
+                    else android.R.color.system_neutral1_100
+                )
+                if (isDark) {
+                    val dynBg = ColorUtils.blendARGB(base.bg, tonalBg, 0.30f)
+                    val dynCard = ColorUtils.blendARGB(
+                        ColorUtils.blendARGB(base.cardBg, tonalSlot, 0.28f),
+                        accent,
+                        0.05f,
+                    )
+                    val dynSlot = ColorUtils.blendARGB(
+                        ColorUtils.blendARGB(base.slotBg, tonalSlot, 0.30f),
+                        accent,
+                        0.08f,
+                    )
+                    val dynStroke = ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(Color.WHITE, accent, 0.45f),
+                        34,
+                    )
+                    val dynHudBg = ColorUtils.setAlphaComponent(dynCard, 234)
+                    val dynHudStroke = ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(Color.WHITE, accent, 0.55f),
+                        52,
+                    )
+                    base.copy(
+                        bg = dynBg,
+                        cardBg = dynCard,
+                        cardStroke = dynStroke,
+                        slotBg = dynSlot,
+                        dryBar = ColorUtils.blendARGB(base.dryBar, accent, 0.14f),
+                        hudBg = dynHudBg,
+                        hudStroke = dynHudStroke,
+                    )
+                } else {
+                    val dynBg = ColorUtils.blendARGB(
+                        ColorUtils.blendARGB(base.bg, tonalBg, 0.45f),
+                        accent,
+                        0.06f,
+                    )
+                    val dynSlot = ColorUtils.blendARGB(
+                        ColorUtils.blendARGB(base.slotBg, tonalSlot, 0.45f),
+                        accent,
+                        0.07f,
+                    )
+                    val dynStroke = ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(Color.parseColor("#0F172A"), accent, 0.40f),
+                        30,
+                    )
+                    val dynHudStroke = ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(Color.parseColor("#0F172A"), accent, 0.50f),
+                        44,
+                    )
+                    base.copy(
+                        bg = dynBg,
+                        cardStroke = dynStroke,
+                        slotBg = dynSlot,
+                        dryBar = ColorUtils.blendARGB(base.dryBar, accent, 0.12f),
+                        hudStroke = dynHudStroke,
+                    )
+                }
+            } catch (_: Throwable) {
+                base
+            }
         }
     }
 }
@@ -903,7 +990,11 @@ class OneUiCarSurfaceRenderer(
                 val city = MockWeatherRepository.selectedCity.value
                 val units = MockWeatherRepository.units.value
                 val mode = MockWeatherRepository.canvasMode.value
-                val theme = CarUiTheme.resolve(carContext.isDarkMode)
+                val theme = CarUiTheme.resolve(
+                    context = carContext,
+                    isDark = carContext.isDarkMode,
+                    useDynamicCielo = MockWeatherRepository.dynamicCieloColorsEnabled.value,
+                )
 
                 when (mode) {
                     CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)

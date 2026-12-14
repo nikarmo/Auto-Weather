@@ -239,5 +239,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/auto_weather_forecast_widget_info" />
         </receiver>
+
+        <!-- Compact 2x2 Cielo Dashboard & Home Screen Tile Widget -->
+        <receiver
+            android:name=".widget.AutoWeatherSquareWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_square_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.nikarmo.autoweather.action.REFRESH_SQUARE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/auto_weather_square_widget_info" />
+        </receiver>
     </application>
 </manifest>

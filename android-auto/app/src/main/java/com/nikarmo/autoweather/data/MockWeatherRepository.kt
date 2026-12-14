@@ -42,6 +42,7 @@ object MockWeatherRepository {
     private const val KEY_DYNAMIC_APP_ICON = "dynamic_app_icon_enabled"
     private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
     private const val KEY_IN_DRIVE_VOICE_ALERTS = "in_drive_voice_alerts"
+    private const val KEY_CIELO_DYNAMIC_COLORS = "cielo_dynamic_colors_enabled"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
 
@@ -398,6 +399,9 @@ object MockWeatherRepository {
     private val _inDriveVoiceAlertsEnabled = MutableStateFlow(false)
     val inDriveVoiceAlertsEnabled: StateFlow<Boolean> = _inDriveVoiceAlertsEnabled.asStateFlow()
 
+    private val _dynamicCieloColorsEnabled = MutableStateFlow(true)
+    val dynamicCieloColorsEnabled: StateFlow<Boolean> = _dynamicCieloColorsEnabled.asStateFlow()
+
     private val _activeInDriveAlert = MutableStateFlow<InDriveSafetyAlert?>(null)
     val activeInDriveAlert: StateFlow<InDriveSafetyAlert?> = _activeInDriveAlert.asStateFlow()
 
@@ -443,6 +447,7 @@ object MockWeatherRepository {
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
             _backgroundAlertsEnabled.value = sp.getBoolean(KEY_BACKGROUND_ALERTS, false)
             _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, false)
+            _dynamicCieloColorsEnabled.value = sp.getBoolean(KEY_CIELO_DYNAMIC_COLORS, true)
 
             restoreSavedPlaces(sp)
 
@@ -484,6 +489,14 @@ object MockWeatherRepository {
         if (_inDriveVoiceAlertsEnabled.value != enabled) {
             _inDriveVoiceAlertsEnabled.value = enabled
             prefs?.edit()?.putBoolean(KEY_IN_DRIVE_VOICE_ALERTS, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun setDynamicCieloColorsEnabled(enabled: Boolean) {
+        if (_dynamicCieloColorsEnabled.value != enabled) {
+            _dynamicCieloColorsEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_CIELO_DYNAMIC_COLORS, enabled)?.apply()
             notifyListeners()
         }
     }

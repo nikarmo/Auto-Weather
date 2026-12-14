@@ -72,6 +72,7 @@ fun MobilePlacesTab(
     dynamicAppIconEnabled: Boolean,
     backgroundAlertsEnabled: Boolean,
     inDriveVoiceAlertsEnabled: Boolean,
+    dynamicCieloColorsEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
@@ -81,6 +82,7 @@ fun MobilePlacesTab(
     onToggleDynamicAppIcon: (Boolean) -> Unit,
     onToggleBackgroundAlerts: (Boolean) -> Unit,
     onToggleInDriveVoiceAlerts: (Boolean) -> Unit,
+    onToggleDynamicCieloColors: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -844,6 +846,52 @@ fun MobilePlacesTab(
                 Switch(
                     checked = inDriveVoiceAlertsEnabled,
                     onCheckedChange = onToggleInDriveVoiceAlerts,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = palette.accentBlue,
+                        uncheckedThumbColor = palette.textSecondary,
+                        uncheckedTrackColor = palette.cardBg,
+                    ),
+                )
+            }
+
+            // Android Auto Cielo Dynamic Wallpaper Colors (Material 3 / Android 12+)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .clickable { onToggleDynamicCieloColors(!dynamicCieloColorsEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = AppStrings.tr(
+                            "Cielo Dynamic Colors (Android Auto)",
+                            "Dynamiczne kolory Cielo (Android Auto)",
+                        ),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Text(
+                        text = AppStrings.tr(
+                            "Sync Android Auto surfaces & radar HUD with your phone's Material 3 wallpaper palette in Light & Dark modes",
+                            "Dopasuj karty i radar w Android Auto do palety tapety Material 3 w trybie jasnym i ciemnym",
+                        ),
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = dynamicCieloColorsEnabled,
+                    onCheckedChange = onToggleDynamicCieloColors,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = palette.accentBlue,

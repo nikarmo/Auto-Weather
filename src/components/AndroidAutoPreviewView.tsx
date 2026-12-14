@@ -21,7 +21,15 @@ import {
   VolumeX,
   Loader2,
   Move,
+  Palette,
+  SlidersHorizontal,
+  Grid2x2,
 } from 'lucide-react';
+import {
+  CieloCompactStripWidget,
+  CieloForecastWidget,
+  CieloSquareTileWidget,
+} from './CieloWidgetsPreview';
 import type {
   DailyForecastItem,
   DayRainSlot,
@@ -78,8 +86,105 @@ interface AndroidAutoPreviewViewProps {
 
 type AAScreen = 'canvas' | 'locations';
 type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
-type AALayoutMode = 'fullscreen' | 'coolwalk-split';
+type AALayoutMode = 'fullscreen' | 'coolwalk-split' | 'cielo-widgets';
 type AAScreenPreset = '1280x480' | '1024x600' | '800x480' | 'auto';
+type CieloWallpaperPreset = 'off' | 'sky' | 'sage' | 'amber' | 'violet';
+
+interface CieloPresetSpec {
+  id: CieloWallpaperPreset;
+  labelEn: string;
+  labelPl: string;
+  swatch: string;
+  accentDark: string;
+  accentLight: string;
+  neutralBgDark: string;
+  neutralSlotDark: string;
+  neutralBgLight: string;
+  neutralSlotLight: string;
+}
+
+const CIELO_PRESETS: CieloPresetSpec[] = [
+  {
+    id: 'off',
+    labelEn: 'Classic',
+    labelPl: 'Klasyk',
+    swatch: '#475569',
+    accentDark: '#38BDF8',
+    accentLight: '#0284C7',
+    neutralBgDark: '#090C11',
+    neutralSlotDark: '#1D2432',
+    neutralBgLight: '#EEF2F7',
+    neutralSlotLight: '#F1F5F9',
+  },
+  {
+    id: 'sky',
+    labelEn: 'Cielo Sky',
+    labelPl: 'Niebo',
+    swatch: '#38BDF8',
+    accentDark: '#7DD3FC',
+    accentLight: '#0369A1',
+    neutralBgDark: '#0D1726',
+    neutralSlotDark: '#182840',
+    neutralBgLight: '#E7F1FA',
+    neutralSlotLight: '#DCEAF8',
+  },
+  {
+    id: 'sage',
+    labelEn: 'Sage',
+    labelPl: 'Szałwia',
+    swatch: '#34D399',
+    accentDark: '#6EE7B7',
+    accentLight: '#047857',
+    neutralBgDark: '#0D1C17',
+    neutralSlotDark: '#172E26',
+    neutralBgLight: '#E8F4EE',
+    neutralSlotLight: '#DBEDE3',
+  },
+  {
+    id: 'amber',
+    labelEn: 'Sand',
+    labelPl: 'Piasek',
+    swatch: '#F59E0B',
+    accentDark: '#FCD34D',
+    accentLight: '#B45309',
+    neutralBgDark: '#1C160F',
+    neutralSlotDark: '#2E2418',
+    neutralBgLight: '#F7EFE4',
+    neutralSlotLight: '#F0E4D2',
+  },
+  {
+    id: 'violet',
+    labelEn: 'Twilight',
+    labelPl: 'Zmierzch',
+    swatch: '#A78BFA',
+    accentDark: '#C4B5FD',
+    accentLight: '#6D28D9',
+    neutralBgDark: '#151224',
+    neutralSlotDark: '#231E3A',
+    neutralBgLight: '#F0ECFA',
+    neutralSlotLight: '#E5DEF6',
+  },
+];
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function blendHex(baseHex: string, targetHex: string, ratio: number): string {
+  const [r1, g1, b1] = parseHexRgb(baseHex);
+  const [r2, g2, b2] = parseHexRgb(targetHex);
+  const r = Math.round(r1 + (r2 - r1) * ratio);
+  const g = Math.round(g1 + (g2 - g1) * ratio);
+  const b = Math.round(b1 + (b2 - b1) * ratio);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = parseHexRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 interface CarUiPalette {
   isDark: boolean;
@@ -110,64 +215,98 @@ interface CarUiPalette {
   warnStatus: string;
 }
 
-function resolveCarPalette(isDark: boolean): CarUiPalette {
+function resolveCarPalette(
+  isDark: boolean,
+  cieloPreset: CieloWallpaperPreset = 'sky'
+): CarUiPalette {
+  const base: CarUiPalette = isDark
+    ? {
+        isDark: true,
+        bg: '#090C11',
+        cardBg: '#151A23',
+        cardStroke: 'rgba(255,255,255,0.09)',
+        slotBg: '#1D2432',
+        textPrimary: '#FFFFFF',
+        textSecondary: '#94A3B8',
+        textDetail: '#CBD5E1',
+        divider: 'rgba(255,255,255,0.08)',
+        guideLine: 'rgba(148,163,184,0.16)',
+        rainAccent: '#38BDF8',
+        rainMuted: '#64748B',
+        warmAccent: '#FBBF24',
+        feelsAccent: '#FCD34D',
+        advisoryText: '#FCD34D',
+        dryBar: '#2A3446',
+        trackBg: 'rgba(255,255,255,0.10)',
+        radarBg: '#0C121D',
+        radarGrid: 'rgba(148,163,184,0.08)',
+        radarRoadPrimary: 'rgba(148,163,184,0.34)',
+        radarRing: 'rgba(148,163,184,0.22)',
+        hudBg: 'rgba(21, 26, 35, 0.92)',
+        hudStroke: 'rgba(255,255,255,0.12)',
+        vehicleDiscBg: '#0B0E14',
+        dryStatus: '#F8FAFC',
+        warnStatus: '#F59E0B',
+      }
+    : {
+        isDark: false,
+        bg: '#EEF2F7',
+        cardBg: '#FFFFFF',
+        cardStroke: 'rgba(15,23,42,0.09)',
+        slotBg: '#F1F5F9',
+        textPrimary: '#0F172A',
+        textSecondary: '#475569',
+        textDetail: '#334155',
+        divider: 'rgba(15,23,42,0.09)',
+        guideLine: 'rgba(71,85,105,0.18)',
+        rainAccent: '#0284C7',
+        rainMuted: '#64748B',
+        warmAccent: '#B45309',
+        feelsAccent: '#C2410C',
+        advisoryText: '#B45309',
+        dryBar: '#DCE4F0',
+        trackBg: 'rgba(15,23,42,0.10)',
+        radarBg: '#E6EEF7',
+        radarGrid: 'rgba(51,65,85,0.09)',
+        radarRoadPrimary: 'rgba(100,116,139,0.55)',
+        radarRing: 'rgba(71,85,105,0.30)',
+        hudBg: 'rgba(255, 255, 255, 0.94)',
+        hudStroke: 'rgba(15,23,42,0.12)',
+        vehicleDiscBg: '#FFFFFF',
+        dryStatus: '#0F172A',
+        warnStatus: '#B45309',
+      };
+
+  if (cieloPreset === 'off') return base;
+  const spec = CIELO_PRESETS.find((p) => p.id === cieloPreset) ?? CIELO_PRESETS[1];
+
   if (isDark) {
+    const dynBg = blendHex(base.bg, spec.neutralBgDark, 0.45);
+    const dynCard = blendHex(blendHex(base.cardBg, spec.neutralSlotDark, 0.36), spec.accentDark, 0.06);
+    const dynSlot = blendHex(blendHex(base.slotBg, spec.neutralSlotDark, 0.4), spec.accentDark, 0.09);
+    const dynStroke = hexToRgba(blendHex('#FFFFFF', spec.accentDark, 0.52), 0.16);
     return {
-      isDark: true,
-      bg: '#090C11',
-      cardBg: '#151A23',
-      cardStroke: 'rgba(255,255,255,0.09)',
-      slotBg: '#1D2432',
-      textPrimary: '#FFFFFF',
-      textSecondary: '#94A3B8',
-      textDetail: '#CBD5E1',
-      divider: 'rgba(255,255,255,0.08)',
-      guideLine: 'rgba(148,163,184,0.16)',
-      rainAccent: '#38BDF8',
-      rainMuted: '#64748B',
-      warmAccent: '#FBBF24',
-      feelsAccent: '#FCD34D',
-      advisoryText: '#FCD34D',
-      dryBar: '#2A3446',
-      trackBg: 'rgba(255,255,255,0.10)',
-      radarBg: '#0C121D',
-      radarGrid: 'rgba(148,163,184,0.08)',
-      radarRoadPrimary: 'rgba(148,163,184,0.34)',
-      radarRing: 'rgba(148,163,184,0.22)',
-      hudBg: 'rgba(21, 26, 35, 0.92)',
-      hudStroke: 'rgba(255,255,255,0.12)',
-      vehicleDiscBg: '#0B0E14',
-      dryStatus: '#F8FAFC',
-      warnStatus: '#F59E0B',
+      ...base,
+      bg: dynBg,
+      cardBg: dynCard,
+      cardStroke: dynStroke,
+      slotBg: dynSlot,
+      dryBar: blendHex(base.dryBar, spec.accentDark, 0.16),
+      hudBg: hexToRgba(dynCard, 0.92),
+      hudStroke: hexToRgba(blendHex('#FFFFFF', spec.accentDark, 0.6), 0.22),
     };
   }
+
+  const dynBg = blendHex(blendHex(base.bg, spec.neutralBgLight, 0.6), spec.accentLight, 0.06);
+  const dynSlot = blendHex(blendHex(base.slotBg, spec.neutralSlotLight, 0.6), spec.accentLight, 0.08);
+  const dynStroke = hexToRgba(blendHex('#0F172A', spec.accentLight, 0.45), 0.13);
   return {
-    isDark: false,
-    bg: '#EEF2F7',
-    cardBg: '#FFFFFF',
-    cardStroke: 'rgba(15,23,42,0.09)',
-    slotBg: '#F1F5F9',
-    textPrimary: '#0F172A',
-    textSecondary: '#475569',
-    textDetail: '#334155',
-    divider: 'rgba(15,23,42,0.09)',
-    guideLine: 'rgba(71,85,105,0.18)',
-    rainAccent: '#0284C7',
-    rainMuted: '#64748B',
-    warmAccent: '#B45309',
-    feelsAccent: '#C2410C',
-    advisoryText: '#B45309',
-    dryBar: '#DCE4F0',
-    trackBg: 'rgba(15,23,42,0.10)',
-    radarBg: '#E6EEF7',
-    radarGrid: 'rgba(51,65,85,0.09)',
-    radarRoadPrimary: 'rgba(100,116,139,0.55)',
-    radarRing: 'rgba(71,85,105,0.30)',
-    hudBg: 'rgba(255, 255, 255, 0.94)',
-    hudStroke: 'rgba(15,23,42,0.12)',
-    vehicleDiscBg: '#FFFFFF',
-    dryStatus: '#0F172A',
-    warnStatus: '#B45309',
+    ...base,
+    bg: dynBg,
+    cardStroke: dynStroke,
+    slotBg: dynSlot,
+    dryBar: blendHex(base.dryBar, spec.accentLight, 0.14),
+    hudStroke: hexToRgba(blendHex('#0F172A', spec.accentLight, 0.55), 0.19),
   };
 }
 
@@ -388,6 +527,8 @@ export function AndroidAutoPreviewView({
   const [screenPreset, setScreenPreset] = useState<AAScreenPreset>('1024x600');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const [cieloPreset, setCieloPreset] = useState<CieloWallpaperPreset>('sky');
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -427,7 +568,7 @@ export function AndroidAutoPreviewView({
 
     let rafId = 0;
     let lastTs = performance.now();
-    const palette = resolveCarPalette(isDark);
+    const palette = resolveCarPalette(isDark, cieloPreset);
 
     const render = (now: number) => {
       const dt = (now - lastTs) / 1000;
@@ -491,6 +632,7 @@ export function AndroidAutoPreviewView({
     screenPreset,
     safeDayIdx,
     isDark,
+    cieloPreset,
     provider,
     rainViewerManifest,
     imgwManifest,
@@ -683,6 +825,18 @@ export function AndroidAutoPreviewView({
           <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             <button
               type="button"
+              onClick={() => setLayoutMode('cielo-widgets')}
+              className={`min-h-[38px] px-3 py-1.5 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                layoutMode === 'cielo-widgets'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Grid2x2 className="w-3.5 h-3.5" />
+              <span>{tr('Cielo Widgets', 'Widżety Cielo')}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setLayoutMode('coolwalk-split')}
               className={`min-h-[38px] px-3 py-1.5 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 layoutMode === 'coolwalk-split'
@@ -706,10 +860,47 @@ export function AndroidAutoPreviewView({
               <span>{tr('Full Car Screen', 'Pełny ekran')}</span>
             </button>
           </div>
+
+          {/* Cielo Material 3 Dynamic Wallpaper Palette Switcher */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
+            <Palette className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-0.5 whitespace-nowrap">
+              Cielo M3
+            </span>
+            {CIELO_PRESETS.map((preset) => {
+              const active = cieloPreset === preset.id;
+              const swatchClass =
+                preset.id === 'sky'
+                  ? 'bg-sky-400'
+                  : preset.id === 'sage'
+                  ? 'bg-emerald-400'
+                  : preset.id === 'amber'
+                  ? 'bg-amber-500'
+                  : preset.id === 'violet'
+                  ? 'bg-violet-400'
+                  : 'bg-slate-500';
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setCieloPreset(preset.id)}
+                  title={tr(preset.labelEn, preset.labelPl)}
+                  aria-label={tr(`Cielo wallpaper theme: ${preset.labelEn}`, `Paleta tapety Cielo: ${preset.labelPl}`)}
+                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                    active
+                      ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-white dark:ring-offset-[#151A23] scale-105'
+                      : 'opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <span className={`w-4 h-4 rounded-full block ${swatchClass}`} />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Realistic Android Auto 7-Inch / Ultrawide 1280×480 Head-Unit Simulator Frame */}
+      {/* Realistic Android Auto Cielo 7-Inch / Ultrawide 1280×480 Head-Unit Simulator Frame */}
       <div className="w-full overflow-x-auto pb-1">
         <div
           className={`mx-auto rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl transition-[max-width] duration-200 ${
@@ -723,7 +914,9 @@ export function AndroidAutoPreviewView({
           }`}
         >
           <div
-            className={`w-full rounded-[24px] bg-[#080B10] overflow-hidden flex transition-[height] duration-200 ${
+            className={`relative w-full rounded-[24px] overflow-hidden flex transition-[height] duration-200 ${
+              isDark ? 'bg-[#080B10]' : 'bg-[#DFE7F2]'
+            } ${
               screenPreset === '800x480' || screenPreset === '1280x480'
                 ? 'h-[480px]'
                 : screenPreset === '1024x600'
@@ -731,27 +924,64 @@ export function AndroidAutoPreviewView({
                 : 'h-[520px] sm:h-[560px]'
             }`}
           >
-            {/* Authentic Android Auto Left Taskbar Dock (always dark per Android Auto Coolwalk spec) */}
+            {/* Android Auto Cielo Left Taskbar Dock (adapts to system-wide Light / Dark Mode + Quick Settings trigger) */}
             <div
               className={`${
                 screenPreset === '800x480' || screenPreset === '1280x480' ? 'w-[54px]' : 'w-[62px]'
-              } shrink-0 bg-[#07090E] border-r border-white/[0.06] py-3.5 flex flex-col items-center justify-between select-none`}
+              } shrink-0 border-r py-3.5 flex flex-col items-center justify-between select-none transition-colors ${
+                isDark
+                  ? 'bg-[#0B0F17] border-white/[0.07]'
+                  : 'bg-[#F5F8FC] border-slate-900/10'
+              }`}
             >
-              <div className="flex flex-col items-center gap-1">
-                <span className="font-display text-xs font-semibold text-white/90 tabular-nums">
+              <button
+                type="button"
+                onClick={() => setQuickSettingsOpen((open) => !open)}
+                title={tr('Open Cielo Quick Settings', 'Otwórz szybkie ustawienia Cielo')}
+                className={`flex flex-col items-center gap-0.5 px-1.5 py-1.5 rounded-[14px] transition-colors cursor-pointer ${
+                  quickSettingsOpen
+                    ? 'bg-blue-600 text-white'
+                    : isDark
+                    ? 'hover:bg-white/10 text-white/90'
+                    : 'hover:bg-slate-900/8 text-slate-900'
+                }`}
+              >
+                <span className="font-display text-xs font-semibold tabular-nums">
                   11:37
                 </span>
-                <span className="text-[10px] text-slate-400">5G</span>
-              </div>
+                <span
+                  className={`text-[9px] font-semibold flex items-center gap-0.5 ${
+                    quickSettingsOpen
+                      ? 'text-sky-100'
+                      : isDark
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  5G · 86%
+                </span>
+              </button>
 
             <div className="flex flex-col items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  isDark ? 'bg-sky-500/20 text-sky-400' : 'bg-sky-500/15 text-sky-700'
+                }`}
+              >
                 <Navigation className="w-4 h-4" />
               </div>
-              <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  isDark ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-500/15 text-emerald-700'
+                }`}
+              >
                 <Music className="w-4 h-4" />
               </div>
-              <div className="w-10 h-10 rounded-full bg-green-500/20 text-green-400 flex items-center justify-center">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                  isDark ? 'bg-green-500/20 text-green-400' : 'bg-green-500/15 text-green-700'
+                }`}
+              >
                 <Phone className="w-4 h-4" />
               </div>
               {/* Active Auto Weather App Icon */}
@@ -769,14 +999,115 @@ export function AndroidAutoPreviewView({
               </button>
             </div>
 
-            <div className="flex flex-col items-center gap-3 text-slate-400">
+            <div
+              className={`flex flex-col items-center gap-3 ${
+                isDark ? 'text-slate-400' : 'text-slate-600'
+              }`}
+            >
               <Mic className="w-4 h-4" />
-              <LayoutGrid className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => setQuickSettingsOpen((open) => !open)}
+                aria-label={tr('Toggle Cielo Quick Settings', 'Przełącz szybkie ustawienia Cielo')}
+                className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-900/8'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Primary Android Auto App Viewport + Optional Coolwalk Map Side Card */}
-          <div className="flex-1 min-w-0 p-2.5 flex gap-2.5 bg-[#05070B]">
+          {/* Cielo Quick Settings Overlay (toggled from dock clock/status pill) */}
+          {quickSettingsOpen && (
+            <div
+              className={`absolute left-[72px] top-3 z-30 w-64 rounded-[22px] p-3.5 border shadow-2xl backdrop-blur-xl flex flex-col gap-2.5 ${
+                isDark
+                  ? 'bg-[#121824]/95 border-white/15 text-white'
+                  : 'bg-white/95 border-slate-900/12 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-blue-500" />
+                  <span>{tr('Cielo Quick Settings', 'Szybkie ustawienia Cielo')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickSettingsOpen(false)}
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg cursor-pointer ${
+                    isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-900/8 hover:bg-slate-900/15'
+                  }`}
+                >
+                  {tr('Done', 'Gotowe')}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className={`rounded-[14px] px-3 py-2.5 text-left text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+                    !isDark
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-white/10 hover:bg-white/16 text-white'
+                  }`}
+                >
+                  {isDark ? <Moon className="w-4 h-4 text-sky-300" /> : <Sun className="w-4 h-4 text-amber-200" />}
+                  <span>{isDark ? tr('Dark', 'Ciemny') : tr('Light', 'Jasny')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleUnits}
+                  className={`rounded-[14px] px-3 py-2.5 text-left text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                    isDark
+                      ? 'bg-white/10 hover:bg-white/16 text-white'
+                      : 'bg-slate-900/8 hover:bg-slate-900/12 text-slate-900'
+                  }`}
+                >
+                  <span>{tr('Units', 'Jednostki')}</span>
+                  <span className="font-mono">{units === 'metric' ? '°C' : '°F'}</span>
+                </button>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  {tr('Wallpaper Accent', 'Akcent tapety')}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {CIELO_PRESETS.map((preset) => {
+                    const swatchClass =
+                      preset.id === 'sky'
+                        ? 'bg-sky-400'
+                        : preset.id === 'sage'
+                        ? 'bg-emerald-400'
+                        : preset.id === 'amber'
+                        ? 'bg-amber-500'
+                        : preset.id === 'violet'
+                        ? 'bg-violet-400'
+                        : 'bg-slate-500';
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setCieloPreset(preset.id)}
+                        className={`w-5 h-5 rounded-full flex items-center justify-center cursor-pointer ${
+                          cieloPreset === preset.id ? 'ring-2 ring-blue-500' : 'opacity-70 hover:opacity-100'
+                        }`}
+                      >
+                        <span className={`w-3.5 h-3.5 rounded-full block ${swatchClass}`} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Primary Android Auto App Viewport + Optional Coolwalk Map / Cielo Widgets Side Column */}
+          <div
+            className={`flex-1 min-w-0 p-2.5 flex gap-2.5 transition-colors ${
+              isDark ? 'bg-[#05070B]' : 'bg-[#DFE7F2]'
+            }`}
+          >
             {/* Main One UI Weather Android Auto Surface Window */}
             <div
               ref={containerRef}
@@ -1233,16 +1564,97 @@ export function AndroidAutoPreviewView({
                 </div>
               </div>
             )}
+
+            {/* Simulated Cielo Multi-Widget Dashboard Column (2x2 Auto Weather Tile + Companion Media Tile) */}
+            {layoutMode === 'cielo-widgets' && (
+              <div className="hidden md:flex w-[30%] max-w-[260px] shrink-0 h-full flex-col gap-2.5 select-none">
+                <div className="flex-1 min-h-0 flex flex-col justify-center">
+                  <CieloSquareTileWidget
+                    city={activeCity}
+                    units={units}
+                    isDark={isDark}
+                    compact
+                  />
+                </div>
+                <div
+                  className={`rounded-[22px] border p-3.5 flex flex-col justify-between gap-2 ${
+                    isDark
+                      ? 'bg-[#141A24] border-white/10 text-white'
+                      : 'bg-white border-slate-900/10 text-slate-900 shadow-sm'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-emerald-500">
+                      {tr('Cielo Media Widget', 'Widżet mediów Cielo')}
+                    </span>
+                    <Music className="w-3.5 h-3.5 text-emerald-500" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold truncate">Midnight Drive FM</div>
+                    <div className={`text-[10.5px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {activeCity.name} · {tr('Live Audio', 'Audio na żywo')}
+                    </div>
+                  </div>
+                  <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
+                    <div className="h-full w-3/5 rounded-full bg-emerald-500" />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
       </div>
 
+      {/* Live Android & Cielo Home Screen Widgets Preview Gallery */}
+      <section className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              {tr('Home Screen & Cielo Dashboard Widgets', 'Widżety ekranu głównego i pulpitu Cielo')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {tr(
+                'Live preview of the native 2×2 Cielo Tile, 4×1 Compact, and 4×4 Forecast widgets synced with the selected city.',
+                'Podgląd na żywo natywnych widżetów: Kafelek 2×2 Cielo, Pasek 4×1 i Prognoza 4×4 z bieżącymi danymi.'
+              )}
+            </p>
+          </div>
+          <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-[10px] bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
+            v1.4.38 · Cielo Ready
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-5 flex flex-col gap-3">
+            <div className="max-w-[240px]">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                {tr('Auto Weather · Tile (2×2)', 'Auto Weather · Kafelek (2×2)')}
+              </div>
+              <CieloSquareTileWidget city={activeCity} units={units} isDark={isDark} />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                {tr('Auto Weather · Compact (4×1)', 'Auto Weather · Kompaktowy (4×1)')}
+              </div>
+              <CieloCompactStripWidget city={activeCity} units={units} isDark={isDark} />
+            </div>
+          </div>
+
+          <div className="lg:col-span-7">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+              {tr('Auto Weather · Forecast (4×4)', 'Auto Weather · Prognoza (4×4)')}
+            </div>
+            <CieloForecastWidget city={activeCity} units={units} isDark={isDark} />
+          </div>
+        </div>
+      </section>
+
       {/* Quick Hint Line */}
       <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
         {tr(
-          'Tip: Switch between 1280×480 (ultrawide), 1024×600, and 800×480 displays or toggle Day/Night and Coolwalk Split to preview how the native APK adapts its layout, typography, and charts across car head units.',
-          'Wskazówka: Przełączaj między 1280×480 (ultraszeroki), 1024×600 i 800×480 oraz trybem Dzień/Noc i podziałem Coolwalk, aby zobaczyć jak natywna aplikacja dopasowuje układ, czcionki i wykresy.'
+          'Tip: Tap the 11:37 status pill in the Android Auto dock to open Cielo Quick Settings, switch Material 3 wallpaper accents, or toggle Cielo Widgets & Day/Night modes.',
+          'Wskazówka: Kliknij godzinę 11:37 na pasku Android Auto, aby otworzyć szybkie ustawienia Cielo, zmienić paletę tapety Material 3 lub przełączyć widok Widżety Cielo i tryb Dzień/Noc.'
         )}
       </p>
     </div>

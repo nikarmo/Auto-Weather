@@ -83,8 +83,10 @@ class WeatherCarAppService : CarAppService() {
             override fun onCarConfigurationChanged(newConfiguration: Configuration) {
                 super.onCarConfigurationChanged(newConfiguration)
                 try {
-                    MockWeatherRepository.refreshRadarIfNeeded(carContext.isDarkMode)
+                    MockWeatherRepository.refreshRadarIfNeeded(carContext.isDarkMode, force = false)
                     surfaceRenderer?.scheduleRender()
+                    val manager = carContext.getCarService(ScreenManager::class.java)
+                    manager.top.invalidate()
                 } catch (_: Throwable) {
                     // Ignore transient configuration transition errors
                 }
