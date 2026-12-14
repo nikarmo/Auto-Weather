@@ -537,12 +537,12 @@ private fun DayDetailChartCard(
             val peakRate = peakSlot?.mmPerHour ?: 0.0
             val maxScale = if (peakRate >= 0.15) max(2.5, peakRate * 1.25) else 6.0
 
-            // 8x 3-Hour Rain Bars
+            // 9x 3-Hour Rain Bars (00:00 to 00:00)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(136.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 rainSlots.forEach { slot ->
@@ -566,7 +566,7 @@ private fun DayDetailChartCard(
                     ) {
                         Text(
                             text = if (slot.mmPerHour >= 0.1) String.format("%.1f", slot.mmPerHour) else "",
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -595,7 +595,7 @@ private fun DayDetailChartCard(
                         )
                         Text(
                             text = "${slot.rainChance}%",
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (slot.rainChance >= 50) palette.accentSky else palette.textMuted,
                             maxLines = 1,
@@ -715,7 +715,7 @@ private fun DayDetailChartCard(
                     }
                 }
 
-                // Temperature + Hour Labels Row
+                // Temperature + Hour Labels Row (00:00 to 00:00)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -724,14 +724,16 @@ private fun DayDetailChartCard(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = WeatherFormatters.formatTempShort(slot.tempC, units),
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary,
+                                maxLines = 1,
                             )
                             Text(
                                 text = slot.hourLabel.take(2),
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 color = palette.textMuted,
+                                maxLines = 1,
                             )
                         }
                     }

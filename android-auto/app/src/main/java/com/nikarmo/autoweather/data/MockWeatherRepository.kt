@@ -53,11 +53,16 @@ object MockWeatherRepository {
     private val activeAutoRefreshClients = AtomicInteger(0)
     private var periodicGpsJob: Job? = null
     @Volatile
+    private var activeCityRefreshJob: Job? = null
+    private val activeCityFetchSeq = AtomicInteger(0)
+    @Volatile
     private var lastAutoStartGpsMs: Long = 0L
     @Volatile
     private var lastDrivingMoveRefreshMs: Long = 0L
     @Volatile
     private var isPhoneActivityForeground: Boolean = false
+    @Volatile
+    private var isCarSessionActive: Boolean = false
 
     private val _cities = MutableStateFlow(
         listOf(
@@ -639,7 +644,16 @@ object MockWeatherRepository {
         val ctx = context.applicationContext
         if (appContext == null) appContext = ctx
         isPhoneActivityForeground = inForeground
-        if (!inForeground) {
+        if (!inForeground && !isCarSessionActive) {
+            DynamicAppIconManager.applyPendingIfNeeded(ctx)
+        }
+    }
+
+    fun setCarSessionActive(active: Boolean, context: Context) {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+        isCarSessionActive = active
+        if (!active && !isPhoneActivityForeground) {
             DynamicAppIconManager.applyPendingIfNeeded(ctx)
         }
     }
@@ -650,7 +664,7 @@ object MockWeatherRepository {
             context = ctx,
             condition = condition,
             dynamicEnabled = _dynamicAppIconEnabled.value,
-            applyImmediately = !isPhoneActivityForeground,
+            applyImmediately = !isPhoneActivityForeground && !isCarSessionActive,
             isDay = isDay,
         )
     }
@@ -660,8 +674,8 @@ object MockWeatherRepository {
         if (appContext == null) appContext = ctx
         LocationHelper.startDrivingLocationUpdates(
             context = ctx,
-            minTimeMs = 120_000L,
-            minDistanceM = 5_000f,
+            minTimeMs = 60_000L,
+            minDistanceM = 2_500f,
         ) { lat, lng ->
             handleDrivingLocationUpdate(ctx, lat, lng)
         }
@@ -675,14 +689,16 @@ object MockWeatherRepository {
         val active = _selectedCity.value
         if (!active.isCurrentLocation) return
         val now = System.currentTimeMillis()
-        if (now - lastDrivingMoveRefreshMs < 180_000L) return
+        if (now - lastDrivingMoveRefreshMs < 60_000L) return
         val movedKm = haversineDistanceKm(active.lat, active.lng, lat, lng)
-        if (movedKm < 10.0) return
+        if (movedKm < 3.0) return
         lastDrivingMoveRefreshMs = now
         refreshCurrentLocation(
             contextOverride = context,
-            forceFresh = false,
+            forceFresh = true,
             silent = true,
+            knownCoords = lat to lng,
+            selectAfterUpdate = true,
         )
     }
 
@@ -727,6 +743,7 @@ object MockWeatherRepository {
         val now = System.currentTimeMillis()
         if (now - lastAutoStartGpsMs < minGapMs) return
         lastAutoStartGpsMs = now
+        lastCarViewSwitchRefreshMs = now
         refreshCurrentLocation(
             contextOverride = ctx,
             forceFresh = true,
@@ -769,6 +786,7 @@ object MockWeatherRepository {
                         contextOverride = ctx,
                         forceFresh = true,
                         silent = true,
+                        selectAfterUpdate = _selectedCity.value.isCurrentLocation,
                     )
                 }
             }
@@ -874,6 +892,16 @@ object MockWeatherRepository {
 
     fun getCities(): List<WeatherCityData> = _cities.value
 
+    private fun clearRadarIfMismatched(city: WeatherCityData) {
+        val cur = _radarBundle.value ?: return
+        val sameCity = cur.cityId == city.id &&
+            abs(cur.lat - city.lat) < 0.015 &&
+            abs(cur.lng - city.lng) < 0.02
+        if (!sameCity) {
+            _radarBundle.value = null
+        }
+    }
+
     fun selectCity(cityId: String) {
         _cities.value.find { it.id == cityId }?.let {
             _selectedCity.value = it
@@ -881,6 +909,7 @@ object MockWeatherRepository {
             if (_selectedDayIndex.value >= it.daily.size) {
                 _selectedDayIndex.value = 0
             }
+            clearRadarIfMismatched(it)
             syncDynamicAppIcon(it.condition, it.isDay)
             syncHomeWidgets()
             notifyListeners()
@@ -1001,6 +1030,8 @@ object MockWeatherRepository {
         contextOverride: Context? = null,
         forceFresh: Boolean = false,
         silent: Boolean = false,
+        knownCoords: Pair<Double, Double>? = null,
+        selectAfterUpdate: Boolean = true,
         onComplete: ((Boolean, String) -> Unit)? = null,
     ) {
         val ctx = contextOverride?.applicationContext ?: appContext
@@ -1011,7 +1042,7 @@ object MockWeatherRepository {
         if (appContext == null) {
             appContext = ctx
         }
-        if (!LocationHelper.hasLocationPermission(ctx)) {
+        if (knownCoords == null && !LocationHelper.hasLocationPermission(ctx)) {
             val msg = AppStrings.tr(
                 "Grant location permission in Auto Weather on your phone.",
                 "Nadaj uprawnienia lokalizacji w aplikacji Auto Weather na telefonie.",
@@ -1028,6 +1059,7 @@ object MockWeatherRepository {
         val activeProvider = _provider.value
         scope.launch {
             _isLocating.value = true
+            lastCarViewSwitchRefreshMs = System.currentTimeMillis()
             if (!silent) {
                 _statusMessage.value = null
             }
@@ -1035,7 +1067,12 @@ object MockWeatherRepository {
             var finalSuccess = false
             var finalMessage = ""
             try {
-                when (val fetchResult = LocationHelper.fetchCurrentLocation(ctx, forceFresh = forceFresh)) {
+                val fetchResult = if (knownCoords != null) {
+                    LocationFetchResult.Success(knownCoords.first, knownCoords.second)
+                } else {
+                    LocationHelper.fetchCurrentLocation(ctx, forceFresh = forceFresh)
+                }
+                when (fetchResult) {
                     is LocationFetchResult.PermissionMissing -> {
                         finalMessage = AppStrings.tr(
                             "Grant location permission in Auto Weather on your phone.",
@@ -1080,30 +1117,50 @@ object MockWeatherRepository {
                         val regionText = AppStrings.cleanRegionName(
                             resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
                         )
-                        val baseGps = buildPlaceholderCity(
-                            id = CURRENT_LOCATION_ID,
-                            name = resolved.name,
-                            region = regionText,
-                            routeCorridor = String.format(
-                                Locale.US,
-                                "GPS · %.2f°, %.2f°",
-                                lat,
-                                lng,
-                            ),
-                            lat = lat,
-                            lng = lng,
-                            isCurrentLocation = true,
-                        )
+                        val prevGps = _cities.value.find { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
+                        val movedFar = prevGps == null || haversineDistanceKm(prevGps.lat, prevGps.lng, lat, lng) >= 3.0
+                        val baseGps = if (!movedFar && prevGps != null) {
+                            prevGps.copy(
+                                id = CURRENT_LOCATION_ID,
+                                name = resolved.name,
+                                region = regionText,
+                                routeCorridor = String.format(Locale.US, "GPS · %.2f°, %.2f°", lat, lng),
+                                lat = lat,
+                                lng = lng,
+                                isCurrentLocation = true,
+                            )
+                        } else {
+                            buildPlaceholderCity(
+                                id = CURRENT_LOCATION_ID,
+                                name = resolved.name,
+                                region = regionText,
+                                routeCorridor = String.format(
+                                    Locale.US,
+                                    "GPS · %.2f°, %.2f°",
+                                    lat,
+                                    lng,
+                                ),
+                                lat = lat,
+                                lng = lng,
+                                isCurrentLocation = true,
+                            )
+                        }
 
                         val others = _cities.value.filterNot { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
                         val withGps = listOf(baseGps) + others
                         _cities.value = withGps
-                        _selectedCity.value = baseGps
-                        prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
                         persistSavedPlaces(withGps)
 
-                        refreshActiveCity()
-                        refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+                        val shouldSelect = selectAfterUpdate || _selectedCity.value.isCurrentLocation
+                        if (shouldSelect) {
+                            _selectedCity.value = baseGps
+                            prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
+                            clearRadarIfMismatched(baseGps)
+                            refreshActiveCity()
+                            refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+                        } else {
+                            refreshCityById(CURRENT_LOCATION_ID)
+                        }
                         finalSuccess = true
                         finalMessage = AppStrings.tr(
                             "Current location: ${resolved.name}",
@@ -1136,8 +1193,15 @@ object MockWeatherRepository {
                     owmApiKey = getEffectiveOpenWeatherApiKey(),
                     googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
                 )
-                _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
-                if (_selectedCity.value.id == updated.id) {
+                _cities.value = _cities.value.map { existing ->
+                    val sameCoord = abs(existing.lat - updated.lat) < 0.02 && abs(existing.lng - updated.lng) < 0.025
+                    if (existing.id == updated.id && sameCoord) updated else existing
+                }
+                val currentSel = _selectedCity.value
+                val sameSelected = currentSel.id == updated.id &&
+                    abs(currentSel.lat - updated.lat) < 0.02 &&
+                    abs(currentSel.lng - updated.lng) < 0.025
+                if (sameSelected) {
                     _selectedCity.value = updated
                     syncDynamicAppIcon(updated.condition, updated.isDay)
                     syncHomeWidgets()
@@ -1230,8 +1294,25 @@ object MockWeatherRepository {
             routeCorridor = routeCorridor,
             lat = lat,
             lng = lng,
+            condition = WeatherCondition.CLOUDY,
+            conditionLabel = AppStrings.tr("Loading…", "Ładowanie…"),
+            rainRateMmH = 0.0,
             rainSummaryHeadline = AppStrings.tr("Fetching live weather…", "Pobieranie prognozy na żywo…"),
             rainSummarySubtext = AppStrings.tr("Loading forecast for $name.", "Ładowanie prognozy dla: $name."),
+            nowcast60m = buildNowcast(
+                rates = List(12) { 0.0 },
+                probs = List(12) { 0 },
+            ),
+            daily = template.daily.map { d ->
+                d.copy(
+                    rainChance = 0,
+                    rainTotalMm = 0.0,
+                    rainWindow = AppStrings.tr("Loading…", "Ładowanie…"),
+                    dayRainSlots = null,
+                    dayTempSlots = null,
+                )
+            },
+            imgwWarnings = emptyList(),
             dataSourceLabel = AppStrings.tr("Loading", "Ładowanie"),
             isCurrentLocation = isCurrentLocation,
         )
@@ -1265,7 +1346,10 @@ object MockWeatherRepository {
     fun refreshActiveCity() {
         val targetCity = _selectedCity.value
         val activeProvider = _provider.value
-        scope.launch {
+        val seq = activeCityFetchSeq.incrementAndGet()
+        lastCarViewSwitchRefreshMs = System.currentTimeMillis()
+        activeCityRefreshJob?.cancel()
+        activeCityRefreshJob = scope.launch {
             _isRefreshing.value = true
             _statusMessage.value = null
             try {
@@ -1275,22 +1359,35 @@ object MockWeatherRepository {
                     owmApiKey = getEffectiveOpenWeatherApiKey(),
                     googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
                 )
-                val updatedList = _cities.value.map { if (it.id == updated.id) updated else it }
+                if (seq != activeCityFetchSeq.get()) return@launch
+                val updatedList = _cities.value.map { existing ->
+                    val sameCoord = abs(existing.lat - updated.lat) < 0.02 && abs(existing.lng - updated.lng) < 0.025
+                    if (existing.id == updated.id && sameCoord) updated else existing
+                }
                 _cities.value = updatedList
-                if (_selectedCity.value.id == updated.id) {
+                val currentSel = _selectedCity.value
+                val sameSelected = currentSel.id == updated.id &&
+                    abs(currentSel.lat - updated.lat) < 0.02 &&
+                    abs(currentSel.lng - updated.lng) < 0.025
+                if (sameSelected) {
                     _selectedCity.value = updated
                     syncDynamicAppIcon(updated.condition, updated.isDay)
                     syncHomeWidgets()
                 }
                 notifyListeners()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
+                if (seq != activeCityFetchSeq.get()) return@launch
                 _statusMessage.value = e.message ?: AppStrings.tr(
                     "Unable to fetch live weather from ${activeProvider.shortLabel}.",
                     "Nie udało się pobrać pogody z ${activeProvider.shortLabel}.",
                 )
                 notifyListeners()
             } finally {
-                _isRefreshing.value = false
+                if (seq == activeCityFetchSeq.get()) {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -1311,8 +1408,15 @@ object MockWeatherRepository {
                 owmApiKey = getEffectiveOpenWeatherApiKey(),
                 googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
             )
-            _cities.value = _cities.value.map { if (it.id == updated.id) updated else it }
-            if (_selectedCity.value.id == updated.id) {
+            _cities.value = _cities.value.map { existing ->
+                val sameCoord = abs(existing.lat - updated.lat) < 0.02 && abs(existing.lng - updated.lng) < 0.025
+                if (existing.id == updated.id && sameCoord) updated else existing
+            }
+            val currentSel = _selectedCity.value
+            val sameSelected = currentSel.id == updated.id &&
+                abs(currentSel.lat - updated.lat) < 0.02 &&
+                abs(currentSel.lng - updated.lng) < 0.025
+            if (sameSelected) {
                 _selectedCity.value = updated
                 syncDynamicAppIcon(updated.condition, updated.isDay)
                 syncHomeWidgets()
@@ -1402,8 +1506,17 @@ object MockWeatherRepository {
                     null
                 }
                 if (bundle != null) {
-                    _radarBundle.value = bundle
-                    notifyListeners()
+                    val activeNow = _selectedCity.value
+                    val matchesActive = activeNow.id == bundle.cityId &&
+                        abs(activeNow.lat - bundle.lat) < 0.02 &&
+                        abs(activeNow.lng - bundle.lng) < 0.025 &&
+                        _provider.value == bundle.provider
+                    if (matchesActive) {
+                        _radarBundle.value = bundle
+                        notifyListeners()
+                    } else {
+                        pendingRadarRefresh = true
+                    }
                 }
             } finally {
                 isRadarFetching = false
@@ -1430,13 +1543,41 @@ object MockWeatherRepository {
         refreshRadarIfNeeded(isDark = next, force = true)
     }
 
-    fun setCanvasMode(mode: CarCanvasMode) {
-        if (_canvasMode.value != mode) {
+    @Volatile
+    private var lastCarViewSwitchRefreshMs: Long = 0L
+
+    private fun triggerCarViewSwitchRefreshIfDue() {
+        if (!isCarSessionActive) return
+        if (_isLocating.value || _isRefreshing.value) return
+        val now = System.currentTimeMillis()
+        if (now - lastCarViewSwitchRefreshMs < 45_000L) return
+        lastCarViewSwitchRefreshMs = now
+
+        val sel = _selectedCity.value
+        val ctx = appContext
+        if (sel.isCurrentLocation && ctx != null && LocationHelper.hasLocationPermission(ctx)) {
+            refreshCurrentLocation(
+                contextOverride = ctx,
+                forceFresh = true,
+                silent = true,
+                selectAfterUpdate = true,
+            )
+        } else {
+            refreshActiveCity()
+        }
+    }
+
+    fun setCanvasMode(mode: CarCanvasMode, triggerRefresh: Boolean = true) {
+        val changed = _canvasMode.value != mode
+        if (changed) {
             _canvasMode.value = mode
             notifyListeners()
         }
         if (mode == CarCanvasMode.RAIN_RADAR) {
             refreshRadarIfNeeded(lastRadarDarkMode)
+        }
+        if (changed && triggerRefresh) {
+            triggerCarViewSwitchRefreshIfDue()
         }
     }
 
@@ -1509,17 +1650,21 @@ object MockWeatherRepository {
     }
 
     /**
-     * Returns live 3-hour rain slots when available from Open-Meteo / OpenWeatherMap,
-     * falling back cleanly to a diurnal rain-window curve otherwise.
+     * Returns live 3-hour rain slots spanning 00:00 to 00:00 (9 points) when available from
+     * Open-Meteo / OpenWeatherMap / Google Weather, falling back cleanly to a diurnal curve otherwise.
      */
     fun buildDayRainTimeline(day: DailyForecastItem): List<DayRainSlot> {
         val realSlots = day.dayRainSlots
         if (realSlots != null && realSlots.size >= 6) {
+            if (realSlots.size == 8 && realSlots.last().hourLabel != "00:00") {
+                val tail = realSlots.last()
+                return realSlots + DayRainSlot("00:00", tail.mmPerHour, tail.rainChance)
+            }
             return realSlots
         }
 
-        val hours = listOf(0, 3, 6, 9, 12, 15, 18, 21)
-        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00")
+        val hours = listOf(0, 3, 6, 9, 12, 15, 18, 21, 24)
+        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00", "00:00")
 
         if (day.rainTotalMm < 0.05 && day.rainChance <= 20) {
             return labels.map { lbl ->
@@ -1563,17 +1708,21 @@ object MockWeatherRepository {
     }
 
     /**
-     * Returns live 3-hour temperature & feels-like slots when available from Open-Meteo / OpenWeatherMap,
-     * falling back cleanly to a smooth diurnal curve otherwise.
+     * Returns live 3-hour temperature & feels-like slots spanning 00:00 to 00:00 (9 points)
+     * when available, falling back cleanly to a smooth diurnal curve otherwise.
      */
     fun buildDayTempTimeline(day: DailyForecastItem): List<DayTempSlot> {
         val realSlots = day.dayTempSlots
         if (realSlots != null && realSlots.size >= 6) {
+            if (realSlots.size == 8 && realSlots.last().hourLabel != "00:00") {
+                val tail = realSlots.last()
+                return realSlots + DayTempSlot("00:00", tail.tempC, tail.feelsLikeC)
+            }
             return realSlots
         }
 
-        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00")
-        val weights = listOf(0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.40)
+        val labels = listOf("00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00", "00:00")
+        val weights = listOf(0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.40, 0.24)
         val span = (day.highC - day.lowC).toDouble()
         val chillOffset = when {
             day.rainChance >= 70 -> -2
@@ -1583,7 +1732,7 @@ object MockWeatherRepository {
 
         return labels.indices.map { i ->
             val temp = kotlin.math.round(day.lowC + span * weights[i]).toInt()
-            val nightExtra = if (i <= 2 || i == 7) -1 else 0
+            val nightExtra = if (i <= 2 || i >= 7) -1 else 0
             val feels = temp + chillOffset + if (temp <= 12) nightExtra else 0
             DayTempSlot(
                 hourLabel = labels[i],

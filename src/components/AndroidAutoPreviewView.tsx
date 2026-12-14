@@ -3408,10 +3408,13 @@ function drawOutlookHighlightTiles(
 
 function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
   if (day.dayRainSlots && day.dayRainSlots.length >= 6) {
+    if (day.dayRainSlots.length === 8 && day.dayRainSlots[7].hourLabel !== '00:00') {
+      return [...day.dayRainSlots, { ...day.dayRainSlots[7], hourLabel: '00:00' }];
+    }
     return day.dayRainSlots;
   }
-  const hours = [0, 3, 6, 9, 12, 15, 18, 21];
-  const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
+  const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+  const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00', '00:00'];
 
   if (day.rainTotalMm < 0.05 && day.rainChance <= 20) {
     return labels.map((lbl) => ({
@@ -3784,10 +3787,13 @@ function drawDayRainCanvas(
 
 function buildDayTempTimeline(day: DailyForecastItem): DayTempSlot[] {
   if (day.dayTempSlots && day.dayTempSlots.length >= 6) {
+    if (day.dayTempSlots.length === 8 && day.dayTempSlots[7].hourLabel !== '00:00') {
+      return [...day.dayTempSlots, { ...day.dayTempSlots[7], hourLabel: '00:00' }];
+    }
     return day.dayTempSlots;
   }
-  const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
-  const weights = [0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.4];
+  const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00', '00:00'];
+  const weights = [0.22, 0.08, 0.0, 0.36, 0.78, 1.0, 0.72, 0.4, 0.24];
   const span = day.highC - day.lowC;
   const chillOffset =
     day.rainChance >= 70
@@ -3798,7 +3804,7 @@ function buildDayTempTimeline(day: DailyForecastItem): DayTempSlot[] {
 
   return labels.map((lbl, i) => {
     const temp = Math.round(day.lowC + span * weights[i]);
-    const nightExtra = i <= 2 || i === 7 ? -1 : 0;
+    const nightExtra = i <= 2 || i >= 7 ? -1 : 0;
     const feels = temp + chillOffset + (temp <= 12 ? nightExtra : 0);
     return {
       hourLabel: lbl,

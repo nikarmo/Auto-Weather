@@ -52,11 +52,14 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private var isPanModeActive: Boolean = false
     private var lastAutoHideMs: Long = 0L
     private var lastInvalidateMs: Long = 0L
+    private var hasReturnedNavigationTemplate: Boolean = false
     private var lastAlertSignature: String = ""
     private var pendingClearAlertRunnable: Runnable? = null
 
     private val pendingInvalidateRunnable = Runnable {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            runCatching { screenManager.top === this }.getOrDefault(false)
+        ) {
             lastInvalidateMs = System.currentTimeMillis()
             try {
                 invalidate()
@@ -77,11 +80,14 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private val repoModeListener: () -> Unit = {
-        val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
-        if (nextGroup != lastRenderedGroup) {
-            requestSafeInvalidate()
+        mainHandler.post {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
+            val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
+            if (nextGroup != lastRenderedGroup) {
+                requestSafeInvalidate()
+            }
+            evaluateInDriveAlertIfStarted()
         }
-        evaluateInDriveAlertIfStarted()
     }
 
     private fun evaluateInDriveAlertIfStarted() {
@@ -94,33 +100,35 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
         val alert = MockWeatherRepository.evaluateInDriveSafetyAlert(city, units) ?: return
         MockWeatherRepository.postInDriveAlert(alert)
-        mainHandler.post {
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
-            runCatching {
-                CarToast.makeText(carContext, alert.title, CarToast.LENGTH_LONG).show()
-            }
-            if (MockWeatherRepository.inDriveVoiceAlertsEnabled.value) {
-                GeminiVoiceBriefingManager.speakShortAlert(carContext, alert.spokenText)
-            }
-            pendingClearAlertRunnable?.let { mainHandler.removeCallbacks(it) }
-            val clearTask = Runnable {
-                MockWeatherRepository.clearInDriveAlert(alert.id)
-            }
-            pendingClearAlertRunnable = clearTask
-            mainHandler.postDelayed(clearTask, 12_200L)
+        runCatching {
+            CarToast.makeText(carContext, alert.title, CarToast.LENGTH_LONG).show()
         }
+        if (MockWeatherRepository.inDriveVoiceAlertsEnabled.value) {
+            GeminiVoiceBriefingManager.speakShortAlert(carContext, alert.spokenText)
+        }
+        val prevClear = pendingClearAlertRunnable
+        if (prevClear != null) {
+            mainHandler.removeCallbacks(prevClear)
+        }
+        val clearTask = Runnable {
+            MockWeatherRepository.clearInDriveAlert(alert.id)
+        }
+        pendingClearAlertRunnable = clearTask
+        mainHandler.postDelayed(clearTask, 12_200L)
     }
 
     private val voiceStateListener: (GeminiVoiceBriefingManager.BriefingState) -> Unit = { state ->
-        val nextActive = state != GeminiVoiceBriefingManager.BriefingState.IDLE
-        if (nextActive) {
-            mainHandler.removeCallbacks(autoHideControlsRunnable)
-            showMapActionStrip = true
-        } else {
-            scheduleControlsAutoHide()
-        }
-        if (nextActive != lastRenderedVoiceActive || showMapActionStrip != lastRenderedMapStripVisible) {
-            requestSafeInvalidate()
+        mainHandler.post {
+            val nextActive = state != GeminiVoiceBriefingManager.BriefingState.IDLE
+            if (nextActive) {
+                mainHandler.removeCallbacks(autoHideControlsRunnable)
+                showMapActionStrip = true
+            } else {
+                scheduleControlsAutoHide()
+            }
+            if (nextActive != lastRenderedVoiceActive || showMapActionStrip != lastRenderedMapStripVisible) {
+                requestSafeInvalidate()
+            }
         }
     }
 
@@ -213,10 +221,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private fun switchCanvasMode(nextMode: CarCanvasMode) {
         try {
             MockWeatherRepository.setCanvasMode(nextMode)
-            val nextGroup = stripGroupFor(nextMode)
-            if (nextGroup != lastRenderedGroup) {
-                requestSafeInvalidate()
-            }
+            // repoModeListener schedules a single coalesced main-thread invalidate if the ActionStrip changed
         } catch (_: Throwable) {
             // Keep screen stable on transient state errors
         }
@@ -225,7 +230,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private fun requestSafeInvalidate() {
         mainHandler.removeCallbacks(pendingInvalidateRunnable)
         val elapsed = System.currentTimeMillis() - lastInvalidateMs
-        val delayMs = if (elapsed >= 220L) 0L else (220L - elapsed)
+        val delayMs = if (elapsed >= 360L) 0L else (360L - elapsed)
         if (delayMs == 0L) {
             mainHandler.post(pendingInvalidateRunnable)
         } else {
@@ -245,15 +250,38 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private fun buildMinimalNavigationTemplate(): Template {
+        val actionStrip = ActionStrip.Builder()
+            .addAction(
+                Action.Builder()
+                    .setIcon(tintedIcon(R.drawable.ic_controls))
+                    .setOnClickListener(safeClick { /* restores controls */ })
+                    .build()
+            )
+            .build()
+        return NavigationTemplate.Builder()
+            .setActionStrip(actionStrip)
+            .build()
+    }
+
     override fun onGetTemplate(): Template {
         return try {
-            buildFullScreenOneUiTemplate(includeMapActionStrip = true)
+            val tpl = buildFullScreenOneUiTemplate(includeMapActionStrip = true)
+            hasReturnedNavigationTemplate = true
+            tpl
         } catch (_: Throwable) {
             // Stay on NavigationTemplate without MapActionStrip before switching template types,
             // preventing Android Auto template-refresh type mismatch / 5-step HostExceptions.
             try {
-                buildFullScreenOneUiTemplate(includeMapActionStrip = false)
+                val tpl = buildFullScreenOneUiTemplate(includeMapActionStrip = false)
+                hasReturnedNavigationTemplate = true
+                tpl
             } catch (_: Throwable) {
+                if (hasReturnedNavigationTemplate) {
+                    // Never change template class on an active NavigationTemplate screen;
+                    // doing so throws a fatal HostException during view switches.
+                    return buildMinimalNavigationTemplate()
+                }
                 try {
                     buildFallbackPaneTemplate()
                 } catch (fallbackError: Throwable) {

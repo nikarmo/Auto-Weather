@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import java.util.concurrent.Executors
@@ -35,8 +36,9 @@ sealed class LocationFetchResult {
  */
 object LocationHelper {
 
-    private const val FRESH_CACHE_MAX_AGE_MS = 2 * 60 * 1000L
+    private const val FRESH_CACHE_MAX_AGE_MS = 90 * 1000L
     private const val FRESH_FIX_TIMEOUT_MS = 6_500L
+    private const val COARSE_ACCURACY_THRESHOLD_M = 1_000f
     private val locationExecutor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -68,6 +70,37 @@ object LocationHelper {
         return true
     }
 
+    private fun locationAgeMs(loc: Location): Long {
+        val elapsedNanos = loc.elapsedRealtimeNanos
+        if (elapsedNanos > 0L) {
+            val diffMs = (SystemClock.elapsedRealtimeNanos() - elapsedNanos) / 1_000_000L
+            if (diffMs >= 0L) return diffMs
+        }
+        val wallDiff = System.currentTimeMillis() - loc.time
+        return if (wallDiff >= 0L) wallDiff else Long.MAX_VALUE
+    }
+
+    private fun isBetterLocation(candidate: Location, currentBest: Location?): Boolean {
+        if (currentBest == null) return true
+        val candAge = locationAgeMs(candidate)
+        val bestAge = locationAgeMs(currentBest)
+        val ageDeltaMs = bestAge - candAge // positive means candidate is newer
+
+        if (ageDeltaMs > 90_000L) return true
+        if (ageDeltaMs < -90_000L) return false
+
+        val candAcc = if (candidate.hasAccuracy()) candidate.accuracy else 5_000f
+        val bestAcc = if (currentBest.hasAccuracy()) currentBest.accuracy else 5_000f
+        val isMuchMoreAccurate = candAcc + 250f < bestAcc
+        val isMuchLessAccurate = candAcc > bestAcc + 500f
+
+        return when {
+            isMuchMoreAccurate -> true
+            isMuchLessAccurate -> false
+            else -> ageDeltaMs > 0L
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun findBestCachedLocation(manager: LocationManager): Location? {
         val providers = buildList {
@@ -84,7 +117,7 @@ object LocationHelper {
         for (provider in providers) {
             val loc = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
             if (!isValidLocation(loc)) continue
-            if (best == null || loc.time > best.time) {
+            if (isBetterLocation(loc, best)) {
                 best = loc
             }
         }
@@ -106,10 +139,11 @@ object LocationHelper {
         val cached = findBestCachedLocation(manager)
         val locationOn = runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)
 
-        // 1. Unless a forced fresh lookup was requested, reuse a recent fix (<= 2 min old) immediately
+        // 1. Unless a forced fresh lookup was requested, reuse a recent accurate fix (<= 90s old) immediately
         if (!forceFresh && cached != null) {
-            val ageMs = System.currentTimeMillis() - cached.time
-            if (ageMs in 0..FRESH_CACHE_MAX_AGE_MS) {
+            val ageMs = locationAgeMs(cached)
+            val accurateEnough = !cached.hasAccuracy() || cached.accuracy <= COARSE_ACCURACY_THRESHOLD_M
+            if (ageMs in 0..FRESH_CACHE_MAX_AGE_MS && accurateEnough) {
                 return LocationFetchResult.Success(cached.latitude, cached.longitude)
             }
         }
@@ -122,7 +156,8 @@ object LocationHelper {
             }
         }
 
-        // 2. Race all enabled providers in parallel so a stalled indoor GPS provider never blocks Network/Fused
+        // 2. Race all enabled providers in parallel so a stalled indoor GPS provider never blocks Network/Fused,
+        //    while avoiding letting a stale coarse cell-tower fix beat an active GPS/Fused fix.
         val fresh = withTimeoutOrNull(FRESH_FIX_TIMEOUT_MS) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 requestFirstFreshApi30(manager)
@@ -160,9 +195,14 @@ object LocationHelper {
 
         if (candidateProviders.isEmpty()) return null
 
+        val hasPreciseProvider = candidateProviders.any {
+            it == LocationManager.GPS_PROVIDER ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it == LocationManager.FUSED_PROVIDER)
+        }
         val result = CompletableDeferred<Location?>()
         val signals = mutableListOf<CancellationSignal>()
         var remaining = candidateProviders.size
+        var coarseFallback: Location? = null
         val lock = Any()
 
         for (provider in candidateProviders) {
@@ -170,14 +210,23 @@ object LocationHelper {
             signals.add(signal)
             try {
                 manager.getCurrentLocation(provider, signal, locationExecutor) { location ->
-                    if (isValidLocation(location)) {
-                        result.complete(location)
-                    } else {
-                        synchronized(lock) {
-                            remaining -= 1
-                            if (remaining <= 0 && !result.isCompleted) {
-                                result.complete(null)
+                    synchronized(lock) {
+                        remaining -= 1
+                        if (isValidLocation(location) && location != null) {
+                            val isCoarseNetwork = provider == LocationManager.NETWORK_PROVIDER &&
+                                hasPreciseProvider &&
+                                location.hasAccuracy() &&
+                                location.accuracy > COARSE_ACCURACY_THRESHOLD_M
+                            if (isCoarseNetwork && remaining > 0) {
+                                if (isBetterLocation(location, coarseFallback)) {
+                                    coarseFallback = location
+                                }
+                            } else if (!result.isCompleted) {
+                                result.complete(location)
                             }
+                        }
+                        if (remaining <= 0 && !result.isCompleted) {
+                            result.complete(coarseFallback)
                         }
                     }
                 }
@@ -185,14 +234,15 @@ object LocationHelper {
                 synchronized(lock) {
                     remaining -= 1
                     if (remaining <= 0 && !result.isCompleted) {
-                        result.complete(null)
+                        result.complete(coarseFallback)
                     }
                 }
             }
         }
 
         return try {
-            result.await()
+            val awaited = withTimeoutOrNull(4_500L) { result.await() }
+            awaited ?: synchronized(lock) { coarseFallback }
         } finally {
             signals.forEach { runCatching { it.cancel() } }
         }

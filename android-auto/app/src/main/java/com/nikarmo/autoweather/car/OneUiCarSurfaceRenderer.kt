@@ -259,6 +259,10 @@ class OneUiCarSurfaceRenderer(
     private var radarFrameIndex: Int = 0
     private var lastRadarStepMs: Long = 0L
     private var lastRadarBundleIdentity: Int = 0
+    private var lastRadarRefreshRequestMs: Long = 0L
+    private var cachedTheme: CarUiTheme? = null
+    private var cachedThemeDark: Boolean = false
+    private var cachedThemeDynamic: Boolean = true
     private val radarZoomInRect = RectF()
     private val radarZoomOutRect = RectF()
 
@@ -939,23 +943,39 @@ class OneUiCarSurfaceRenderer(
         }
     }
 
+    private fun resolveCachedTheme(isDark: Boolean, useDynamicCielo: Boolean): CarUiTheme {
+        val existing = cachedTheme
+        if (existing != null && cachedThemeDark == isDark && cachedThemeDynamic == useDynamicCielo) {
+            return existing
+        }
+        val resolved = CarUiTheme.resolve(
+            context = carContext,
+            isDark = isDark,
+            useDynamicCielo = useDynamicCielo,
+        )
+        cachedTheme = resolved
+        cachedThemeDark = isDark
+        cachedThemeDynamic = useDynamicCielo
+        return resolved
+    }
+
     /**
      * Locks a canvas consistently per Surface instance.
      * Never mixes lockHardwareCanvas() and lockCanvas(null) on the same Surface,
-     * which can trigger native BufferQueue "already connected" crashes during tab transitions.
+     * which triggers native BufferQueue "already connected" crashes during tab transitions.
+     * Once a Surface is bound to hardware or software mode, keep that binding until
+     * onSurfaceAvailable delivers a brand-new Surface instance or onSurfaceDestroyed runs.
      */
     private fun lockConsistentCanvas(targetSurface: Surface): Canvas? {
         return when (surfaceUsesHardware) {
             true -> try {
                 targetSurface.lockHardwareCanvas()
             } catch (_: Throwable) {
-                surfaceUsesHardware = null
                 null
             }
             false -> try {
                 targetSurface.lockCanvas(null)
             } catch (_: Throwable) {
-                surfaceUsesHardware = null
                 null
             }
             null -> try {
@@ -990,8 +1010,7 @@ class OneUiCarSurfaceRenderer(
                 val city = MockWeatherRepository.selectedCity.value
                 val units = MockWeatherRepository.units.value
                 val mode = MockWeatherRepository.canvasMode.value
-                val theme = CarUiTheme.resolve(
-                    context = carContext,
+                val theme = resolveCachedTheme(
                     isDark = carContext.isDarkMode,
                     useDynamicCielo = MockWeatherRepository.dynamicCieloColorsEnabled.value,
                 )
@@ -3343,11 +3362,20 @@ class OneUiCarSurfaceRenderer(
         val radius = min(safe.width(), safe.height()) * 0.46f
         val provider = MockWeatherRepository.provider.value
 
-        MockWeatherRepository.refreshRadarIfNeeded(theme.isDark)
+        val nowForRefresh = System.currentTimeMillis()
+        if (nowForRefresh - lastRadarRefreshRequestMs >= 1_500L) {
+            lastRadarRefreshRequestMs = nowForRefresh
+            val darkFlag = theme.isDark
+            handler.post {
+                MockWeatherRepository.refreshRadarIfNeeded(darkFlag)
+            }
+        }
         val bundle = MockWeatherRepository.radarBundle.value
         val liveBundle = if (
             bundle != null &&
             bundle.cityId == city.id &&
+            kotlin.math.abs(bundle.lat - city.lat) < 0.02 &&
+            kotlin.math.abs(bundle.lng - city.lng) < 0.025 &&
             bundle.provider == provider &&
             bundle.isDark == theme.isDark &&
             !bundle.bitmap.isRecycled &&

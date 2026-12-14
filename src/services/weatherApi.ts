@@ -330,8 +330,9 @@ function formatDayShort(isoDateStr: string, idx: number): { day: string; date: s
 function computeRainWindow(slots: DayRainSlot[]): string {
   const wet = slots.filter((s) => s.mmPerHour >= 0.12 || s.rainChance >= 45);
   if (wet.length === 0) return tr('Dry all day', 'Sucho cały dzień');
-  if (wet.length >= 6) return tr('Most of day', 'Większość dnia');
+  if (wet.length >= 7) return tr('Most of day', 'Większość dnia');
   if (wet.length === 1) return tr(`Around ${wet[0].hourLabel}`, `Około ${wet[0].hourLabel}`);
+  if (wet[0].hourLabel === '00:00' && wet[wet.length - 1].hourLabel === '00:00') return '00:00 – 24:00';
   return `${wet[0].hourLabel} – ${wet[wet.length - 1].hourLabel}`;
 }
 
@@ -495,8 +496,10 @@ function normalizeOpenMeteo(
     const { day, date } = formatDayShort(dKey, idx);
     const w = mapWmoCode(Number(dy.weather_code?.[idx] ?? 3));
     const indices = hourlyByDate.get(dKey) || [];
+    const nextDayKey = dailyTimes[idx + 1] || '';
+    const nextDayIndices = nextDayKey ? hourlyByDate.get(nextDayKey) || [] : [];
 
-    // Build 8 real 3-hour slots (00:00, 03:00, ..., 21:00) from Open-Meteo's 168-hour dataset
+    // Build 9 real 3-hour slots (00:00, 03:00, ..., 21:00, 00:00) from Open-Meteo's 168-hour dataset
     const targetHours = [0, 3, 6, 9, 12, 15, 18, 21];
     const dayRainSlots: DayRainSlot[] = [];
     const dayTempSlots: DayTempSlot[] = [];
@@ -525,6 +528,27 @@ function normalizeOpenMeteo(
           });
         }
       }
+      if (dayRainSlots.length === 8 && dayTempSlots.length === 8) {
+        const nextMidnightIdx =
+          nextDayIndices.find((hi) => Number((hourlyTimes[hi] || '').slice(11, 13)) === 0) ??
+          indices[indices.length - 1];
+        if (nextMidnightIdx !== undefined) {
+          dayRainSlots.push({
+            hourLabel: '00:00',
+            mmPerHour: Number(Math.max(0, Number(hr.precipitation?.[nextMidnightIdx] ?? dayRainSlots[7].mmPerHour)).toFixed(2)),
+            rainChance: Math.round(Number(hr.precipitation_probability?.[nextMidnightIdx] ?? dayRainSlots[7].rainChance)),
+          });
+          const t00 = Math.round(Number(hr.temperature_2m?.[nextMidnightIdx] ?? dayTempSlots[7].tempC));
+          dayTempSlots.push({
+            hourLabel: '00:00',
+            tempC: t00,
+            feelsLikeC: Math.round(Number(hr.apparent_temperature?.[nextMidnightIdx] ?? t00)),
+          });
+        } else {
+          dayRainSlots.push({ ...dayRainSlots[7], hourLabel: '00:00' });
+          dayTempSlots.push({ ...dayTempSlots[7], hourLabel: '00:00' });
+        }
+      }
     }
 
     const lowC = Math.round(Number(dy.temperature_2m_min?.[idx] ?? tempC - 3));
@@ -541,10 +565,10 @@ function normalizeOpenMeteo(
       highC,
       rainChance,
       rainTotalMm,
-      rainWindow: dayRainSlots.length === 8 ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? tr('Showers likely', 'Możliwe opady') : tr('Dry all day', 'Sucho cały dzień'),
+      rainWindow: dayRainSlots.length >= 8 ? computeRainWindow(dayRainSlots) : rainTotalMm > 0.2 ? tr('Showers likely', 'Możliwe opady') : tr('Dry all day', 'Sucho cały dzień'),
       windKmh: Math.round(Number(dy.wind_speed_10m_max?.[idx] ?? windKmh)),
-      dayRainSlots: dayRainSlots.length === 8 ? dayRainSlots : undefined,
-      dayTempSlots: dayTempSlots.length === 8 ? dayTempSlots : undefined,
+      dayRainSlots: dayRainSlots.length >= 8 ? dayRainSlots : undefined,
+      dayTempSlots: dayTempSlots.length >= 8 ? dayTempSlots : undefined,
     };
   });
 
@@ -719,8 +743,12 @@ function normalizeOpenWeatherOneCall(
     const rainTotalMm = Number((Number(d.rain ?? 0) + Number(d.snow ?? 0)).toFixed(1));
     const rainChance = Math.round(Number(d.pop ?? 0) * 100);
 
-    // If we have hourly coverage for this day (days 1-2 in One Call 3.0), build real slots
+    // If we have hourly coverage for this day (days 1-2 in One Call 3.0), build real 00:00–00:00 slots
     const dayHours = hourlyByDate.get(dKey);
+    const nextDayDate = rawDaily[idx + 1]
+      ? new Date((Number(rawDaily[idx + 1].dt ?? 0) + tzOffsetSec) * 1000).toISOString().slice(0, 10)
+      : '';
+    const nextDayHours = nextDayDate ? hourlyByDate.get(nextDayDate) : undefined;
     let dayRainSlots: DayRainSlot[] | undefined;
     let dayTempSlots: DayTempSlot[] | undefined;
     if (dayHours && dayHours.length >= 16) {
@@ -743,6 +771,23 @@ function normalizeOpenWeatherOneCall(
           hourLabel: lbl,
           tempC: Math.round(Number(match.temp ?? tempC)),
           feelsLikeC: Math.round(Number(match.feels_like ?? match.temp ?? tempC)),
+        });
+      }
+      const midnightMatch =
+        nextDayHours?.find((h) => new Date((Number(h.dt ?? 0) + tzOffsetSec) * 1000).getUTCHours() === 0) ??
+        dayHours[dayHours.length - 1];
+      if (midnightMatch) {
+        const rObj = midnightMatch.rain as { '1h'?: number } | undefined;
+        const sObj = midnightMatch.snow as { '1h'?: number } | undefined;
+        rSlots.push({
+          hourLabel: '00:00',
+          mmPerHour: Number((Number(rObj?.['1h'] ?? 0) + Number(sObj?.['1h'] ?? 0)).toFixed(2)),
+          rainChance: Math.round(Number(midnightMatch.pop ?? 0) * 100),
+        });
+        tSlots.push({
+          hourLabel: '00:00',
+          tempC: Math.round(Number(midnightMatch.temp ?? tempC)),
+          feelsLikeC: Math.round(Number(midnightMatch.feels_like ?? midnightMatch.temp ?? tempC)),
         });
       }
       dayRainSlots = rSlots;
@@ -905,8 +950,8 @@ function normalizeOpenWeather25(
     else byDate.set(dKey, [item]);
   });
 
-  const daily: DailyForecastItem[] = Array.from(byDate.entries())
-    .slice(0, 7)
+  const dayEntries = Array.from(byDate.entries()).slice(0, 7);
+  const daily: DailyForecastItem[] = dayEntries
     .map(([dKey, entries], idx) => {
       const { day, date } = formatDayShort(dKey, idx);
       const temps = entries.map((e) => Number((e.main as Record<string, number>)?.temp ?? tempC));
@@ -930,10 +975,11 @@ function normalizeOpenWeather25(
       const midEntry = entries[Math.floor(entries.length / 2)] || entries[0];
       const wArr = (midEntry.weather as Array<{ id: number; description?: string }>) || [];
       const wc = mapOwmCode(wArr[0]?.id ?? 803, wArr[0]?.description);
+      const nextFirst = dayEntries[idx + 1]?.[1]?.[0];
 
       let dayRainSlots: DayRainSlot[] | undefined;
       let dayTempSlots: DayTempSlot[] | undefined;
-      if (entries.length >= 6) {
+      if (entries.length >= 8) {
         dayRainSlots = entries.slice(0, 8).map((e) => {
           const dt = new Date((Number(e.dt ?? 0) + tzOffsetSec) * 1000);
           const lbl = `${String(dt.getUTCHours()).padStart(2, '0')}:00`;
@@ -946,6 +992,18 @@ function normalizeOpenWeather25(
             rainChance: Math.round(Number(e.pop ?? 0) * 100),
           };
         });
+        if (nextFirst) {
+          const r3h =
+            Number((nextFirst.rain as { '3h'?: number } | undefined)?.['3h'] ?? 0) +
+            Number((nextFirst.snow as { '3h'?: number } | undefined)?.['3h'] ?? 0);
+          dayRainSlots.push({
+            hourLabel: '00:00',
+            mmPerHour: Number((r3h / 3).toFixed(2)),
+            rainChance: Math.round(Number(nextFirst.pop ?? 0) * 100),
+          });
+        } else {
+          dayRainSlots.push({ ...dayRainSlots[dayRainSlots.length - 1], hourLabel: '00:00' });
+        }
         dayTempSlots = entries.slice(0, 8).map((e) => {
           const dt = new Date((Number(e.dt ?? 0) + tzOffsetSec) * 1000);
           const lbl = `${String(dt.getUTCHours()).padStart(2, '0')}:00`;
@@ -956,6 +1014,16 @@ function normalizeOpenWeather25(
             feelsLikeC: Math.round(Number(m.feels_like ?? m.temp ?? tempC)),
           };
         });
+        if (nextFirst) {
+          const m = (nextFirst.main || {}) as Record<string, number>;
+          dayTempSlots.push({
+            hourLabel: '00:00',
+            tempC: Math.round(Number(m.temp ?? tempC)),
+            feelsLikeC: Math.round(Number(m.feels_like ?? m.temp ?? tempC)),
+          });
+        } else {
+          dayTempSlots.push({ ...dayTempSlots[dayTempSlots.length - 1], hourLabel: '00:00' });
+        }
       }
 
       return {
@@ -1222,6 +1290,10 @@ function normalizeGoogleWeather(
     );
 
     const dayHours = hourlyByDate.get(dKey);
+    const nextDateIso = new Date(new Date(`${dKey}T12:00:00Z`).getTime() + 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const nextDayHours = hourlyByDate.get(nextDateIso);
     let dayRainSlots: DayRainSlot[] | undefined;
     let dayTempSlots: DayTempSlot[] | undefined;
     if (dayHours && dayHours.length >= 10) {
@@ -1253,6 +1325,33 @@ function normalizeGoogleWeather(
         );
         tSlots.push({
           hourLabel: lbl,
+          tempC: tVal,
+          feelsLikeC: fVal,
+        });
+      }
+      const midnightMatch =
+        nextDayHours?.find((h) => Number((h.displayDateTime as { hours?: number } | undefined)?.hours ?? -1) === 0) ??
+        dayHours[dayHours.length - 1];
+      if (midnightMatch) {
+        const mp = (midnightMatch.precipitation || {}) as {
+          probability?: { percent?: number };
+          qpf?: { quantity?: number };
+          snowQpf?: { quantity?: number };
+        };
+        const mm = Math.max(Number(mp.qpf?.quantity ?? 0), Number(mp.snowQpf?.quantity ?? 0));
+        rSlots.push({
+          hourLabel: '00:00',
+          mmPerHour: Number(mm.toFixed(2)),
+          rainChance: Math.round(Number(mp.probability?.percent ?? 0)),
+        });
+        const tVal = Math.round(
+          Number((midnightMatch.temperature as { degrees?: number } | undefined)?.degrees ?? tempC)
+        );
+        const fVal = Math.round(
+          Number((midnightMatch.feelsLikeTemperature as { degrees?: number } | undefined)?.degrees ?? tVal)
+        );
+        tSlots.push({
+          hourLabel: '00:00',
           tempC: tVal,
           feelsLikeC: fVal,
         });

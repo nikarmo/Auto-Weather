@@ -1172,6 +1172,8 @@ object LiveWeatherApiClient {
             val rainChance = dyProb.optInt(idx, 0)
 
             val hrIndices = hourlyByDate[dKey].orEmpty()
+            val nextDayKey = dyTimes.optString(idx + 1, "")
+            val nextDayIndices = if (nextDayKey.isNotEmpty()) hourlyByDate[nextDayKey].orEmpty() else emptyList()
             var rainSlots: List<DayRainSlot>? = null
             var tempSlots: List<DayTempSlot>? = null
             if (hrIndices.size >= 8) {
@@ -1194,12 +1196,29 @@ object LiveWeatherApiClient {
                         tList.add(DayTempSlot(lbl, tVal, fVal))
                     }
                 }
-                if (rList.size == 8) rainSlots = rList
-                if (tList.size == 8) tempSlots = tList
+                if (rList.size == 8 && tList.size == 8) {
+                    // Closing midnight (00:00) slot from next day's 00:00 hour (or 23:00 fallback on day 7)
+                    val nextMidnightIdx = nextDayIndices.firstOrNull { hi ->
+                        (hrTimes.optString(hi, "").drop(11).take(2).toIntOrNull() ?: -1) == 0
+                    } ?: hrIndices.lastOrNull()
+                    if (nextMidnightIdx != null) {
+                        val mm00 = max(0.0, hrPrecip.optDouble(nextMidnightIdx, rList.last().mmPerHour))
+                        val p00 = hrProb.optInt(nextMidnightIdx, rList.last().rainChance)
+                        val t00 = hrTemps.optDouble(nextMidnightIdx, tList.last().tempC.toDouble()).roundToInt()
+                        val f00 = hrFeels.optDouble(nextMidnightIdx, t00.toDouble()).roundToInt()
+                        rList.add(DayRainSlot("00:00", mm00, p00))
+                        tList.add(DayTempSlot("00:00", t00, f00))
+                    } else {
+                        rList.add(rList.last().copy(hourLabel = "00:00"))
+                        tList.add(tList.last().copy(hourLabel = "00:00"))
+                    }
+                    rainSlots = rList
+                    tempSlots = tList
+                }
             }
 
-            val rainWindow = rainSlots?.let { computeRainWindow(it) }
-                ?: if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień")
+            val rainWindow = if (rainSlots != null) computeRainWindow(rainSlots)
+                else if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień")
 
             daily.add(
                 DailyForecastItem(
@@ -1543,7 +1562,8 @@ object LiveWeatherApiClient {
             }
         }
 
-        val daily = byDate.entries.take(7).mapIndexed { idx, (dKey, entries) ->
+        val dayEntriesList = byDate.entries.take(7).toList()
+        val daily = dayEntriesList.mapIndexed { idx, (dKey, entries) ->
             val (dayName, dateStr) = formatDayShort(dKey, idx)
             val temps = entries.map { it.optJSONObject("main")?.optDouble("temp", tempC.toDouble()) ?: tempC.toDouble() }
             val lowC = (temps.minOrNull() ?: (tempC - 3.0)).roundToInt()
@@ -1557,24 +1577,42 @@ object LiveWeatherApiClient {
             val mid = entries[entries.size / 2]
             val dw = mid.optJSONArray("weather")?.optJSONObject(0)
             val (dc, dLabel) = mapOwmCode(dw?.optInt("id", 803) ?: 803, dw?.optString("description"))
+            val nextDayFirst = dayEntriesList.getOrNull(idx + 1)?.value?.firstOrNull()
 
-            val rSlots = if (entries.size >= 6) {
-                entries.take(8).map { e ->
+            val rSlots = if (entries.size >= 8) {
+                val list = entries.take(8).map { e ->
                     val lbl = hhFmt.format(Date((e.optLong("dt", 0L) + tzOffset) * 1000L))
                     val r3h = (e.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
                         (e.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
                     DayRainSlot(lbl, r3h / 3.0, (e.optDouble("pop", 0.0) * 100).roundToInt())
+                }.toMutableList()
+                if (nextDayFirst != null) {
+                    val r3h = (nextDayFirst.optJSONObject("rain")?.optDouble("3h", 0.0) ?: 0.0) +
+                        (nextDayFirst.optJSONObject("snow")?.optDouble("3h", 0.0) ?: 0.0)
+                    list.add(DayRainSlot("00:00", r3h / 3.0, (nextDayFirst.optDouble("pop", 0.0) * 100).roundToInt()))
+                } else {
+                    list.add(list.last().copy(hourLabel = "00:00"))
                 }
+                list
             } else null
 
-            val tSlots = if (entries.size >= 6) {
-                entries.take(8).map { e ->
+            val tSlots = if (entries.size >= 8) {
+                val list = entries.take(8).map { e ->
                     val lbl = hhFmt.format(Date((e.optLong("dt", 0L) + tzOffset) * 1000L))
                     val m = e.optJSONObject("main") ?: JSONObject()
                     val t = m.optDouble("temp", tempC.toDouble()).roundToInt()
                     val fl = m.optDouble("feels_like", t.toDouble()).roundToInt()
                     DayTempSlot(lbl, t, fl)
+                }.toMutableList()
+                if (nextDayFirst != null) {
+                    val m = nextDayFirst.optJSONObject("main") ?: JSONObject()
+                    val t = m.optDouble("temp", tempC.toDouble()).roundToInt()
+                    val fl = m.optDouble("feels_like", t.toDouble()).roundToInt()
+                    list.add(DayTempSlot("00:00", t, fl))
+                } else {
+                    list.add(list.last().copy(hourLabel = "00:00"))
                 }
+                list
             } else null
 
             DailyForecastItem(
@@ -1586,8 +1624,8 @@ object LiveWeatherApiClient {
                 highC = highC,
                 rainChance = rainChance,
                 rainTotalMm = rainTotal,
-                rainWindow = rSlots?.let { computeRainWindow(it) }
-                    ?: if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
+                rainWindow = if (rSlots != null) computeRainWindow(rSlots)
+                    else if (rainTotal >= 0.2) AppStrings.tr("Showers likely", "Możliwe opady") else AppStrings.tr("Dry all day", "Sucho cały dzień"),
                 dayRainSlots = rSlots,
                 dayTempSlots = tSlots,
                 windKmh = peakWind,
@@ -2028,6 +2066,20 @@ object LiveWeatherApiClient {
             ).let { if (it > 0) it else windKmh }
 
             val dayHours = hoursByDate[dKey]
+            val nextDObj = forecastDays.optJSONObject(i + 1)
+            val nextDd = nextDObj?.optJSONObject("displayDate")
+            val nextKey = if (nextDd != null && nextDd.optInt("year", 0) > 0) {
+                String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d",
+                    nextDd.optInt("year", 0),
+                    nextDd.optInt("month", 0),
+                    nextDd.optInt("day", 0),
+                )
+            } else {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() + (i + 1) * 86_400_000L))
+            }
+            val nextDayHours = hoursByDate[nextKey]
             var dayRainSlots: List<DayRainSlot>? = null
             var dayTempSlots: List<DayTempSlot>? = null
             if (dayHours != null && dayHours.size >= 10) {
@@ -2054,6 +2106,30 @@ object LiveWeatherApiClient {
                     val tVal = match.optJSONObject("temperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt() ?: tempC
                     val fVal = match.optJSONObject("feelsLikeTemperature")?.optDouble("degrees", tVal.toDouble())?.roundToInt() ?: tVal
                     tSlots.add(DayTempSlot(hourLabel = lbl, tempC = tVal, feelsLikeC = fVal))
+                }
+                // Closing midnight (00:00) slot from next day's 00:00 hour (or last hour of day)
+                val midnightMatch = nextDayHours?.firstOrNull { h ->
+                    (h.optJSONObject("displayDateTime")?.optInt("hours", -1) ?: -1) == 0
+                } ?: dayHours.lastOrNull()
+                if (midnightMatch != null) {
+                    val mp = midnightMatch.optJSONObject("precipitation")
+                    val mm = max(
+                        mp?.optJSONObject("qpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                        mp?.optJSONObject("snowQpf")?.optDouble("quantity", 0.0) ?: 0.0,
+                    )
+                    rSlots.add(
+                        DayRainSlot(
+                            hourLabel = "00:00",
+                            mmPerHour = (mm * 100.0).roundToInt() / 100.0,
+                            rainChance = mp?.optJSONObject("probability")?.optInt("percent", 0) ?: 0,
+                        )
+                    )
+                    val tVal = midnightMatch.optJSONObject("temperature")?.optDouble("degrees", tempC.toDouble())?.roundToInt() ?: tempC
+                    val fVal = midnightMatch.optJSONObject("feelsLikeTemperature")?.optDouble("degrees", tVal.toDouble())?.roundToInt() ?: tVal
+                    tSlots.add(DayTempSlot(hourLabel = "00:00", tempC = tVal, feelsLikeC = fVal))
+                } else {
+                    rSlots.add(rSlots.last().copy(hourLabel = "00:00"))
+                    tSlots.add(tSlots.last().copy(hourLabel = "00:00"))
                 }
                 dayRainSlots = rSlots
                 dayTempSlots = tSlots
@@ -2461,8 +2537,9 @@ object LiveWeatherApiClient {
         val wet = slots.filter { it.mmPerHour >= 0.12 || it.rainChance >= 45 }
         return when {
             wet.isEmpty() -> AppStrings.tr("Dry all day", "Sucho cały dzień")
-            wet.size >= 6 -> AppStrings.tr("Most of day", "Większość dnia")
+            wet.size >= 7 -> AppStrings.tr("Most of day", "Większość dnia")
             wet.size == 1 -> AppStrings.tr("Around ${wet.first().hourLabel}", "Około ${wet.first().hourLabel}")
+            wet.first().hourLabel == "00:00" && wet.last().hourLabel == "00:00" -> "00:00 – 24:00"
             else -> "${wet.first().hourLabel} – ${wet.last().hourLabel}"
         }
     }
