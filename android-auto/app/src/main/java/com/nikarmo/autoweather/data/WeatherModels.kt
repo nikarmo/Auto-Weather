@@ -53,6 +53,7 @@ enum class CarCanvasMode {
     DAY_TEMP,
     RAIN_OUTLOOK,
     RAIN_RADAR,
+    ROUTE_WEATHER,
 }
 
 data class DayRainSlot(
@@ -143,6 +144,36 @@ data class InDriveSafetyAlert(
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
+data class RouteWeatherPoint(
+    val role: String,
+    val label: String,
+    val lat: Double,
+    val lng: Double,
+    val etaMinutes: Int,
+    val tempC: Int,
+    val condition: WeatherCondition,
+    val conditionLabel: String,
+    val rainRateMmH: Double,
+    val rainChance: Int,
+    val roadCondition: String,
+    val windGustKmh: Int,
+    val imgwLevel: Int = 0,
+)
+
+data class RouteWeatherReport(
+    val originId: String,
+    val originName: String,
+    val destinationId: String,
+    val destinationName: String,
+    val distanceKm: Double,
+    val etaMinutes: Int,
+    val waypoints: List<RouteWeatherPoint>,
+    val worstRoad: String,
+    val summaryEn: String,
+    val summaryPl: String,
+    val fetchedAtMs: Long = System.currentTimeMillis(),
+)
+
 data class WeatherCityData(
     val id: String,
     val name: String,
@@ -182,6 +213,7 @@ data class WeatherCityData(
     val sunsetTime: String = "",
     val daylightMinutesLeft: Int? = null,
     val daylightProgress: Float? = null,
+    val lastUpdatedMs: Long = 0L,
 )
 
 object WeatherFormatters {

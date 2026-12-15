@@ -53,6 +53,7 @@ import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.LiveRadarBitmapBundle
 import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.RouteWeatherReport
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
@@ -64,10 +65,15 @@ import kotlin.math.max
 @Composable
 fun MobileNowTab(
     city: WeatherCityData,
+    cities: List<WeatherCityData>,
     units: UnitSystem,
     provider: WeatherProvider,
     palette: MobilePalette,
     radarBundle: LiveRadarBitmapBundle?,
+    routeDestinationId: String?,
+    routeWeather: RouteWeatherReport?,
+    isLoadingRoute: Boolean,
+    onSelectRouteDestination: (String?) -> Unit,
     onOpenTab: (MobileTab) -> Unit,
 ) {
     LaunchedEffect(city.id, (city.lat * 100.0).toInt(), (city.lng * 100.0).toInt(), provider, palette.isDark) {
@@ -278,10 +284,16 @@ fun MobileNowTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (compactSource.isNotEmpty()) {
+                        val freshness = AppStrings.formatUpdatedAgo(city.lastUpdatedMs)
+                        val sourceWithTime = when {
+                            compactSource.isNotEmpty() && freshness.isNotEmpty() -> "$compactSource · $freshness"
+                            compactSource.isNotEmpty() -> compactSource
+                            else -> freshness
+                        }
+                        if (sourceWithTime.isNotEmpty()) {
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = compactSource,
+                                text = sourceWithTime,
                                 fontSize = 11.sp,
                                 color = Color(0xB3BAE6FD),
                                 maxLines = 1,
@@ -620,6 +632,203 @@ fun MobileNowTab(
                     fontWeight = FontWeight.Medium,
                     color = palette.textSecondary,
                 )
+            }
+        }
+
+        // 2b. Route / Trip Weather Card (Origin -> Midpoint -> Destination)
+        val destCandidates = cities.filter { it.id != city.id }
+        if (destCandidates.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(palette.cardBg)
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(26.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = AppStrings.tr("Trip Weather", "Pogoda na trasie"),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        val subTxt = if (routeWeather != null) {
+                            val distTxt = WeatherFormatters.formatDistance(routeWeather.distanceKm.toDouble(), units)
+                            val etaTxt = if (routeWeather.estimatedDriveMin >= 60) {
+                                "${routeWeather.estimatedDriveMin / 60}h ${routeWeather.estimatedDriveMin % 60}m"
+                            } else {
+                                "${routeWeather.estimatedDriveMin}m"
+                            }
+                            "${routeWeather.originName} → ${routeWeather.destinationName} · $distTxt (~$etaTxt)"
+                        } else {
+                            AppStrings.tr(
+                                "Pick a saved destination to check weather along your drive",
+                                "Wybierz zapisany cel, aby sprawdzić pogodę na trasie",
+                            )
+                        }
+                        Text(
+                            text = subTxt,
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (routeDestinationId != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.slotBg)
+                                .clickable { onSelectRouteDestination(null) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = AppStrings.tr("Clear", "Wyczyść"),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
+                }
+
+                // Destination selector chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    destCandidates.take(8).forEach { dest ->
+                        val active = dest.id == routeDestinationId
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) palette.accentBlue else palette.slotBg)
+                                .clickable {
+                                    onSelectRouteDestination(if (active) null else dest.id)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "→ ${dest.name}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.White else palette.textPrimary,
+                            )
+                        }
+                    }
+                }
+
+                if (isLoadingRoute && routeWeather == null) {
+                    Text(
+                        text = AppStrings.tr(
+                            "Fetching Start → Midpoint → Destination forecast…",
+                            "Pobieranie prognozy Start → Połowa → Cel…",
+                        ),
+                        fontSize = 12.sp,
+                        color = palette.accentSky,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else if (routeWeather != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        routeWeather.points.take(3).forEachIndexed { idx, pt ->
+                            val roleColor = when (idx) {
+                                0 -> palette.accentSky
+                                1 -> palette.accentAmber
+                                else -> Color(0xFF34D399)
+                            }
+                            val roadColor = when {
+                                pt.imgwLevel >= 2 || pt.roadCondition == "Icy" || pt.roadCondition == "Standing Water" -> Color(0xFFF87171)
+                                pt.imgwLevel == 1 || pt.roadCondition == "Slushy" || pt.rainMmH >= 2.0 -> palette.accentAmber
+                                pt.rainMmH >= 0.15 -> palette.accentSky
+                                else -> Color(0xFF34D399)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(palette.slotBg)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (pt.etaMinutes == 0) {
+                                        AppStrings.tr(pt.roleEn, pt.rolePl)
+                                    } else {
+                                        "${AppStrings.tr(pt.roleEn, pt.rolePl)} · ${pt.etaClock}"
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = roleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = pt.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    WeatherGlyphIcon(
+                                        condition = pt.condition,
+                                        size = 24.dp,
+                                        onLightSurface = !palette.isDark,
+                                        isDay = city.isDay,
+                                    )
+                                    Text(
+                                        text = WeatherFormatters.formatTempShort(pt.tempC, units),
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                    )
+                                }
+                                Text(
+                                    text = if (pt.imgwLevel > 0) {
+                                        "IMGW ${pt.imgwLevel}° · ${AppStrings.roadCondition(pt.roadCondition)}"
+                                    } else {
+                                        "${AppStrings.roadCondition(pt.roadCondition)} · ${pt.rainChance}%"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = roadColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    val summaryColor = when {
+                        routeWeather.maxImgwLevel >= 2 || routeWeather.worstRoadCondition == "Icy" -> Color(0xFFF87171)
+                        routeWeather.maxImgwLevel == 1 || routeWeather.worstRoadCondition == "Wet" -> palette.accentAmber
+                        else -> palette.accentSky
+                    }
+                    Text(
+                        text = AppStrings.tr(routeWeather.summaryEn, routeWeather.summaryPl),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = summaryColor,
+                        lineHeight = 17.sp,
+                    )
+                }
             }
         }
 

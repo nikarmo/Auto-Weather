@@ -24,6 +24,9 @@ import {
   Palette,
   SlidersHorizontal,
   Grid2x2,
+  Route,
+  Play,
+  Pause,
 } from 'lucide-react';
 import {
   CieloCompactStripWidget,
@@ -62,6 +65,12 @@ import {
   translateWindDir,
   translateWiper,
 } from '../i18n/translations';
+import {
+  bearingToCompass,
+  buildRouteWeatherSummary,
+  computeBearingDeg,
+  type RouteWeatherSummary,
+} from '../utils/routeWeather';
 
 interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
@@ -76,6 +85,10 @@ interface AndroidAutoPreviewViewProps {
   rainViewerManifest: RainViewerManifest | null;
   imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
+  widgetOpacityPercent?: number;
+  routeDestinationId?: string | null;
+  onSelectRouteDestination?: (cityId: string | null) => void;
+  onSelectWidgetOpacity?: (percent: number) => void;
   onSelectCity: (cityId: string) => void;
   onUseCurrentLocation: () => void;
   onToggleUnits: () => void;
@@ -85,7 +98,7 @@ interface AndroidAutoPreviewViewProps {
 }
 
 type AAScreen = 'canvas' | 'locations';
-type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
+type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar' | 'route';
 type AALayoutMode = 'fullscreen' | 'coolwalk-split' | 'cielo-widgets';
 type AAScreenPreset = '1280x480' | '1024x600' | '800x480' | 'auto';
 type CieloWallpaperPreset = 'off' | 'sky' | 'sage' | 'amber' | 'violet';
@@ -514,6 +527,10 @@ export function AndroidAutoPreviewView({
   rainViewerManifest,
   imgwManifest = null,
   openWeatherConfigured,
+  widgetOpacityPercent = 100,
+  routeDestinationId = null,
+  onSelectRouteDestination,
+  onSelectWidgetOpacity,
   onSelectCity,
   onUseCurrentLocation,
   onToggleUnits,
@@ -529,6 +546,34 @@ export function AndroidAutoPreviewView({
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
   const [cieloPreset, setCieloPreset] = useState<CieloWallpaperPreset>('sky');
   const [quickSettingsOpen, setQuickSettingsOpen] = useState<boolean>(false);
+  const [radarIsPlaying, setRadarIsPlaying] = useState<boolean>(true);
+
+  const candidateDestinations = cities.filter((c) => c.id !== activeCity.id);
+  const effectiveDestination =
+    candidateDestinations.find((c) => c.id === routeDestinationId) ??
+    candidateDestinations[0] ??
+    null;
+  const routeSummary: RouteWeatherSummary | null = effectiveDestination
+    ? buildRouteWeatherSummary(activeCity, effectiveDestination)
+    : null;
+  const effectiveHeadingDeg = effectiveDestination
+    ? computeBearingDeg(
+        activeCity.coordinates.lat,
+        activeCity.coordinates.lng,
+        effectiveDestination.coordinates.lat,
+        effectiveDestination.coordinates.lng
+      )
+    : 35;
+
+  const cycleRouteDestination = (delta: number) => {
+    if (candidateDestinations.length === 0 || !onSelectRouteDestination) return;
+    const currentIdx = Math.max(
+      0,
+      candidateDestinations.findIndex((c) => c.id === effectiveDestination?.id)
+    );
+    const nextIdx = (currentIdx + delta + candidateDestinations.length) % candidateDestinations.length;
+    onSelectRouteDestination(candidateDestinations[nextIdx].id);
+  };
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -573,7 +618,9 @@ export function AndroidAutoPreviewView({
     const render = (now: number) => {
       const dt = (now - lastTs) / 1000;
       lastTs = now;
-      tickRef.current = (tickRef.current + dt * 0.7) % 1000;
+      if (canvasMode !== 'radar' || radarIsPlaying) {
+        tickRef.current = (tickRef.current + dt * 0.7) % 1000;
+      }
 
       const canvas = canvasRef.current;
       const container = containerRef.current;
@@ -599,6 +646,17 @@ export function AndroidAutoPreviewView({
               drawDayTempCanvas(ctx, w, h, activeCity, units, safeDayIdx, palette);
             } else if (canvasMode === 'outlook') {
               drawRainOutlookCanvas(ctx, w, h, activeCity, units, palette);
+            } else if (canvasMode === 'route') {
+              drawRouteWeatherCanvas(
+                ctx,
+                w,
+                h,
+                activeCity,
+                routeSummary,
+                candidateDestinations,
+                units,
+                palette
+              );
             } else {
               drawRadarCanvas(
                 ctx,
@@ -611,7 +669,9 @@ export function AndroidAutoPreviewView({
                 provider,
                 rainViewerManifest,
                 openWeatherConfigured,
-                imgwManifest
+                imgwManifest,
+                effectiveHeadingDeg,
+                radarIsPlaying
               );
             }
             ctx.restore();
@@ -637,6 +697,10 @@ export function AndroidAutoPreviewView({
     rainViewerManifest,
     imgwManifest,
     openWeatherConfigured,
+    routeSummary,
+    candidateDestinations,
+    effectiveHeadingDeg,
+    radarIsPlaying,
   ]);
 
   const handlePrevDay = () => {
@@ -650,7 +714,7 @@ export function AndroidAutoPreviewView({
   };
 
   const cycleCanvasMode = (delta: number) => {
-    const order: AACanvasMode[] = ['oneui', 'day-rain', 'day-temp', 'outlook', 'radar'];
+    const order: AACanvasMode[] = ['oneui', 'day-rain', 'day-temp', 'outlook', 'radar', 'route'];
     const idx = order.indexOf(canvasMode);
     const nextIdx = (idx + delta + order.length) % order.length;
     setCanvasMode(order[nextIdx]);
@@ -693,6 +757,8 @@ export function AndroidAutoPreviewView({
         ? `NavigationTemplate · ${selectedDayLabel} ${tr('Temp', 'Temp.')} (${themeLabel})`
         : canvasMode === 'outlook'
         ? `NavigationTemplate · ${tr('7-Day Outlook', '7 dni')} (${themeLabel})`
+        : canvasMode === 'route'
+        ? `NavigationTemplate · ${tr('Trip Weather', 'Pogoda na trasie')} (${themeLabel})`
         : `NavigationTemplate · ${tr('Live Doppler Radar', 'Radar opadów')} (${themeLabel})`
       : `ListTemplate · ${tr('Saved Places', 'Zapisane miejsca')} (${themeLabel})`;
 
@@ -736,6 +802,7 @@ export function AndroidAutoPreviewView({
                 { id: 'day-temp', label: tr('Day Temp', 'Temp.') },
                 { id: 'outlook', label: tr('7-Day Outlook', '7 dni') },
                 { id: 'radar', label: tr('Radar', 'Radar') },
+                { id: 'route', label: tr('Trip', 'Trasa') },
               ] as const
             ).map((tab) => {
               const active = aaScreen === 'canvas' && canvasMode === tab.id;
@@ -1228,7 +1295,7 @@ export function AndroidAutoPreviewView({
                           <MapPin className="w-4 h-4" />
                         </button>
                       </>
-                    ) : (
+                    ) : canvasMode === 'route' ? (
                       <>
                         <button
                           type="button"
@@ -1239,21 +1306,70 @@ export function AndroidAutoPreviewView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setCanvasMode('day-rain')}
-                          title={tr('Chosen Day Rain Tab', 'Opady wybranego dnia')}
-                          aria-label={tr('Open Chosen Day Rain Tab', 'Otwórz opady wybranego dnia')}
-                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
+                          onClick={() => cycleRouteDestination(-1)}
+                          title={tr('Previous Destination', 'Poprzedni cel')}
+                          aria-label={tr('Previous Destination', 'Poprzedni cel')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
-                          <Droplets className="w-4 h-4" />
+                          <ChevronLeft className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => setCanvasMode('day-temp')}
-                          title={tr('Chosen Day Temperature Tab', 'Temperatura wybranego dnia')}
-                          aria-label={tr('Open Chosen Day Temperature Tab', 'Otwórz temperaturę wybranego dnia')}
-                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripTempIconBtn}`}
+                          onClick={() => cycleRouteDestination(1)}
+                          title={tr('Next Destination', 'Następny cel')}
+                          aria-label={tr('Next Destination', 'Następny cel')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
-                          <Thermometer className="w-4 h-4" />
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAaScreen('locations')}
+                          title={tr('Saved Places', 'Zapisane miejsca')}
+                          aria-label={tr('Open Saved Places', 'Otwórz zapisane miejsca')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                        >
+                          <MapPin className="w-4 h-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setCanvasMode('oneui')}
+                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                        >
+                          {tr('Forecast', 'Prognoza')}
+                        </button>
+                        {canvasMode === 'radar' ? (
+                          <button
+                            type="button"
+                            onClick={() => setRadarIsPlaying((p) => !p)}
+                            title={radarIsPlaying ? tr('Pause Radar', 'Wstrzymaj radar') : tr('Play Radar', 'Odtwórz radar')}
+                            aria-label={radarIsPlaying ? tr('Pause Radar', 'Wstrzymaj radar') : tr('Play Radar', 'Odtwórz radar')}
+                            className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
+                          >
+                            {radarIsPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setCanvasMode('day-rain')}
+                            title={tr('Chosen Day Rain Tab', 'Opady wybranego dnia')}
+                            aria-label={tr('Open Chosen Day Rain Tab', 'Otwórz opady wybranego dnia')}
+                            className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
+                          >
+                            <Droplets className="w-4 h-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCanvasMode('route')}
+                          title={tr('Trip / Route Weather', 'Pogoda na trasie')}
+                          aria-label={tr('Open Trip / Route Weather', 'Otwórz pogodę na trasie')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                        >
+                          <Route className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
@@ -1573,6 +1689,7 @@ export function AndroidAutoPreviewView({
                     city={activeCity}
                     units={units}
                     isDark={isDark}
+                    opacityPercent={widgetOpacityPercent}
                     compact
                   />
                 </div>
@@ -1608,21 +1725,41 @@ export function AndroidAutoPreviewView({
 
       {/* Live Android & Cielo Home Screen Widgets Preview Gallery */}
       <section className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
               {tr('Home Screen & Cielo Dashboard Widgets', 'Widżety ekranu głównego i pulpitu Cielo')}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {tr(
-                'Live preview of the native 2×2 Cielo Tile, 4×1 Compact, and 4×4 Forecast widgets synced with the selected city.',
-                'Podgląd na żywo natywnych widżetów: Kafelek 2×2 Cielo, Pasek 4×1 i Prognoza 4×4 z bieżącymi danymi.'
+                'Live preview of the native 2×2 Cielo Tile, 4×1 Compact, and 4×4 Forecast widgets with opacity & IMGW badges.',
+                'Podgląd na żywo natywnych widżetów: Kafelek 2×2 Cielo, Pasek 4×1 i Prognoza 4×4 z przezroczystością i odznaką IMGW.'
               )}
             </p>
           </div>
-          <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-[10px] bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
-            v1.4.38 · Cielo Ready
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSelectWidgetOpacity && (
+              <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+                {([100, 85, 65, 45, 25] as const).map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => onSelectWidgetOpacity(pct)}
+                    className={`min-h-[28px] px-2 rounded-[8px] text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                      widgetOpacityPercent === pct
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-[10px] bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
+              v1.4.42 · Cielo Ready
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1631,13 +1768,23 @@ export function AndroidAutoPreviewView({
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                 {tr('Auto Weather · Tile (2×2)', 'Auto Weather · Kafelek (2×2)')}
               </div>
-              <CieloSquareTileWidget city={activeCity} units={units} isDark={isDark} />
+              <CieloSquareTileWidget
+                city={activeCity}
+                units={units}
+                isDark={isDark}
+                opacityPercent={widgetOpacityPercent}
+              />
             </div>
             <div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                 {tr('Auto Weather · Compact (4×1)', 'Auto Weather · Kompaktowy (4×1)')}
               </div>
-              <CieloCompactStripWidget city={activeCity} units={units} isDark={isDark} />
+              <CieloCompactStripWidget
+                city={activeCity}
+                units={units}
+                isDark={isDark}
+                opacityPercent={widgetOpacityPercent}
+              />
             </div>
           </div>
 
@@ -1645,7 +1792,12 @@ export function AndroidAutoPreviewView({
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
               {tr('Auto Weather · Forecast (4×4)', 'Auto Weather · Prognoza (4×4)')}
             </div>
-            <CieloForecastWidget city={activeCity} units={units} isDark={isDark} />
+            <CieloForecastWidget
+              city={activeCity}
+              units={units}
+              isDark={isDark}
+              opacityPercent={widgetOpacityPercent}
+            />
           </div>
         </div>
       </section>
@@ -2861,7 +3013,9 @@ function drawRadarCanvas(
   provider: WeatherProvider,
   rainViewerManifest: RainViewerManifest | null,
   openWeatherConfigured: boolean,
-  imgwManifest?: ImgwRadarManifest | null
+  imgwManifest?: ImgwRadarManifest | null,
+  headingDeg = 35,
+  isPlaying = true
 ) {
   ctx.fillStyle = palette.radarBg;
   ctx.fillRect(0, 0, w, h);
@@ -2960,10 +3114,27 @@ function drawRadarCanvas(
     }
   }
 
-  // Vehicle Chevron
+  // Vehicle Heading-Up Driving Cone + Rotated Chevron
   const vr = clamp(m.u(13), 10, 16);
+  const headingRad = (headingDeg * Math.PI) / 180;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(headingRad);
+
+  const coneLen = Math.min(radius * 0.78, 125);
+  const coneGrad = ctx.createRadialGradient(0, 0, vr * 0.5, 0, -coneLen * 0.45, coneLen);
+  coneGrad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+  coneGrad.addColorStop(0.65, 'rgba(37, 99, 235, 0.16)');
+  coneGrad.addColorStop(1, 'rgba(37, 99, 235, 0)');
+  ctx.fillStyle = coneGrad;
   ctx.beginPath();
-  ctx.arc(cx, cy, vr, 0, Math.PI * 2);
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, coneLen, -Math.PI * 0.67, -Math.PI * 0.33);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, vr, 0, Math.PI * 2);
   ctx.fillStyle = palette.vehicleDiscBg;
   ctx.fill();
   ctx.lineWidth = clamp(m.u(2.6), 2, 3.2);
@@ -2971,13 +3142,49 @@ function drawRadarCanvas(
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(cx, cy - vr * 0.52);
-  ctx.lineTo(cx + vr * 0.42, cy + vr * 0.38);
-  ctx.lineTo(cx, cy + vr * 0.18);
-  ctx.lineTo(cx - vr * 0.42, cy + vr * 0.38);
+  ctx.moveTo(0, -vr * 0.52);
+  ctx.lineTo(vr * 0.42, vr * 0.38);
+  ctx.lineTo(0, vr * 0.18);
+  ctx.lineTo(-vr * 0.42, vr * 0.38);
   ctx.closePath();
   ctx.fillStyle = '#2563EB';
   ctx.fill();
+  ctx.restore();
+
+  // Top-left Heading & Rain-Ahead Badge
+  const compass = bearingToCompass(headingDeg);
+  const nextRain = city.nowcast60m.find((pt) => pt.mmPerHour >= 0.3);
+  const aheadLabel =
+    city.current.rainRateMmH >= 0.3
+      ? tr('Rain ahead', 'Opady na trasie')
+      : nextRain
+      ? tr(`Rain in ~${nextRain.minuteOffset}m`, `Deszcz za ~${nextRain.minuteOffset}m`)
+      : tr('Dry ahead', 'Sucho przed Tobą');
+  const badgeText = `${tr('Heading', 'Kurs')} ${compass} · ${aheadLabel} · ${isPlaying ? '▶' : '❚❚'}`;
+  const badgePad = clamp(m.u(12), 8, 16);
+  const badgeH = clamp(m.u(32), 28, 38);
+  const badgeSize = m.sp(12, 11);
+  ctx.font = `600 ${badgeSize}px "Outfit", sans-serif`;
+  const badgeW = Math.min(w * 0.55, ctx.measureText(badgeText).width + 24);
+  drawRoundRect(ctx, badgePad, badgePad, badgeW, badgeH, clamp(m.u(12), 10, 14));
+  ctx.fillStyle = palette.hudBg;
+  ctx.fill();
+  ctx.strokeStyle = palette.hudStroke;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.rainAccent;
+  drawFittedText(
+    ctx,
+    badgeText,
+    badgePad + 12,
+    badgePad + badgeH / 2 + badgeSize * 0.34,
+    600,
+    badgeSize,
+    '"Outfit", sans-serif',
+    badgeW - 24,
+    10.5
+  );
 
   // Floating One UI Radar HUD (centered compact pill on ultrawide 1280x480)
   const hudPad = clamp(m.u(12), 8, 16);
@@ -3026,6 +3233,184 @@ function drawRadarCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
   drawFittedText(ctx, rightText, hudLeft + hudW - hudInnerPad, textY, 600, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
+}
+
+/** Mirrors OneUiCarSurfaceRenderer.drawRouteWeatherDashboard on HTML5 Canvas */
+function drawRouteWeatherCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  origin: WeatherCityData,
+  route: RouteWeatherSummary | null,
+  destinations: WeatherCityData[],
+  units: UnitSystem,
+  palette: CarUiPalette
+) {
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(12), 8, 16);
+  const top = m.contentTop;
+  const contentW = w - pad * 2;
+  const contentH = Math.max(180, h - top - pad);
+
+  // Header bar
+  const headerH = clamp(m.u(48), 40, 58);
+  drawSurfaceCard(ctx, pad, top, contentW, headerH, clamp(m.u(18), 14, 22), palette);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.textPrimary;
+  const headTitle = route
+    ? `${tr('Trip Weather', 'Pogoda na trasie')} · ${origin.name} → ${route.destination.name}`
+    : tr('Trip Weather · Add a saved destination', 'Pogoda na trasie · Dodaj zapisane miasto');
+  drawFittedText(
+    ctx,
+    headTitle,
+    pad + clamp(m.u(16), 12, 20),
+    top + headerH * 0.5 + m.sp(15, 13) * 0.34,
+    700,
+    m.sp(16, 13.5),
+    '"Outfit", sans-serif',
+    contentW * 0.62,
+    12
+  );
+
+  if (route) {
+    const hPart = Math.floor(route.etaMinutes / 60);
+    const mPart = route.etaMinutes % 60;
+    const etaStr = hPart > 0 ? `${hPart}h ${mPart}m` : `${mPart}m`;
+    const meta = `${formatDistance(route.distanceKm, units)} · ~${etaStr} · ${bearingToCompass(route.bearingDeg)}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = palette.rainAccent;
+    drawFittedText(
+      ctx,
+      meta,
+      pad + contentW - clamp(m.u(16), 12, 20),
+      top + headerH * 0.5 + m.sp(13, 11.5) * 0.34,
+      600,
+      m.sp(13.5, 11.5),
+      '"JetBrains Mono", monospace',
+      contentW * 0.34,
+      10.5
+    );
+  }
+
+  if (!route) return;
+
+  // 3-stop waypoint cards
+  const gap = clamp(m.u(10), 7, 14);
+  const footerH = clamp(m.u(42), 34, 50);
+  const cardsTop = top + headerH + gap;
+  const cardsH = Math.max(120, contentH - headerH - footerH - gap * 2);
+  const cardW = (contentW - gap * 2) / 3;
+  const cardR = clamp(m.u(20), 14, 24);
+
+  route.stops.forEach((stop, idx) => {
+    const x = pad + idx * (cardW + gap);
+    drawSurfaceCard(ctx, x, cardsTop, cardW, cardsH, cardR, palette);
+
+    const innerPad = clamp(m.u(14), 10, 18);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.rainAccent;
+    drawFittedText(
+      ctx,
+      `${stop.stageLabel.toUpperCase()} · ${stop.etaLabel}`,
+      x + innerPad,
+      cardsTop + innerPad + m.sp(11, 10),
+      700,
+      m.sp(11.5, 10.5),
+      '"JetBrains Mono", monospace',
+      cardW - innerPad * 2,
+      9.5
+    );
+
+    ctx.fillStyle = palette.textPrimary;
+    drawFittedText(
+      ctx,
+      stop.placeName,
+      x + innerPad,
+      cardsTop + innerPad + m.sp(31, 27),
+      700,
+      m.sp(17, 14),
+      '"Outfit", sans-serif',
+      cardW - innerPad * 2,
+      12
+    );
+
+    const midY = cardsTop + cardsH * 0.54;
+    drawWeatherGlyph(
+      ctx,
+      x + innerPad + clamp(m.u(24), 18, 30),
+      midY,
+      clamp(m.u(46), 34, 56),
+      stop.condition,
+      !palette.isDark,
+      true
+    );
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = palette.textPrimary;
+    drawFittedText(
+      ctx,
+      formatTemp(stop.tempC, units),
+      x + cardW - innerPad,
+      midY + m.sp(26, 22) * 0.34,
+      700,
+      m.sp(32, 24),
+      '"Outfit", sans-serif',
+      cardW * 0.52,
+      18
+    );
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.textDetail;
+    drawFittedText(
+      ctx,
+      `${tr('Rain', 'Opady')} ${stop.rainChance}% · ${formatRainRate(stop.rainMmH, units)}`,
+      x + innerPad,
+      cardsTop + cardsH - innerPad - m.sp(19, 16),
+      600,
+      m.sp(12.5, 11),
+      '"Outfit", sans-serif',
+      cardW - innerPad * 2,
+      10
+    );
+
+    ctx.fillStyle =
+      stop.roadCondition === 'Icy' || stop.roadCondition === 'Snowy'
+        ? palette.warnStatus
+        : palette.textSecondary;
+    drawFittedText(
+      ctx,
+      `${tr('Road', 'Droga')}: ${translateRoadCondition(stop.roadCondition)} · ${formatSpeed(stop.windKmh, units)}`,
+      x + innerPad,
+      cardsTop + cardsH - innerPad,
+      600,
+      m.sp(12, 10.5),
+      '"Outfit", sans-serif',
+      cardW - innerPad * 2,
+      10
+    );
+  });
+
+  // Bottom corridor summary + saved destinations hint
+  const footerTop = cardsTop + cardsH + gap;
+  drawSurfaceCard(ctx, pad, footerTop, contentW, footerH, clamp(m.u(14), 10, 18), palette);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.advisoryText;
+  const destCountNote =
+    destinations.length > 1 ? ` · ◀ / ▶ (${destinations.length})` : '';
+  drawFittedText(
+    ctx,
+    `${route.summaryText}${destCountNote}`,
+    pad + clamp(m.u(16), 12, 20),
+    footerTop + footerH * 0.5 + m.sp(13, 11.5) * 0.34,
+    600,
+    m.sp(13.5, 11.5),
+    '"Outfit", sans-serif',
+    contentW - clamp(m.u(32), 24, 40),
+    10.5
+  );
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawRainOutlookDashboard 1:1 on HTML5 Canvas */

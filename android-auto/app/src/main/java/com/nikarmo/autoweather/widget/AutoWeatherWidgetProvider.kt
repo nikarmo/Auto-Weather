@@ -115,12 +115,30 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             return "${city.pressureHpa} hPa $arrow"
         }
 
+        internal fun applyWidgetBackgroundOpacity(views: RemoteViews) {
+            val pct = MockWeatherRepository.widgetOpacityPercent.value.coerceIn(25, 100)
+            val alpha255 = ((pct / 100.0) * 255.0).toInt().coerceIn(55, 255)
+            views.setInt(R.id.widget_bg_layer, "setImageAlpha", alpha255)
+        }
+
+        internal fun applyImgwBadge(views: RemoteViews, city: WeatherCityData) {
+            val topImgw = city.imgwWarnings.maxByOrNull { it.level }
+            if (topImgw != null) {
+                views.setTextViewText(R.id.widget_imgw_badge, "IMGW ${topImgw.level}°")
+                views.setViewVisibility(R.id.widget_imgw_badge, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_imgw_badge, View.GONE)
+            }
+        }
+
         private fun buildRemoteViews(
             context: Context,
             city: WeatherCityData,
             units: UnitSystem,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather)
+            applyWidgetBackgroundOpacity(views)
+            applyImgwBadge(views, city)
 
             // City + cleaned region + barometric pressure with trend
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
@@ -164,7 +182,8 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             // Air Quality + updated time
             val aq = city.airQuality
             val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-            views.setTextViewText(R.id.widget_updated, timeFmt.format(Date()))
+            val stampMs = if (city.lastUpdatedMs > 0L) city.lastUpdatedMs else System.currentTimeMillis()
+            views.setTextViewText(R.id.widget_updated, timeFmt.format(Date(stampMs)))
             if (aq != null) {
                 val aqLabel = if (AppStrings.isPolish) aq.labelPl else aq.labelEn
                 val aqPrefix = AppStrings.tr("Air", "Powietrze")

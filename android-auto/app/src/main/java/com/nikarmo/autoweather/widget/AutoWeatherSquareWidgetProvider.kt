@@ -54,6 +54,8 @@ class AutoWeatherSquareWidgetProvider : AppWidgetProvider() {
             units: UnitSystem,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_square)
+            AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
+            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
             views.setTextViewText(R.id.widget_square_city, "$titlePrefix${city.name}")

@@ -180,6 +180,12 @@ private fun OneUiMobileApp(
     val backgroundAlertsEnabled by MockWeatherRepository.backgroundAlertsEnabled.collectAsState()
     val inDriveVoiceAlertsEnabled by MockWeatherRepository.inDriveVoiceAlertsEnabled.collectAsState()
     val dynamicCieloColorsEnabled by MockWeatherRepository.dynamicCieloColorsEnabled.collectAsState()
+    val widgetOpacityPercent by MockWeatherRepository.widgetOpacityPercent.collectAsState()
+    val morningFrostAlertEnabled by MockWeatherRepository.morningFrostAlertEnabled.collectAsState()
+    val morningFrostAlertHour by MockWeatherRepository.morningFrostAlertHour.collectAsState()
+    val routeDestinationId by MockWeatherRepository.routeDestinationId.collectAsState()
+    val routeWeather by MockWeatherRepository.routeWeather.collectAsState()
+    val isLoadingRoute by MockWeatherRepository.isLoadingRoute.collectAsState()
     val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
     val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
@@ -276,6 +282,23 @@ private fun OneUiMobileApp(
             }
         }
         MockWeatherRepository.setBackgroundAlertsEnabled(true, context)
+    }
+
+    fun handleToggleMorningFrostAlert(enabled: Boolean) {
+        if (!enabled) {
+            MockWeatherRepository.setMorningFrostAlertEnabled(false, context)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        MockWeatherRepository.setMorningFrostAlertEnabled(true, context)
     }
 
     val tabSubtitle = when (activeTab) {
@@ -488,10 +511,15 @@ private fun OneUiMobileApp(
             when (activeTab) {
                 MobileTab.NOW -> MobileNowTab(
                     city = activeCity,
+                    cities = cities,
                     units = units,
                     provider = provider,
                     palette = palette,
                     radarBundle = radarBundle,
+                    routeDestinationId = routeDestinationId,
+                    routeWeather = routeWeather,
+                    isLoadingRoute = isLoadingRoute,
+                    onSelectRouteDestination = { MockWeatherRepository.selectRouteDestination(it) },
                     onOpenTab = { target -> activeTab = target },
                 )
                 MobileTab.RADAR -> MobileRadarTab(
@@ -521,6 +549,9 @@ private fun OneUiMobileApp(
                     backgroundAlertsEnabled = backgroundAlertsEnabled,
                     inDriveVoiceAlertsEnabled = inDriveVoiceAlertsEnabled,
                     dynamicCieloColorsEnabled = dynamicCieloColorsEnabled,
+                    widgetOpacityPercent = widgetOpacityPercent,
+                    morningFrostAlertEnabled = morningFrostAlertEnabled,
+                    morningFrostAlertHour = morningFrostAlertHour,
                     statusMessage = statusMessage,
                     placeFeedback = placeFeedback,
                     palette = palette,
@@ -531,6 +562,9 @@ private fun OneUiMobileApp(
                     onToggleBackgroundAlerts = { handleToggleBackgroundAlerts(it) },
                     onToggleInDriveVoiceAlerts = { MockWeatherRepository.setInDriveVoiceAlertsEnabled(it) },
                     onToggleDynamicCieloColors = { MockWeatherRepository.setDynamicCieloColorsEnabled(it) },
+                    onSelectWidgetOpacityPercent = { MockWeatherRepository.setWidgetOpacityPercent(it) },
+                    onToggleMorningFrostAlert = { handleToggleMorningFrostAlert(it) },
+                    onSelectMorningFrostHour = { MockWeatherRepository.setMorningFrostAlertHour(it) },
                     onSaveOwmApiKey = { MockWeatherRepository.setOpenWeatherApiKey(it) },
                     onSaveGoogleWeatherApiKey = { MockWeatherRepository.setGoogleWeatherApiKey(it) },
                     onSaveGeminiApiKey = { MockWeatherRepository.setGeminiApiKey(it) },

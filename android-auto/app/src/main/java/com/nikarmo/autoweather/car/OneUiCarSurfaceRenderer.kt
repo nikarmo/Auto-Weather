@@ -30,6 +30,7 @@ import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.MockWeatherRepository
+import com.nikarmo.autoweather.data.RouteWeatherReport
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
@@ -265,6 +266,8 @@ class OneUiCarSurfaceRenderer(
     private var cachedThemeDynamic: Boolean = true
     private val radarZoomInRect = RectF()
     private val radarZoomOutRect = RectF()
+    private val radarPlayPauseRect = RectF()
+    private val routeDestChipRects = mutableListOf<Pair<String, RectF>>()
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -282,7 +285,10 @@ class OneUiCarSurfaceRenderer(
             val delayMs = when (MockWeatherRepository.canvasMode.value) {
                 CarCanvasMode.RAIN_RADAR -> 90L
                 CarCanvasMode.ONE_UI_DASHBOARD -> 110L
-                CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.DAY_RAIN, CarCanvasMode.DAY_TEMP -> 300L
+                CarCanvasMode.RAIN_OUTLOOK,
+                CarCanvasMode.DAY_RAIN,
+                CarCanvasMode.DAY_TEMP,
+                CarCanvasMode.ROUTE_WEATHER -> 300L
             }
             if (isLoopRunning && surface != null) {
                 handler.postDelayed(this, delayMs)
@@ -465,6 +471,8 @@ class OneUiCarSurfaceRenderer(
                 val step = if (scrollAccumX > 0f) 1 else -1
                 if (isDayView) {
                     if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+                } else if (mode == CarCanvasMode.ROUTE_WEATHER) {
+                    MockWeatherRepository.cycleRouteDestination(step)
                 } else {
                     MockWeatherRepository.cycleCanvasMode(step)
                 }
@@ -484,7 +492,8 @@ class OneUiCarSurfaceRenderer(
     /**
      * Handles rotary knob rotation while in Pan Mode (clockwise > 1.0, counter-clockwise < 1.0):
      * - On Day Rain / Day Temp: rotates through the 7 days.
-     * - On other screens: rotates through all 5 weather tabs.
+     * - On Route Weather: rotates through saved destinations.
+     * - On other screens: rotates through all 6 weather tabs.
      */
     @RequiresCarApi(2)
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
@@ -504,6 +513,8 @@ class OneUiCarSurfaceRenderer(
             val step = if (scaleFactor > 1f) 1 else -1
             if (mode == CarCanvasMode.DAY_RAIN || mode == CarCanvasMode.DAY_TEMP) {
                 if (step > 0) MockWeatherRepository.nextDay() else MockWeatherRepository.previousDay()
+            } else if (mode == CarCanvasMode.ROUTE_WEATHER) {
+                MockWeatherRepository.cycleRouteDestination(step)
             } else {
                 MockWeatherRepository.cycleCanvasMode(step)
             }
@@ -514,7 +525,8 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Handles direct screen taps on the 7-day selector strip and on-screen radar zoom buttons.
+     * Handles direct screen taps on the 7-day selector strip, route destination chips,
+     * and on-screen radar Play/Pause + zoom buttons.
      */
     @RequiresCarApi(5)
     override fun onClick(x: Float, y: Float) {
@@ -522,6 +534,10 @@ class OneUiCarSurfaceRenderer(
             MockWeatherRepository.notifyCarUserInteraction()
             val mode = MockWeatherRepository.canvasMode.value
             if (mode == CarCanvasMode.RAIN_RADAR) {
+                if (!radarPlayPauseRect.isEmpty && radarPlayPauseRect.contains(x, y)) {
+                    MockWeatherRepository.toggleRadarPlayback()
+                    return
+                }
                 if (!radarZoomInRect.isEmpty && radarZoomInRect.contains(x, y)) {
                     MockWeatherRepository.adjustRadarZoom(+0.5f)
                     return
@@ -529,6 +545,16 @@ class OneUiCarSurfaceRenderer(
                 if (!radarZoomOutRect.isEmpty && radarZoomOutRect.contains(x, y)) {
                     MockWeatherRepository.adjustRadarZoom(-0.5f)
                     return
+                }
+                return
+            }
+            if (mode == CarCanvasMode.ROUTE_WEATHER) {
+                val chips = routeDestChipRects.toList()
+                for ((destId, chipRect) in chips) {
+                    if (chipRect.contains(x, y)) {
+                        MockWeatherRepository.selectRouteDestination(destId)
+                        return
+                    }
                 }
                 return
             }
@@ -1035,6 +1061,7 @@ class OneUiCarSurfaceRenderer(
                     )
                     CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, layoutRect, city, units, theme)
                     CarCanvasMode.RAIN_RADAR -> drawRainRadar(canvas, layoutRect, city, units, theme)
+                    CarCanvasMode.ROUTE_WEATHER -> drawRouteWeatherDashboard(canvas, layoutRect, city, units, theme)
                 }
 
                 val activeAlert = MockWeatherRepository.activeInDriveAlert.value
@@ -1341,7 +1368,17 @@ class OneUiCarSurfaceRenderer(
 
         val tx = rect.left + p
         val topY = rect.top + p + cityPaint.textSize * 0.85f
-        val rateStr = WeatherFormatters.formatRainRate(city.rainRateMmH, units)
+        val ageMin = if (city.lastUpdatedMs > 0L) {
+            ((System.currentTimeMillis() - city.lastUpdatedMs) / 60_000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val baseRateStr = WeatherFormatters.formatRainRate(city.rainRateMmH, units)
+        val rateStr = if (city.lastUpdatedMs > 0L && ageMin >= 2L) {
+            "${AppStrings.formatUpdatedAgo(city.lastUpdatedMs)} · $baseRateStr"
+        } else {
+            baseRateStr
+        }
         val rateW = ratePaint.measureText(rateStr) + m.u(8f)
 
         drawFittedText(canvas, city.name, tx, topY, cityPaint, (innerW - rateW).coerceAtLeast(40f), m.sp(15f, 14f))
@@ -3347,6 +3384,325 @@ class OneUiCarSurfaceRenderer(
         canvas.drawRoundRect(rect, corner, corner, stroke)
     }
 
+    /**
+     * Full-screen One UI Route / Trip Weather dashboard:
+     * Shows origin (Now), midpoint (+50% ETA), and destination (Arrival ETA) along with
+     * road conditions, rain intensity, IMGW alerts, and quick destination chips.
+     */
+    private fun drawRouteWeatherDashboard(
+        canvas: Canvas,
+        safe: RectF,
+        originCity: WeatherCityData,
+        units: UnitSystem,
+        theme: CarUiTheme,
+    ) {
+        canvas.drawColor(theme.bg)
+        routeDestChipRects.clear()
+        val m = CarMetrics(safe, dpi)
+        val pad = m.u(3f).safeCoerceIn(2f, 6f)
+        val gap = m.u(7f).safeCoerceIn(5f, 12f)
+        val corner = m.u(18f).safeCoerceIn(12f, 28f)
+
+        val left = safe.left + pad
+        val right = safe.right - pad
+        val top = m.contentTop(safe, pad)
+        val bottom = safe.bottom - pad
+        val totalW = (right - left).coerceAtLeast(160f)
+        val totalH = (bottom - top).coerceAtLeast(160f)
+
+        val report: RouteWeatherReport? = MockWeatherRepository.routeWeather.value
+        val isLoading = MockWeatherRepository.isLoadingRoute.value
+        val selectedDestId = MockWeatherRepository.routeDestinationId.value
+        val destCandidates = MockWeatherRepository.getCities().filter { it.id != originCity.id }.take(5)
+
+        // Header line (fits left of the floating top ActionStrip)
+        val headerText = if (report != null) {
+            val distTxt = WeatherFormatters.formatDistance(report.distanceKm.toDouble(), units)
+            val etaTxt = if (report.estimatedDriveMin >= 60) {
+                "${report.estimatedDriveMin / 60}h ${report.estimatedDriveMin % 60}m"
+            } else {
+                "${report.estimatedDriveMin}m"
+            }
+            "${AppStrings.tr("Trip", "Trasa")}: ${report.originName} → ${report.destinationName} · $distTxt (~$etaTxt)"
+        } else {
+            "${AppStrings.tr("Trip Weather", "Pogoda na trasie")} · ${originCity.name}"
+        }
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = m.sp(18f, 15f)
+            typeface = boldTypeface
+        }
+        val headerMaxW = (totalW - m.actionStripWidth(safe) - m.u(12f)).coerceAtLeast(120f)
+        drawFittedText(
+            canvas,
+            headerText,
+            left + m.u(4f),
+            m.headerBaseline(safe, top, headerPaint.textSize),
+            headerPaint,
+            headerMaxW,
+            m.sp(14f, 13f),
+        )
+
+        // 1. Destination Quick-Pick Strip
+        val stripH = m.u(44f).safeCoerceIn(36f, totalH * 0.16f)
+        if (destCandidates.isNotEmpty()) {
+            val chipGap = m.u(6f).safeCoerceIn(4f, 10f)
+            val chipW = (totalW - chipGap * (destCandidates.size - 1)) / destCandidates.size.toFloat()
+            val chipCorner = m.u(13f).safeCoerceIn(9f, 18f)
+            val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val chipStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.2f
+            }
+            val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = m.sp(14.5f, 12.5f)
+                typeface = boldTypeface
+                textAlign = Paint.Align.CENTER
+            }
+            destCandidates.forEachIndexed { idx, dest ->
+                val cx1 = left + idx * (chipW + chipGap)
+                val chipRect = RectF(cx1, top, cx1 + chipW, top + stripH)
+                routeDestChipRects.add(dest.id to RectF(chipRect))
+                val active = dest.id == selectedDestId
+                chipPaint.color = if (active) Color.parseColor("#2563EB") else theme.cardBg
+                chipStroke.color = if (active) Color.parseColor("#60A5FA") else theme.cardStroke
+                canvas.drawRoundRect(chipRect, chipCorner, chipCorner, chipPaint)
+                canvas.drawRoundRect(chipRect, chipCorner, chipCorner, chipStroke)
+                chipText.color = if (active) Color.WHITE else theme.textPrimary
+                val label = "→ ${dest.name}"
+                drawFittedText(
+                    canvas,
+                    label,
+                    chipRect.centerX(),
+                    chipRect.centerY() + chipText.textSize * 0.34f,
+                    chipText,
+                    chipW - m.u(12f),
+                    m.sp(11.5f, 11f),
+                )
+            }
+        }
+
+        // 2. Bottom Trip Corridor Summary Banner
+        val summaryH = m.u(52f).safeCoerceIn(42f, totalH * 0.18f)
+        val summaryRect = RectF(left, bottom - summaryH, right, bottom)
+        drawOneUiSurfaceCard(canvas, summaryRect, corner * 0.85f, theme)
+
+        val cardsTop = top + stripH + gap
+        val cardsBottom = (summaryRect.top - gap).coerceAtLeast(cardsTop + 80f)
+        val cardsH = cardsBottom - cardsTop
+
+        if (report == null) {
+            val emptyRect = RectF(left, cardsTop, right, cardsBottom)
+            drawOneUiSurfaceCard(canvas, emptyRect, corner, theme)
+            val msg = when {
+                destCandidates.isEmpty() -> AppStrings.tr(
+                    "Save another city on your phone to preview route weather.",
+                    "Zapisz kolejne miasto w telefonie, aby sprawdzić pogodę na trasie.",
+                )
+                isLoading -> AppStrings.tr(
+                    "Loading live route forecast (Start → Midpoint → Destination)…",
+                    "Pobieranie prognozy na trasie (Start → Połowa → Cel)…",
+                )
+                else -> AppStrings.tr(
+                    "Select a destination above to check weather along your trip.",
+                    "Wybierz cel powyżej, aby sprawdzić pogodę na trasie.",
+                )
+            }
+            val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.textSecondary
+                textSize = m.sp(18f, 15f)
+                typeface = boldTypeface
+                textAlign = Paint.Align.CENTER
+            }
+            drawFittedText(
+                canvas,
+                msg,
+                emptyRect.centerX(),
+                emptyRect.centerY() + msgPaint.textSize * 0.34f,
+                msgPaint,
+                emptyRect.width() - m.u(24f),
+                m.sp(13f, 12f),
+            )
+            val subMsgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.rainAccent
+                textSize = m.sp(15f, 13f)
+                typeface = boldTypeface
+            }
+            drawFittedText(
+                canvas,
+                AppStrings.tr("Use ◀ / ▶ or tap a destination chip above.", "Użyj ◀ / ▶ lub dotknij miasta docelowego powyżej."),
+                summaryRect.left + m.u(16f),
+                summaryRect.centerY() + subMsgPaint.textSize * 0.34f,
+                subMsgPaint,
+                summaryRect.width() - m.u(32f),
+                m.sp(12f, 11.5f),
+            )
+            return
+        }
+
+        // 3. Three Connected Waypoint Cards (Start -> Midpoint -> Destination)
+        val points = report.points.take(3)
+        val colCount = points.size.coerceAtLeast(1)
+        val cardGap = m.u(10f).safeCoerceIn(6f, 16f)
+        val cardW = (totalW - cardGap * (colCount - 1)) / colCount.toFloat()
+
+        // Connecting dashed corridor line behind the cards
+        if (colCount >= 2) {
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.rainAccent
+                strokeWidth = m.u(3f).coerceIn(2f, 5f)
+                pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
+            }
+            val lineY = cardsTop + cardsH * 0.5f
+            canvas.drawLine(left + cardW * 0.5f, lineY, right - cardW * 0.5f, lineY, linePaint)
+        }
+
+        val rolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = m.sp(13.5f, 12f)
+            typeface = boldTypeface
+        }
+        val etaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = m.sp(13.5f, 12f)
+            typeface = boldTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val placePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = m.sp(19f, 15.5f)
+            typeface = boldTypeface
+        }
+        val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = m.sp(38f, 30f)
+            typeface = boldTypeface
+        }
+        val condPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textSecondary
+            textSize = m.sp(14.5f, 12.5f)
+            typeface = regularTypeface
+        }
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = m.sp(14.5f, 12.5f)
+            typeface = boldTypeface
+        }
+
+        points.forEachIndexed { idx, pt ->
+            val cardLeft = left + idx * (cardW + cardGap)
+            val cardRect = RectF(cardLeft, cardsTop, cardLeft + cardW, cardsBottom)
+            drawOneUiSurfaceCard(canvas, cardRect, corner, theme)
+
+            val cp = m.u(14f).safeCoerceIn(10f, 22f)
+            val innerW = (cardW - cp * 2f).coerceAtLeast(60f)
+
+            // Top badge row: Role (Start / Midpoint / Arrival) + ETA time
+            val topBaseline = cardRect.top + cp + rolePaint.textSize * 0.85f
+            rolePaint.color = when (idx) {
+                0 -> theme.rainAccent
+                1 -> theme.warmAccent
+                else -> Color.parseColor("#34D399")
+            }
+            etaPaint.color = theme.textSecondary
+            val roleStr = AppStrings.tr(pt.roleEn, pt.rolePl).uppercase()
+            val etaStr = if (pt.etaMinutes == 0) {
+                AppStrings.nowLabel()
+            } else {
+                "${pt.etaClock} (+${pt.etaMinutes}m)"
+            }
+            val etaW = etaPaint.measureText(etaStr) + m.u(6f)
+            drawFittedText(canvas, roleStr, cardRect.left + cp, topBaseline, rolePaint, (innerW - etaW).coerceAtLeast(40f), m.sp(11f, 10.5f))
+            drawFittedText(canvas, etaStr, cardRect.right - cp, topBaseline, etaPaint, min(etaW, innerW * 0.56f), m.sp(11f, 10.5f))
+
+            // Place name
+            val placeY = topBaseline + placePaint.textSize * 1.18f
+            drawFittedText(canvas, pt.name, cardRect.left + cp, placeY, placePaint, innerW, m.sp(13.5f, 13f))
+
+            // Center row: Temp + Weather Glyph
+            val iconSize = min(cardsH * 0.30f, cardW * 0.28f).coerceIn(34f, 72f)
+            val midCenterY = placeY + (cardsBottom - placeY) * 0.36f
+            val tempStr = WeatherFormatters.formatTempShort(pt.tempC, units)
+            val tempMaxW = (innerW - iconSize - m.u(8f)).coerceAtLeast(48f)
+            drawFittedText(
+                canvas,
+                tempStr,
+                cardRect.left + cp,
+                midCenterY + tempPaint.textSize * 0.22f,
+                tempPaint,
+                tempMaxW,
+                m.sp(24f, 22f),
+            )
+            drawOneUiWeatherGlyph(
+                canvas = canvas,
+                cx = cardRect.right - cp - iconSize * 0.5f,
+                cy = midCenterY - m.u(2f),
+                size = iconSize,
+                condition = pt.condition,
+                onLightSurface = !theme.isDark,
+                isDay = originCity.isDay,
+            )
+
+            // Condition label
+            val condY = midCenterY + tempPaint.textSize * 0.62f
+            drawFittedText(
+                canvas,
+                AppStrings.conditionLabel(pt.condition, pt.conditionLabel),
+                cardRect.left + cp,
+                condY,
+                condPaint,
+                innerW,
+                m.sp(11.5f, 11f),
+            )
+
+            // Bottom road + rain + IMGW row
+            val dividerY = cardRect.bottom - cp - metaPaint.textSize * 1.45f
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.divider
+                strokeWidth = 1f
+            }
+            canvas.drawLine(cardRect.left + cp, dividerY, cardRect.right - cp, dividerY, divPaint)
+
+            val roadText = AppStrings.roadCondition(pt.roadCondition)
+            val rainText = if (pt.rainMmH >= 0.1) {
+                "${pt.rainChance}% · ${WeatherFormatters.formatRainRate(pt.rainMmH, units)}"
+            } else {
+                "${pt.rainChance}% · ${WeatherFormatters.formatSpeed(pt.windKmh, units)}"
+            }
+            val bottomLine = if (pt.imgwLevel > 0) {
+                "IMGW ${pt.imgwLevel}° · $roadText"
+            } else {
+                "$roadText · $rainText"
+            }
+            metaPaint.color = when {
+                pt.imgwLevel >= 2 || pt.roadCondition == "Icy" || pt.roadCondition == "Standing Water" -> Color.parseColor("#F87171")
+                pt.imgwLevel == 1 || pt.roadCondition == "Slushy" || pt.rainMmH >= 2.0 -> theme.warnStatus
+                pt.rainMmH >= 0.15 -> theme.rainAccent
+                else -> Color.parseColor("#34D399")
+            }
+            val metaY = cardRect.bottom - cp
+            drawFittedText(canvas, bottomLine, cardRect.left + cp, metaY, metaPaint, innerW, m.sp(11.5f, 11f))
+        }
+
+        // Fill bottom summary banner
+        val summaryText = AppStrings.tr(report.summaryEn, report.summaryPl)
+        val summaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = when {
+                report.maxImgwLevel >= 2 || report.worstRoadCondition == "Icy" || report.worstRoadCondition == "Standing Water" -> Color.parseColor("#F87171")
+                report.maxImgwLevel == 1 || report.worstRoadCondition == "Wet" || report.worstRoadCondition == "Slushy" -> theme.warnStatus
+                else -> theme.rainAccent
+            }
+            textSize = m.sp(16.5f, 14f)
+            typeface = boldTypeface
+        }
+        drawFittedText(
+            canvas,
+            summaryText,
+            summaryRect.left + m.u(16f),
+            summaryRect.centerY() + summaryPaint.textSize * 0.34f,
+            summaryPaint,
+            summaryRect.width() - m.u(32f),
+            m.sp(12.5f, 12f),
+        )
+    }
+
     private fun drawRainRadar(
         canvas: Canvas,
         safe: RectF,
@@ -3361,6 +3717,7 @@ class OneUiCarSurfaceRenderer(
         val cy = safe.centerY()
         val radius = min(safe.width(), safe.height()) * 0.46f
         val provider = MockWeatherRepository.provider.value
+        val radarPlaying = MockWeatherRepository.radarIsPlaying.value
 
         val nowForRefresh = System.currentTimeMillis()
         if (nowForRefresh - lastRadarRefreshRequestMs >= 1_500L) {
@@ -3399,7 +3756,7 @@ class OneUiCarSurfaceRenderer(
                 lastRadarBundleIdentity = bundleId
                 radarFrameIndex = 0
                 lastRadarStepMs = nowMs
-            } else if (validFrames.size > 1 && nowMs - lastRadarStepMs >= 1_450L) {
+            } else if (radarPlaying && validFrames.size > 1 && nowMs - lastRadarStepMs >= 1_450L) {
                 radarFrameIndex = (radarFrameIndex + 1) % validFrames.size
                 lastRadarStepMs = nowMs
             }
@@ -3417,8 +3774,6 @@ class OneUiCarSurfaceRenderer(
 
         if (liveBundle != null) {
             val bmp = activeRadarFrame?.bitmap ?: liveBundle.bitmap
-            // Cover the entire surface edge-to-edge (no dark borders behind floating action strips)
-            // while staying centered on the visible Coolwalk viewport (adapts cleanly next to Spotify).
             val spanX = max(cx, (surfaceWidth.toFloat() - cx)).coerceAtLeast(safe.width() * 0.5f) * 2f
             val spanY = max(cy, (surfaceHeight.toFloat() - cy)).coerceAtLeast(safe.height() * 0.5f) * 2f
             val scale = max(spanX / bmp.width.toFloat(), spanY / bmp.height.toFloat()) * visualScale
@@ -3510,7 +3865,30 @@ class OneUiCarSurfaceRenderer(
             }
         }
 
-        // Vehicle Chevron
+        // Heading-Up Driving Cone + Rotated Vehicle Chevron
+        val effectiveBearing = MockWeatherRepository.getEffectiveRadarBearingDeg()
+        val headingDeg = effectiveBearing ?: 0f
+        if (effectiveBearing != null) {
+            val coneRadius = (radius * 0.82f).coerceAtLeast(48f)
+            val coneRect = RectF(cx - coneRadius, cy - coneRadius, cx + coneRadius, cy + coneRadius)
+            val conePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx,
+                    cy,
+                    coneRadius,
+                    intArrayOf(
+                        Color.argb(95, 56, 189, 248),
+                        Color.argb(42, 37, 99, 235),
+                        Color.argb(0, 37, 99, 235),
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            val startAngle = headingDeg - 90f - 24f
+            canvas.drawArc(coneRect, startAngle, 48f, true, conePaint)
+        }
+
         val discBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.vehicleDiscBg }
         val discRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#2563EB")
@@ -3521,6 +3899,8 @@ class OneUiCarSurfaceRenderer(
         val r = m.u(14f).coerceIn(11f, 32f)
         canvas.drawCircle(cx, cy, r, discBg)
         canvas.drawCircle(cx, cy, r, discRing)
+        canvas.save()
+        canvas.rotate(headingDeg, cx, cy)
         val chevron = Path().apply {
             moveTo(cx, cy - r * 0.52f)
             lineTo(cx + r * 0.42f, cy + r * 0.38f)
@@ -3529,6 +3909,7 @@ class OneUiCarSurfaceRenderer(
             close()
         }
         canvas.drawPath(chevron, arrowPaint)
+        canvas.restore()
 
         // Floating One UI Radar HUD Card anchored inside visibleArea (adapts to Coolwalk split-screen)
         val hudPad = m.u(8f).coerceIn(6f, 18f)
@@ -3639,10 +4020,22 @@ class OneUiCarSurfaceRenderer(
             }
         }
 
-        // Compact range badge + touchable +/- zoom buttons on the right when MapActionStrip is hidden
+        // Compact range + heading corridor badge above left of HUD
         val rangeKm = ((40075.0 * cos(city.lat * PI / 180.0) / 2.0.pow(mapZoom.toDouble())) * 0.76)
             .coerceIn(15.0, 700.0)
-        val rangeLabel = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(rangeKm, units)}"
+        val rangePart = "${AppStrings.tr("Range", "Zasięg")}: ${WeatherFormatters.formatDistance(rangeKm, units)}"
+        val rangeLabel = if (effectiveBearing != null) {
+            val compass = AppStrings.bearingToCompass(effectiveBearing)
+            val incomingSlot = city.nowcast60m.firstOrNull { it.minuteOffset > 0 && it.mmPerHour >= 0.4 }
+            val aheadStatus = when {
+                city.rainRateMmH >= 0.3 -> AppStrings.tr("Rain on route", "Opady na kursie")
+                incomingSlot != null -> AppStrings.tr("Rain ~${incomingSlot.minuteOffset}m", "Deszcz ~${incomingSlot.minuteOffset}m")
+                else -> AppStrings.tr("Clear ahead", "Czysto przed Tobą")
+            }
+            "${AppStrings.tr("Heading", "Kurs")} $compass · $aheadStatus · $rangePart"
+        } else {
+            rangePart
+        }
         val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
             textSize = m.sp(14.5f, 12.5f)
@@ -3650,7 +4043,8 @@ class OneUiCarSurfaceRenderer(
         }
         val rangePadX = m.u(12f).coerceIn(8f, 20f)
         val rangeH = m.u(30f).coerceIn(24f, 44f)
-        val rangeW = rangePaint.measureText(rangeLabel) + rangePadX * 2f
+        val maxRangeW = (hudRect.width() * 0.58f).coerceAtLeast(120f)
+        val rangeW = min(rangePaint.measureText(rangeLabel) + rangePadX * 2f, maxRangeW)
         val rangeRect = RectF(
             hudRect.left,
             hudRect.top - m.u(8f).coerceIn(5f, 14f) - rangeH,
@@ -3659,19 +4053,29 @@ class OneUiCarSurfaceRenderer(
         )
         canvas.drawRoundRect(rangeRect, rangeH * 0.5f, rangeH * 0.5f, hudBg)
         canvas.drawRoundRect(rangeRect, rangeH * 0.5f, rangeH * 0.5f, hudBorder)
-        canvas.drawText(
+        drawFittedText(
+            canvas,
             rangeLabel,
             rangeRect.left + rangePadX,
             rangeRect.centerY() + rangePaint.textSize * 0.35f,
             rangePaint,
+            rangeW - rangePadX * 2f,
+            m.sp(11.5f, 11f),
         )
 
+        // Touchable Play/Pause + +/- zoom buttons on the right when MapActionStrip is hidden
         if (!MockWeatherRepository.isMapActionStripVisible) {
             val btnSize = m.u(44f).coerceIn(36f, 64f)
             val btnGap = m.u(8f).coerceIn(6f, 14f)
             val btnRight = hudRect.right
             val btnBottom = hudRect.top - m.u(10f).coerceIn(6f, 16f)
-            radarZoomOutRect.set(btnRight - btnSize, btnBottom - btnSize, btnRight, btnBottom)
+            radarPlayPauseRect.set(btnRight - btnSize, btnBottom - btnSize, btnRight, btnBottom)
+            radarZoomOutRect.set(
+                btnRight - btnSize,
+                radarPlayPauseRect.top - btnGap - btnSize,
+                btnRight,
+                radarPlayPauseRect.top - btnGap,
+            )
             radarZoomInRect.set(
                 btnRight - btnSize,
                 radarZoomOutRect.top - btnGap - btnSize,
@@ -3701,9 +4105,37 @@ class OneUiCarSurfaceRenderer(
                 radarZoomOutRect.centerY() + btnTextPaint.textSize * 0.34f,
                 btnTextPaint,
             )
+
+            // Play/Pause button
+            val playFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (radarPlaying) theme.hudBg else Color.parseColor("#2563EB")
+            }
+            canvas.drawRoundRect(radarPlayPauseRect, btnCorner, btnCorner, playFill)
+            canvas.drawRoundRect(radarPlayPauseRect, btnCorner, btnCorner, hudBorder)
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (radarPlaying) theme.rainAccent else Color.WHITE
+            }
+            val pcx = radarPlayPauseRect.centerX()
+            val pcy = radarPlayPauseRect.centerY()
+            val iconR = btnSize * 0.22f
+            if (radarPlaying) {
+                val barW = iconR * 0.45f
+                val gapBar = iconR * 0.42f
+                canvas.drawRoundRect(RectF(pcx - gapBar - barW, pcy - iconR, pcx - gapBar, pcy + iconR), 3f, 3f, iconPaint)
+                canvas.drawRoundRect(RectF(pcx + gapBar, pcy - iconR, pcx + gapBar + barW, pcy + iconR), 3f, 3f, iconPaint)
+            } else {
+                val tri = Path().apply {
+                    moveTo(pcx - iconR * 0.65f, pcy - iconR)
+                    lineTo(pcx + iconR * 0.95f, pcy)
+                    lineTo(pcx - iconR * 0.65f, pcy + iconR)
+                    close()
+                }
+                canvas.drawPath(tri, iconPaint)
+            }
         } else {
             radarZoomInRect.setEmpty()
             radarZoomOutRect.setEmpty()
+            radarPlayPauseRect.setEmpty()
         }
     }
 

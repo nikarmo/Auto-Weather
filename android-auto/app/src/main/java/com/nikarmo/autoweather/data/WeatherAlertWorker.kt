@@ -22,6 +22,7 @@ import com.nikarmo.autoweather.MainActivity
 import com.nikarmo.autoweather.R
 import com.nikarmo.autoweather.widget.AutoWeatherWidgetProvider
 import java.text.Normalizer
+import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -68,8 +69,10 @@ object WeatherAlertNotifier {
     private const val PREFS_NAME = "oneui_auto_weather_alerts"
     private const val KEY_NOTIFIED_IMGW_IDS = "notified_imgw_ids"
     private const val KEY_LAST_RAIN_ALERT_MS = "last_rain_alert_ms"
+    private const val KEY_LAST_FROST_ALERT_DATE = "last_frost_alert_date"
     private const val CHANNEL_IMGW = "alerts_imgw"
     private const val CHANNEL_RAIN = "alerts_rain"
+    private const val CHANNEL_FROST = "alerts_frost"
     private const val RAIN_ALERT_COOLDOWN_MS = 90L * 60_000L
 
     fun canPostNotifications(context: Context): Boolean {
@@ -105,8 +108,19 @@ object WeatherAlertNotifier {
                 "Powiadomienia o deszczu lub śniegu spodziewanym w ciągu 15–20 minut",
             )
         }
+        val frostChannel = NotificationChannel(
+            CHANNEL_FROST,
+            AppStrings.tr("Morning Frost & Black Ice", "Poranny szron i gołoledź"),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = AppStrings.tr(
+                "Early-morning defrost and black-ice commute heads-up when roads drop near freezing",
+                "Poranne ostrzeżenie o oszronionych szybach i ryzyku gołoledzi przy temperaturach blisko 0°C",
+            )
+        }
         mgr.createNotificationChannel(imgwChannel)
         mgr.createNotificationChannel(rainChannel)
+        mgr.createNotificationChannel(frostChannel)
     }
 
     private fun createLaunchPendingIntent(context: Context, requestCode: Int): PendingIntent {
@@ -277,6 +291,87 @@ object WeatherAlertNotifier {
             }
         }
     }
+
+    /**
+     * Evaluates morning windshield frost / black-ice risk once per day around the user's
+     * configured commute hour (default 06:00).
+     */
+    fun evaluateMorningFrostAlert(
+        context: Context,
+        city: WeatherCityData,
+        units: UnitSystem,
+        preferredHour: Int,
+    ) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val cal = Calendar.getInstance()
+        val currentHour = cal.get(Calendar.HOUR_OF_DAY)
+        val minWindow = (preferredHour - 1).coerceAtLeast(4)
+        val maxWindow = (preferredHour + 2).coerceAtMost(10)
+        if (currentHour !in minWindow..maxWindow) return
+
+        val todayKey = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (sp.getString(KEY_LAST_FROST_ALERT_DATE, null) == todayKey) return
+
+        val today = city.daily.firstOrNull()
+        val morningSlotTemp = today?.dayTempSlots?.firstOrNull { it.hourLabel == "06:00" }?.tempC
+        val morningTemp = minOf(city.tempC, morningSlotTemp ?: city.lowC)
+        val dewGap = city.tempC - city.dewPointC
+        val dampRoadOrAir = city.humidity >= 80 ||
+            dewGap <= 2 ||
+            city.rainRateMmH >= 0.1 ||
+            city.roadCondition != "Dry" ||
+            (today?.rainTotalMm ?: 0.0) >= 0.3
+
+        val isFrostOrIceRisk = morningTemp <= 0 || (morningTemp <= 2 && dampRoadOrAir)
+        if (!isFrostOrIceRisk) return
+
+        val tempStr = WeatherFormatters.formatTemp(morningTemp, units)
+        val isBlackIce = morningTemp <= 1 && (city.roadCondition == "Wet" || city.roadCondition == "Damp" || city.roadCondition == "Icy" || city.roadCondition == "Slushy" || city.humidity >= 85)
+        val title = if (isBlackIce) {
+            AppStrings.tr(
+                "Morning Black-Ice Risk · $tempStr (${city.name})",
+                "Poranne ryzyko gołoledzi · $tempStr (${city.name})",
+            )
+        } else {
+            AppStrings.tr(
+                "Morning Frost · $tempStr (${city.name})",
+                "Poranny szron · $tempStr (${city.name})",
+            )
+        }
+        val body = if (isBlackIce) {
+            AppStrings.tr(
+                "Allow extra defrost time and watch bridges & ramps. Road: ${AppStrings.roadCondition(city.roadCondition)}, humidity ${city.humidity}%.",
+                "Zaplanuj czas na odmrożenie szyb i uważaj na mostach oraz wiaduktach. Droga: ${AppStrings.roadCondition(city.roadCondition)}, wilgotność ${city.humidity}%.",
+            )
+        } else {
+            AppStrings.tr(
+                "Expect frosted windshields before your commute. Morning low near $tempStr with ${city.humidity}% humidity.",
+                "Możliwe oszronione szyby przed wyjazdem. Poranne minimum ok. $tempStr przy wilgotności ${city.humidity}%.",
+            )
+        }
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_FROST)
+            .setSmallIcon(R.drawable.ic_notif_ice)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(createLaunchPendingIntent(context, 2301))
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(3950, notif)
+            sp.edit().putString(KEY_LAST_FROST_ALERT_DATE, todayKey).apply()
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
 }
 
 class WeatherAlertWorker(
@@ -290,12 +385,23 @@ class WeatherAlertWorker(
             MockWeatherRepository.init(ctx)
             val updated = MockWeatherRepository.refreshActiveCitySync(ctx)
             AutoWeatherWidgetProvider.updateAllWidgets(ctx)
-            if (updated != null && MockWeatherRepository.backgroundAlertsEnabled.value) {
-                WeatherAlertNotifier.evaluateAndNotify(
-                    context = ctx,
-                    city = updated,
-                    units = MockWeatherRepository.units.value,
-                )
+            if (updated != null) {
+                val units = MockWeatherRepository.units.value
+                if (MockWeatherRepository.backgroundAlertsEnabled.value) {
+                    WeatherAlertNotifier.evaluateAndNotify(
+                        context = ctx,
+                        city = updated,
+                        units = units,
+                    )
+                }
+                if (MockWeatherRepository.morningFrostAlertEnabled.value) {
+                    WeatherAlertNotifier.evaluateMorningFrostAlert(
+                        context = ctx,
+                        city = updated,
+                        units = units,
+                        preferredHour = MockWeatherRepository.morningFrostAlertHour.value,
+                    )
+                }
             }
             Result.success()
         } catch (_: Throwable) {

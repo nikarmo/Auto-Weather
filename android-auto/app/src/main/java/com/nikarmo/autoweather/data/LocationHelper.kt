@@ -301,18 +301,30 @@ object LocationHelper {
 
     private val drivingLock = Any()
     private var drivingLocationListener: LocationListener? = null
+    private var lastDrivingBearingLat: Double = Double.NaN
+    private var lastDrivingBearingLng: Double = Double.NaN
+
+    private fun computeBearingDeg(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLambda = Math.toRadians(lng2 - lng1)
+        val y = kotlin.math.sin(dLambda) * kotlin.math.cos(phi2)
+        val x = kotlin.math.cos(phi1) * kotlin.math.sin(phi2) -
+            kotlin.math.sin(phi1) * kotlin.math.cos(phi2) * kotlin.math.cos(dLambda)
+        return (((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0)).toFloat()
+    }
 
     /**
      * Passively listens for vehicle movement while Android Auto is active so the app can
-     * automatically re-geocode and refresh weather, IMGW warnings, air quality, and radar
-     * when the driver travels into a new area.
+     * automatically re-geocode and refresh weather, IMGW warnings, air quality, radar,
+     * and live heading-up bearing when the driver travels into a new area.
      */
     @SuppressLint("MissingPermission")
     fun startDrivingLocationUpdates(
         context: Context,
-        minTimeMs: Long = 120_000L,
-        minDistanceM: Float = 5_000f,
-        onLocation: (Double, Double) -> Unit,
+        minTimeMs: Long = 30_000L,
+        minDistanceM: Float = 250f,
+        onLocation: (Double, Double, Float?, Float?) -> Unit,
     ) {
         val appCtx = context.applicationContext
         if (!hasLocationPermission(appCtx)) return
@@ -330,13 +342,40 @@ object LocationHelper {
         if (candidateProviders.isEmpty()) return
 
         synchronized(drivingLock) {
-            drivingLocationListener?.let { prev ->
-                mainHandler.post { runCatching { manager.removeUpdates(prev) } }
+            val prevListener = drivingLocationListener
+            if (prevListener != null) {
+                mainHandler.post { runCatching { manager.removeUpdates(prevListener) } }
             }
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     if (isValidLocation(location)) {
-                        onLocation(location.latitude, location.longitude)
+                        val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else null
+                        var bearing: Float? = if (location.hasBearing() && (!location.hasSpeed() || location.speed >= 2.2f)) {
+                            location.bearing
+                        } else {
+                            null
+                        }
+                        if (bearing == null && lastDrivingBearingLat.isFinite() && lastDrivingBearingLng.isFinite()) {
+                            val results = FloatArray(1)
+                            Location.distanceBetween(
+                                lastDrivingBearingLat,
+                                lastDrivingBearingLng,
+                                location.latitude,
+                                location.longitude,
+                                results,
+                            )
+                            if (results[0] >= 200f) {
+                                bearing = computeBearingDeg(
+                                    lastDrivingBearingLat,
+                                    lastDrivingBearingLng,
+                                    location.latitude,
+                                    location.longitude,
+                                )
+                            }
+                        }
+                        lastDrivingBearingLat = location.latitude
+                        lastDrivingBearingLng = location.longitude
+                        onLocation(location.latitude, location.longitude, bearing, speedKmh)
                     }
                 }
 

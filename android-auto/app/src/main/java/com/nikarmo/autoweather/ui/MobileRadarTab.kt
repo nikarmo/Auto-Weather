@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -81,9 +82,12 @@ fun MobileRadarTab(
     var offsetMinutes by remember(city.id) { mutableFloatStateOf(-30f) }
     var isPlaying by remember { mutableStateOf(true) }
     val mapZoom by MockWeatherRepository.radarZoom.collectAsState()
+    val vehicleBearingDeg by MockWeatherRepository.vehicleBearingDeg.collectAsState()
+    val routeDestId by MockWeatherRepository.routeDestinationId.collectAsState()
     var panOffset by remember(city.id) { mutableStateOf(Offset.Zero) }
     var showWind by remember { mutableStateOf(true) }
     var showRings by remember { mutableStateOf(true) }
+    var showHeadingCone by remember { mutableStateOf(true) }
     var showImgwGrsMap by remember(provider) { mutableStateOf(false) }
     var imgwGrsBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var imgwGrsLabel by remember { mutableStateOf<String?>(null) }
@@ -163,6 +167,12 @@ fun MobileRadarTab(
         offsetLabel
     }
     val windDeg = compassToDegrees(city.windDirection)
+    val effectiveBearing = remember(vehicleBearingDeg, routeDestId, city.id) {
+        MockWeatherRepository.getEffectiveRadarBearingDeg()
+    }
+    val incomingRainSlot = remember(city.nowcast60m) {
+        city.nowcast60m.firstOrNull { it.minuteOffset > 0 && it.mmPerHour >= 0.4 }
+    }
 
     Column(
         modifier = Modifier
@@ -213,6 +223,12 @@ fun MobileRadarTab(
                             onClick = { showImgwGrsMap = !showImgwGrsMap },
                         )
                     }
+                    RadarToggleChip(
+                        label = AppStrings.tr("Heading", "Kurs"),
+                        active = showHeadingCone,
+                        palette = palette,
+                        onClick = { showHeadingCone = !showHeadingCone },
+                    )
                     RadarToggleChip(
                         label = AppStrings.tr("Wind", "Wiatr"),
                         active = showWind,
@@ -386,26 +402,45 @@ fun MobileRadarTab(
                         }
                     }
 
-                    // Vehicle Heading Cone + GPS Chevron Disc
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0x4D3B82F6), Color(0x003B82F6)),
-                            center = Offset(cx, cy),
+                    // Vehicle Heading Cone + Rotated GPS Chevron Disc
+                    val headingDeg = effectiveBearing ?: 0f
+                    if (showHeadingCone && effectiveBearing != null) {
+                        val coneR = (baseScale * 0.78f).coerceIn(72f, 220f)
+                        drawArc(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x5A38BDF8), Color(0x282563EB), Color(0x002563EB)),
+                                center = Offset(cx, cy),
+                                radius = coneR,
+                            ),
+                            startAngle = headingDeg - 90f - 24f,
+                            sweepAngle = 48f,
+                            useCenter = true,
+                            topLeft = Offset(cx - coneR, cy - coneR),
+                            size = androidx.compose.ui.geometry.Size(coneR * 2f, coneR * 2f),
+                        )
+                    } else {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x4D3B82F6), Color(0x003B82F6)),
+                                center = Offset(cx, cy),
+                                radius = 56f,
+                            ),
                             radius = 56f,
-                        ),
-                        radius = 56f,
-                        center = Offset(cx, cy),
-                    )
+                            center = Offset(cx, cy),
+                        )
+                    }
                     drawCircle(if (palette.isDark) Color(0xFF0B0E14) else Color.White, radius = 17f, center = Offset(cx, cy))
                     drawCircle(Color(0xFF3B82F6), radius = 17f, center = Offset(cx, cy), style = Stroke(4f))
-                    val navArrow = Path().apply {
-                        moveTo(cx, cy - 9f)
-                        lineTo(cx + 7f, cy + 7f)
-                        lineTo(cx, cy + 3.5f)
-                        lineTo(cx - 7f, cy + 7f)
-                        close()
+                    rotate(degrees = if (showHeadingCone) headingDeg else 0f, pivot = Offset(cx, cy)) {
+                        val navArrow = Path().apply {
+                            moveTo(cx, cy - 9f)
+                            lineTo(cx + 7f, cy + 7f)
+                            lineTo(cx, cy + 3.5f)
+                            lineTo(cx - 7f, cy + 7f)
+                            close()
+                        }
+                        drawPath(navArrow, color = Color(0xFF3B82F6))
                     }
-                    drawPath(navArrow, color = Color(0xFF3B82F6))
                     }
                 }
 
@@ -462,6 +497,27 @@ fun MobileRadarTab(
                         fontSize = 11.sp,
                         color = palette.textSecondary,
                     )
+                    if (effectiveBearing != null) {
+                        val compass = AppStrings.bearingToCompass(effectiveBearing)
+                        val aheadTxt = when {
+                            city.rainRateMmH >= 0.3 -> AppStrings.tr("Rain on route", "Opady na kursie")
+                            incomingRainSlot != null -> AppStrings.tr("Rain ~${incomingRainSlot.minuteOffset} min", "Deszcz ~${incomingRainSlot.minuteOffset} min")
+                            else -> AppStrings.tr("Clear ahead", "Czysto przed Tobą")
+                        }
+                        Text(
+                            text = "${AppStrings.tr("Heading", "Kurs")} $compass · $aheadTxt",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (city.rainRateMmH >= 0.3 || incomingRainSlot != null) palette.accentAmber else Color(0xFF34D399),
+                        )
+                    } else if (incomingRainSlot != null) {
+                        Text(
+                            text = AppStrings.tr("Rain arriving ~${incomingRainSlot.minuteOffset} min", "Deszcz za ~${incomingRainSlot.minuteOffset} min"),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentAmber,
+                        )
+                    }
                     if (activeFrame != null) {
                         Text(
                             text = "${AppStrings.tr("Frame", "Klatka")}: $activeFrameSubtitle",
@@ -550,8 +606,27 @@ fun MobileRadarTab(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val stepDelta = if (validFrames.size > 1) 120f / (validFrames.size - 1).toFloat() else 10f
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.slotBg)
+                            .clickable {
+                                isPlaying = false
+                                offsetMinutes = (offsetMinutes - stepDelta).coerceAtLeast(-30f)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "◀",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -561,6 +636,24 @@ fun MobileRadarTab(
                         contentAlignment = Alignment.Center,
                     ) {
                         PlayPauseIcon(isPlaying = isPlaying, color = Color.White, size = 18.dp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.slotBg)
+                            .clickable {
+                                isPlaying = false
+                                offsetMinutes = (offsetMinutes + stepDelta).coerceAtMost(90f)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "▶",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                        )
                     }
 
                     Column(modifier = Modifier.weight(1f)) {

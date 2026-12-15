@@ -9,6 +9,8 @@ import {
   LocateFixed,
   ArrowUpToLine,
   Car,
+  Snowflake,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import {
@@ -34,6 +36,9 @@ interface LocationsViewProps {
   isLocating: boolean;
   forceGpsOnStart: boolean;
   gpsRefreshIntervalMin: number;
+  widgetOpacityPercent: number;
+  morningFrostEnabled: boolean;
+  morningFrostHour: number;
   onSelectCity: (cityId: string) => void;
   onAddCity: (city: WeatherCityData, options?: { selectImmediately?: boolean }) => void;
   onRemoveCity: (cityId: string) => void;
@@ -41,9 +46,14 @@ interface LocationsViewProps {
   onUseCurrentLocation: () => void;
   onToggleForceGpsOnStart: (enabled: boolean) => void;
   onSelectGpsIntervalMin: (minutes: number) => void;
+  onSelectWidgetOpacity: (percent: number) => void;
+  onToggleMorningFrost: (enabled: boolean) => void;
+  onSelectMorningFrostHour: (hour: number) => void;
 }
 
 const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
+const WIDGET_OPACITY_OPTIONS = [100, 85, 65, 45, 25] as const;
+const FROST_HOUR_OPTIONS = [5, 6, 7, 8] as const;
 
 export function LocationsView({
   cities,
@@ -53,6 +63,9 @@ export function LocationsView({
   isLocating,
   forceGpsOnStart,
   gpsRefreshIntervalMin,
+  widgetOpacityPercent,
+  morningFrostEnabled,
+  morningFrostHour,
   onSelectCity,
   onAddCity,
   onRemoveCity,
@@ -60,6 +73,9 @@ export function LocationsView({
   onUseCurrentLocation,
   onToggleForceGpsOnStart,
   onSelectGpsIntervalMin,
+  onSelectWidgetOpacity,
+  onToggleMorningFrost,
+  onSelectMorningFrostHour,
 }: LocationsViewProps) {
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -242,6 +258,118 @@ export function LocationsView({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Morning Frost Alert & Home Widget Opacity Controls */}
+      <section
+        aria-label={tr('Commute Alerts & Home Widgets', 'Alerty dojazdowe i widżety')}
+        className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+      >
+        {/* Morning Frost & Black-Ice Commute Alert */}
+        <div className="bg-white dark:bg-[#151A23] rounded-[26px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex flex-col justify-between gap-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-[14px] bg-sky-500/12 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Snowflake className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                  {tr('Morning Frost & Black-Ice Alert', 'Poranny alert szronu i gołoledzi')}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {tr(
+                    'Daily commute check for freezing temperatures (≤ 1°C), windshield frost, or icy roads.',
+                    'Codzienne sprawdzenie ryzyka szronu szyb, mrozu (≤ 1°C) lub śliskich dróg przed wyjazdem.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={morningFrostEnabled}
+              onClick={() => onToggleMorningFrost(!morningFrostEnabled)}
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 cursor-pointer ${
+                morningFrostEnabled
+                  ? 'bg-blue-600 justify-end'
+                  : 'bg-slate-200 dark:bg-white/15 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {tr('Check hour:', 'Godzina sprawdzania:')}
+            </span>
+            <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+              {FROST_HOUR_OPTIONS.map((hour) => {
+                const selected = hour === morningFrostHour;
+                return (
+                  <button
+                    key={hour}
+                    type="button"
+                    disabled={!morningFrostEnabled}
+                    onClick={() => onSelectMorningFrostHour(hour)}
+                    className={`min-h-[32px] px-2.5 rounded-[9px] text-xs font-mono font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                      selected
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {`0${hour}:00`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Home Widget Background Opacity */}
+        <div className="bg-white dark:bg-[#151A23] rounded-[26px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex flex-col justify-between gap-3.5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-[14px] bg-blue-500/12 text-blue-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                {tr('Home Widget Opacity', 'Przezroczystość widżetów')}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {tr(
+                  'Adjust One UI & Cielo widget backdrop transparency while keeping text, icons, and IMGW badges crisp.',
+                  'Dostosuj przezroczystość tła widżetów One UI i Cielo bez przyciemniania tekstu i ostrzeżeń IMGW.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {tr('Backdrop:', 'Tło widżetu:')}
+            </span>
+            <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+              {WIDGET_OPACITY_OPTIONS.map((pct) => {
+                const selected = pct === widgetOpacityPercent;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => onSelectWidgetOpacity(pct)}
+                    className={`min-h-[32px] px-2.5 rounded-[9px] text-xs font-mono font-semibold transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

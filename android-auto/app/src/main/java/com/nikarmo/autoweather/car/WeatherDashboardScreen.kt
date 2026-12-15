@@ -36,6 +36,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         DAY_TEMP,
         RAIN_OUTLOOK,
         RAIN_RADAR,
+        ROUTE_WEATHER,
     }
 
     companion object {
@@ -212,6 +213,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         CarCanvasMode.DAY_TEMP -> ActionStripGroup.DAY_TEMP
         CarCanvasMode.RAIN_OUTLOOK -> ActionStripGroup.RAIN_OUTLOOK
         CarCanvasMode.RAIN_RADAR -> ActionStripGroup.RAIN_RADAR
+        CarCanvasMode.ROUTE_WEATHER -> ActionStripGroup.ROUTE_WEATHER
     }
 
     /**
@@ -435,7 +437,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .build()
 
-            CarCanvasMode.RAIN_OUTLOOK, CarCanvasMode.RAIN_RADAR -> ActionStrip.Builder()
+            CarCanvasMode.RAIN_OUTLOOK -> ActionStrip.Builder()
                 .addAction(
                     Action.Builder()
                         .setTitle(AppStrings.tr("Forecast", "Prognoza"))
@@ -450,8 +452,62 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 .addAction(
                     Action.Builder()
-                        .setIcon(tintedIcon(R.drawable.ic_units))
-                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_TEMP) })
+                        .setIcon(tintedIcon(R.drawable.ic_pan_steer))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ROUTE_WEATHER) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.RAIN_RADAR -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_pan_steer))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ROUTE_WEATHER) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_RAIN) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.ROUTE_WEATHER -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_left))
+                        .setOnClickListener(safeClick { MockWeatherRepository.cycleRouteDestination(-1) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_chevron_right))
+                        .setOnClickListener(safeClick { MockWeatherRepository.cycleRouteDestination(+1) })
                         .build()
                 )
                 .addAction(

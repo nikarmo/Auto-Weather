@@ -54,6 +54,8 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
             units: UnitSystem,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_compact)
+            AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
+            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             views.setImageViewResource(
                 R.id.widget_compact_icon,

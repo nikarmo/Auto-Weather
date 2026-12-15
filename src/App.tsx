@@ -52,6 +52,7 @@ import {
   translateRoadCondition,
 } from './i18n/translations';
 import { updateDynamicWeatherFavicon } from './utils/dynamicFavicon';
+import { computeBearingDeg } from './utils/routeWeather';
 
 const STORAGE_KEYS = {
   CITIES: 'oneui_auto_weather_cities_v2',
@@ -61,9 +62,15 @@ const STORAGE_KEYS = {
   PROVIDER: 'oneui_auto_weather_provider_v1',
   FORCE_GPS_ON_START: 'oneui_auto_weather_gps_on_start_v1',
   GPS_REFRESH_INTERVAL: 'oneui_auto_weather_gps_interval_min_v1',
+  WIDGET_OPACITY: 'oneui_auto_weather_widget_opacity_v1',
+  MORNING_FROST_ENABLED: 'oneui_auto_weather_morning_frost_enabled_v1',
+  MORNING_FROST_HOUR: 'oneui_auto_weather_morning_frost_hour_v1',
+  ROUTE_DEST_ID: 'oneui_auto_weather_route_dest_v1',
 };
 
 const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
+const WIDGET_OPACITY_OPTIONS = [100, 85, 65, 45, 25] as const;
+const FROST_HOUR_OPTIONS = [5, 6, 7, 8] as const;
 
 function loadInitialCities(): WeatherCityData[] {
   try {
@@ -152,6 +159,36 @@ export default function App() {
       return 10;
     }
   });
+  const [widgetOpacityPercent, setWidgetOpacityPercent] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(STORAGE_KEYS.WIDGET_OPACITY));
+      return (WIDGET_OPACITY_OPTIONS as readonly number[]).includes(raw) ? raw : 100;
+    } catch {
+      return 100;
+    }
+  });
+  const [morningFrostEnabled, setMorningFrostEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.MORNING_FROST_ENABLED) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [morningFrostHour, setMorningFrostHour] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(STORAGE_KEYS.MORNING_FROST_HOUR));
+      return (FROST_HOUR_OPTIONS as readonly number[]).includes(raw) ? raw : 6;
+    } catch {
+      return 6;
+    }
+  });
+  const [routeDestinationId, setRouteDestinationId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.ROUTE_DEST_ID) || null;
+    } catch {
+      return null;
+    }
+  });
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [isGeneratingVoice, setIsGeneratingVoice] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
@@ -163,6 +200,21 @@ export default function App() {
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0],
     [cities, selectedCityId]
   );
+
+  const activeRouteDestination = useMemo(
+    () => cities.find((c) => c.id === routeDestinationId && c.id !== activeCity.id) ?? null,
+    [cities, routeDestinationId, activeCity.id]
+  );
+
+  const radarHeadingDeg = useMemo(() => {
+    if (!activeRouteDestination) return 35;
+    return computeBearingDeg(
+      activeCity.coordinates.lat,
+      activeCity.coordinates.lng,
+      activeRouteDestination.coordinates.lat,
+      activeRouteDestination.coordinates.lng
+    );
+  }, [activeCity, activeRouteDestination]);
 
   // Track the latest city snapshot for async refresh without stale closures
   const citiesRef = useRef<WeatherCityData[]>(cities);
@@ -315,6 +367,42 @@ export default function App() {
       // ignore storage errors
     }
   }, [gpsRefreshIntervalMin]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.WIDGET_OPACITY, String(widgetOpacityPercent));
+    } catch {
+      // ignore storage errors
+    }
+  }, [widgetOpacityPercent]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MORNING_FROST_ENABLED, String(morningFrostEnabled));
+    } catch {
+      // ignore storage errors
+    }
+  }, [morningFrostEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MORNING_FROST_HOUR, String(morningFrostHour));
+    } catch {
+      // ignore storage errors
+    }
+  }, [morningFrostHour]);
+
+  useEffect(() => {
+    try {
+      if (routeDestinationId) {
+        localStorage.setItem(STORAGE_KEYS.ROUTE_DEST_ID, routeDestinationId);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.ROUTE_DEST_ID);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [routeDestinationId]);
 
   const stopVoice = useCallback(() => {
     if (voiceAbortRef.current) {
@@ -927,12 +1015,15 @@ export default function App() {
             {activeView === 'dashboard' && (
               <DashboardView
                 city={activeCity}
+                cities={cities}
                 units={units}
                 isDark={isDark}
                 provider={provider}
                 rainViewerManifest={rainViewerManifest}
                 imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
+                routeDestinationId={routeDestinationId}
+                onSelectRouteDestination={setRouteDestinationId}
                 onNavigate={setActiveView}
               />
             )}
@@ -947,6 +1038,7 @@ export default function App() {
                   rainViewerManifest={rainViewerManifest}
                   imgwManifest={imgwManifest}
                   openWeatherConfigured={availability.openWeatherConfigured}
+                  headingDeg={radarHeadingDeg}
                 />
               </div>
             )}
@@ -964,6 +1056,9 @@ export default function App() {
                 isLocating={isLocating}
                 forceGpsOnStart={forceGpsOnStart}
                 gpsRefreshIntervalMin={gpsRefreshIntervalMin}
+                widgetOpacityPercent={widgetOpacityPercent}
+                morningFrostEnabled={morningFrostEnabled}
+                morningFrostHour={morningFrostHour}
                 onSelectCity={handleSelectCity}
                 onAddCity={handleAddCity}
                 onRemoveCity={handleRemoveCity}
@@ -971,6 +1066,9 @@ export default function App() {
                 onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true, forceFresh: true })}
                 onToggleForceGpsOnStart={setForceGpsOnStart}
                 onSelectGpsIntervalMin={setGpsRefreshIntervalMin}
+                onSelectWidgetOpacity={setWidgetOpacityPercent}
+                onToggleMorningFrost={setMorningFrostEnabled}
+                onSelectMorningFrostHour={setMorningFrostHour}
               />
             )}
 
@@ -988,6 +1086,10 @@ export default function App() {
                 rainViewerManifest={rainViewerManifest}
                 imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
+                widgetOpacityPercent={widgetOpacityPercent}
+                routeDestinationId={routeDestinationId}
+                onSelectRouteDestination={setRouteDestinationId}
+                onSelectWidgetOpacity={setWidgetOpacityPercent}
                 onSelectCity={handleSelectCity}
                 onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}
                 onToggleUnits={() => setUnits((u) => (u === 'metric' ? 'imperial' : 'metric'))}

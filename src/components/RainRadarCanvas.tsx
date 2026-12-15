@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2, Layers } from 'lucide-react';
+import { Play, Pause, Plus, Minus, Wind, Route, LocateFixed, Maximize2, Layers, Compass, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ImgwRadarManifest, RainViewerManifest, UnitSystem, WeatherCityData, WeatherProvider } from '../types/weather';
 import { formatDistance, formatRainRate, classifyRainIntensity } from '../data/weatherData';
 import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
@@ -14,6 +14,7 @@ interface RainRadarCanvasProps {
   imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
   compact?: boolean;
+  headingDeg?: number;
   onExpand?: () => void;
 }
 
@@ -63,6 +64,7 @@ export function RainRadarCanvas({
   imgwManifest = null,
   openWeatherConfigured,
   compact = false,
+  headingDeg = 35,
   onExpand,
 }: RainRadarCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -73,6 +75,7 @@ export function RainRadarCanvas({
   const [zoom, setZoom] = useState<number>(1);
   const [showWind, setShowWind] = useState<boolean>(true);
   const [showRoads, setShowRoads] = useState<boolean>(true);
+  const [showHeadingCone, setShowHeadingCone] = useState<boolean>(true);
   const [showImgwGrsVideo, setShowImgwGrsVideo] = useState<boolean>(false);
   const [probe, setProbe] = useState<ProbePoint | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
@@ -330,36 +333,45 @@ export function RainRadarCanvas({
       }
     }
 
-    // 7. Driver GPS Heading Marker at (0, 0)
-    // Soft forward cone
-    const coneGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy - 26, 44);
-    coneGrad.addColorStop(0, 'rgba(59, 130, 246, 0.32)');
-    coneGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
-    ctx.fillStyle = coneGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, 44, -Math.PI * 0.72, -Math.PI * 0.28);
-    ctx.closePath();
-    ctx.fill();
+    // 7. Driver GPS Heading Marker & Directional Driving Cone at (0, 0)
+    const activeBearingRad = showHeadingCone ? (headingDeg * Math.PI) / 180 : 0;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(activeBearingRad);
+
+    if (showHeadingCone) {
+      const coneLen = Math.min(scale * 0.62, 110);
+      const coneGrad = ctx.createRadialGradient(0, 0, 6, 0, -coneLen * 0.5, coneLen);
+      coneGrad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+      coneGrad.addColorStop(0.65, 'rgba(59, 130, 246, 0.16)');
+      coneGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, coneLen, -Math.PI * 0.68, -Math.PI * 0.32);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Navigation chevron disc
     ctx.beginPath();
-    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.arc(0, 0, 13, 0, Math.PI * 2);
     ctx.fillStyle = isDark ? '#0B0E14' : '#FFFFFF';
     ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#3B82F6';
     ctx.stroke();
 
-    // Inner blue arrow pointing North
+    // Inner blue arrow pointing along heading
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 6.5);
-    ctx.lineTo(cx + 5, cy + 5);
-    ctx.lineTo(cx, cy + 2.5);
-    ctx.lineTo(cx - 5, cy + 5);
+    ctx.moveTo(0, -6.5);
+    ctx.lineTo(5, 5);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(-5, 5);
     ctx.closePath();
     ctx.fillStyle = '#3B82F6';
     ctx.fill();
+    ctx.restore();
 
     // 8. User Tap Inspection Probe
     if (probe && !compact) {
@@ -384,6 +396,8 @@ export function RainRadarCanvas({
     zoom,
     showWind,
     showRoads,
+    showHeadingCone,
+    headingDeg,
     compact,
     probe,
     units,
@@ -446,6 +460,25 @@ export function RainRadarCanvas({
 
   const vehicleRate = sampleRainAtPoint(city, 0, 0, roundedOffset);
   const probeRate = probe ? sampleRainAtPoint(city, probe.nx, probe.ny, roundedOffset) : null;
+  const compassDirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+  const compassLabel = compassDirs[Math.round((((headingDeg % 360) + 360) % 360) / 45) % 8];
+  const nextRainPt = city.nowcast60m.find((pt) => pt.mmPerHour >= 0.3);
+  const aheadStatus =
+    vehicleRate >= 0.3 || city.current.rainRateMmH >= 0.3
+      ? tr('Rain ahead', 'Opady na trasie')
+      : nextRainPt
+      ? tr(`Rain in ~${nextRainPt.minuteOffset}m`, `Deszcz za ~${nextRainPt.minuteOffset}m`)
+      : tr('Dry ahead', 'Sucho przed Tobą');
+
+  const stepFrame = (deltaMin: number) => {
+    setIsPlaying(false);
+    setOffsetMinutes((prev) => {
+      const next = Math.round(prev + deltaMin);
+      if (next < TIME_MIN) return TIME_MAX;
+      if (next > TIME_MAX) return TIME_MIN;
+      return next;
+    });
+  };
 
   const grsFrames = imgwManifest?.grsFrames ?? [];
   const hasImgwGrs = provider === 'imgw' && grsFrames.length > 0;
@@ -495,6 +528,14 @@ export function RainRadarCanvas({
             </span>
             <span aria-hidden="true">·</span>
             <span>{tr('At vehicle:', 'Przy aucie:')} {formatRainRate(vehicleRate, units)}</span>
+            {showHeadingCone && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-sky-600 dark:text-sky-400">
+                  {tr('Heading', 'Kurs')} {compassLabel} · {aheadStatus}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -510,6 +551,19 @@ export function RainRadarCanvas({
             </button>
           ) : (
             <>
+              <button
+                type="button"
+                onClick={() => setShowHeadingCone((v) => !v)}
+                aria-pressed={showHeadingCone}
+                className={`min-h-[44px] px-3.5 py-2 rounded-[14px] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showHeadingCone
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+                <span>{tr('Heading', 'Kurs')}</span>
+              </button>
               {hasImgwGrs && (
                 <button
                   type="button"
@@ -644,15 +698,35 @@ export function RainRadarCanvas({
       </div>
 
       {/* Bottom Timeline Scrubber & Playback Bar */}
-      <div className="px-5 py-3.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-4">
-        <button
-          type="button"
-          onClick={() => setIsPlaying((p) => !p)}
-          aria-label={isPlaying ? tr('Pause radar animation', 'Wstrzymaj animację radaru') : tr('Play radar animation', 'Odtwórz animację radaru')}
-          className="w-12 h-12 rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
-        >
-          {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
-        </button>
+      <div className="px-5 py-3.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => stepFrame(-10)}
+            aria-label={tr('Previous radar frame (-10m)', 'Poprzednia klatka radaru (-10m)')}
+            title="-10 min"
+            className="w-10 h-10 rounded-[14px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsPlaying((p) => !p)}
+            aria-label={isPlaying ? tr('Pause radar animation', 'Wstrzymaj animację radaru') : tr('Play radar animation', 'Odtwórz animację radaru')}
+            className="w-12 h-12 rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
+          >
+            {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => stepFrame(10)}
+            aria-label={tr('Next radar frame (+10m)', 'Następna klatka radaru (+10m)')}
+            title="+10 min"
+            className="w-10 h-10 rounded-[14px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
 
         <div className="flex-1 min-w-[180px] flex flex-col gap-1.5">
           <input

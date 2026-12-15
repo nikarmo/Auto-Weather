@@ -43,8 +43,14 @@ object MockWeatherRepository {
     private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
     private const val KEY_IN_DRIVE_VOICE_ALERTS = "in_drive_voice_alerts"
     private const val KEY_CIELO_DYNAMIC_COLORS = "cielo_dynamic_colors_enabled"
+    private const val KEY_ROUTE_DEST_ID = "route_destination_id"
+    private const val KEY_WIDGET_OPACITY = "widget_opacity_percent"
+    private const val KEY_MORNING_FROST_ALERT = "morning_frost_alert_enabled"
+    private const val KEY_MORNING_FROST_HOUR = "morning_frost_alert_hour"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
+    val WIDGET_OPACITY_OPTIONS = listOf(100, 85, 65, 45, 25)
+    val MORNING_FROST_HOUR_OPTIONS = listOf(5, 6, 7, 8)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var prefs: SharedPreferences? = null
@@ -54,11 +60,16 @@ object MockWeatherRepository {
     private var periodicGpsJob: Job? = null
     @Volatile
     private var activeCityRefreshJob: Job? = null
+    @Volatile
+    private var routeWeatherJob: Job? = null
     private val activeCityFetchSeq = AtomicInteger(0)
+    private val routeFetchSeq = AtomicInteger(0)
     @Volatile
     private var lastAutoStartGpsMs: Long = 0L
     @Volatile
     private var lastDrivingMoveRefreshMs: Long = 0L
+    @Volatile
+    private var lastHeadingNotifyMs: Long = 0L
     @Volatile
     private var isPhoneActivityForeground: Boolean = false
     @Volatile
@@ -410,6 +421,33 @@ object MockWeatherRepository {
     private val _activeInDriveAlert = MutableStateFlow<InDriveSafetyAlert?>(null)
     val activeInDriveAlert: StateFlow<InDriveSafetyAlert?> = _activeInDriveAlert.asStateFlow()
 
+    private val _routeDestinationId = MutableStateFlow<String?>(null)
+    val routeDestinationId: StateFlow<String?> = _routeDestinationId.asStateFlow()
+
+    private val _routeWeather = MutableStateFlow<RouteWeatherReport?>(null)
+    val routeWeather: StateFlow<RouteWeatherReport?> = _routeWeather.asStateFlow()
+
+    private val _isLoadingRoute = MutableStateFlow(false)
+    val isLoadingRoute: StateFlow<Boolean> = _isLoadingRoute.asStateFlow()
+
+    private val _vehicleBearingDeg = MutableStateFlow<Float?>(null)
+    val vehicleBearingDeg: StateFlow<Float?> = _vehicleBearingDeg.asStateFlow()
+
+    private val _vehicleSpeedKmh = MutableStateFlow<Float?>(null)
+    val vehicleSpeedKmh: StateFlow<Float?> = _vehicleSpeedKmh.asStateFlow()
+
+    private val _radarIsPlaying = MutableStateFlow(true)
+    val radarIsPlaying: StateFlow<Boolean> = _radarIsPlaying.asStateFlow()
+
+    private val _widgetOpacityPercent = MutableStateFlow(100)
+    val widgetOpacityPercent: StateFlow<Int> = _widgetOpacityPercent.asStateFlow()
+
+    private val _morningFrostAlertEnabled = MutableStateFlow(true)
+    val morningFrostAlertEnabled: StateFlow<Boolean> = _morningFrostAlertEnabled.asStateFlow()
+
+    private val _morningFrostAlertHour = MutableStateFlow(6)
+    val morningFrostAlertHour: StateFlow<Int> = _morningFrostAlertHour.asStateFlow()
+
     private val lastInDriveAlertByKey = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val IN_DRIVE_ALERT_COOLDOWN_MS = 25L * 60L * 1000L
 
@@ -454,17 +492,30 @@ object MockWeatherRepository {
             _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, false)
             _dynamicCieloColorsEnabled.value = sp.getBoolean(KEY_CIELO_DYNAMIC_COLORS, true)
 
+            val savedOpacity = sp.getInt(KEY_WIDGET_OPACITY, 100)
+            _widgetOpacityPercent.value = if (savedOpacity in WIDGET_OPACITY_OPTIONS) savedOpacity else 100
+            _morningFrostAlertEnabled.value = sp.getBoolean(KEY_MORNING_FROST_ALERT, true)
+            val savedFrostHour = sp.getInt(KEY_MORNING_FROST_HOUR, 6)
+            _morningFrostAlertHour.value = if (savedFrostHour in MORNING_FROST_HOUR_OPTIONS) savedFrostHour else 6
+            val savedRouteDest = sp.getString(KEY_ROUTE_DEST_ID, null)?.trim()
+            _routeDestinationId.value = if (savedRouteDest.isNullOrEmpty()) null else savedRouteDest
+
             restoreSavedPlaces(sp)
+            // Instant startup: hydrate saved cities from the local weather snapshot cache
+            _cities.value = WeatherSnapshotCache.restoreCachedCities(ctx, _cities.value)
 
             val savedSelectedId = sp.getString(KEY_SELECTED_CITY_ID, null)
             val matched = _cities.value.find { it.id == savedSelectedId } ?: _cities.value.first()
             _selectedCity.value = matched
 
-            if (_backgroundAlertsEnabled.value) {
+            if (_backgroundAlertsEnabled.value || _morningFrostAlertEnabled.value) {
                 WeatherAlertScheduler.sync(ctx, true)
             }
         }
         refreshActiveCity()
+        if (_routeDestinationId.value != null) {
+            refreshRouteWeather(force = false)
+        }
     }
 
     fun setDynamicAppIconEnabled(enabled: Boolean) {
@@ -486,7 +537,163 @@ object MockWeatherRepository {
             notifyListeners()
         }
         if (ctx != null) {
-            WeatherAlertScheduler.sync(ctx, enabled)
+            WeatherAlertScheduler.sync(ctx, enabled || _morningFrostAlertEnabled.value)
+        }
+    }
+
+    fun setWidgetOpacityPercent(percent: Int) {
+        val safe = if (percent in WIDGET_OPACITY_OPTIONS) percent else 100
+        if (_widgetOpacityPercent.value != safe) {
+            _widgetOpacityPercent.value = safe
+            prefs?.edit()?.putInt(KEY_WIDGET_OPACITY, safe)?.apply()
+            syncHomeWidgets()
+            notifyListeners()
+        }
+    }
+
+    fun setMorningFrostAlertEnabled(enabled: Boolean, context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: appContext
+        if (appContext == null && ctx != null) appContext = ctx
+        if (_morningFrostAlertEnabled.value != enabled) {
+            _morningFrostAlertEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_MORNING_FROST_ALERT, enabled)?.apply()
+            notifyListeners()
+        }
+        if (ctx != null) {
+            WeatherAlertScheduler.sync(ctx, _backgroundAlertsEnabled.value || enabled)
+        }
+    }
+
+    fun setMorningFrostAlertHour(hour: Int) {
+        val safe = if (hour in MORNING_FROST_HOUR_OPTIONS) hour else 6
+        if (_morningFrostAlertHour.value != safe) {
+            _morningFrostAlertHour.value = safe
+            prefs?.edit()?.putInt(KEY_MORNING_FROST_HOUR, safe)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun toggleRadarPlayback() {
+        _radarIsPlaying.value = !_radarIsPlaying.value
+        notifyListeners()
+    }
+
+    fun setRadarPlaying(playing: Boolean) {
+        if (_radarIsPlaying.value != playing) {
+            _radarIsPlaying.value = playing
+            notifyListeners()
+        }
+    }
+
+    fun getEffectiveRadarBearingDeg(): Float? {
+        val live = _vehicleBearingDeg.value
+        if (live != null && live.isFinite()) return live
+        val destId = _routeDestinationId.value ?: return null
+        val origin = _selectedCity.value
+        val dest = _cities.value.find { it.id == destId } ?: return null
+        if (dest.id == origin.id) return null
+        return computeBearingDeg(origin.lat, origin.lng, dest.lat, dest.lng)
+    }
+
+    private fun computeBearingDeg(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLambda = Math.toRadians(lng2 - lng1)
+        val y = kotlin.math.sin(dLambda) * kotlin.math.cos(phi2)
+        val x = kotlin.math.cos(phi1) * kotlin.math.sin(phi2) -
+            kotlin.math.sin(phi1) * kotlin.math.cos(phi2) * kotlin.math.cos(dLambda)
+        val brng = Math.toDegrees(kotlin.math.atan2(y, x))
+        return (((brng % 360.0) + 360.0) % 360.0).toFloat()
+    }
+
+    fun selectRouteDestination(cityId: String?) {
+        val cleaned = if (cityId.isNullOrBlank() || cityId == _selectedCity.value.id) null else cityId
+        _routeDestinationId.value = cleaned
+        if (cleaned == null) {
+            prefs?.edit()?.remove(KEY_ROUTE_DEST_ID)?.apply()
+            routeWeatherJob?.cancel()
+            _routeWeather.value = null
+            _isLoadingRoute.value = false
+            notifyListeners()
+        } else {
+            prefs?.edit()?.putString(KEY_ROUTE_DEST_ID, cleaned)?.apply()
+            notifyListeners()
+            refreshRouteWeather(force = true)
+        }
+    }
+
+    fun cycleRouteDestination(delta: Int) {
+        val originId = _selectedCity.value.id
+        val candidates = _cities.value.filter { it.id != originId }
+        if (candidates.isEmpty()) return
+        val curIdx = candidates.indexOfFirst { it.id == _routeDestinationId.value }
+        val nextIdx = if (curIdx < 0) {
+            0
+        } else {
+            ((curIdx + delta) % candidates.size + candidates.size) % candidates.size
+        }
+        selectRouteDestination(candidates[nextIdx].id)
+    }
+
+    fun ensureRouteDestinationAndRefresh() {
+        val originId = _selectedCity.value.id
+        val currentDestId = _routeDestinationId.value
+        val validDest = if (currentDestId != null && currentDestId != originId) {
+            _cities.value.find { it.id == currentDestId }
+        } else {
+            null
+        }
+        if (validDest == null) {
+            val fallback = _cities.value.firstOrNull { it.id != originId }
+            if (fallback != null) {
+                _routeDestinationId.value = fallback.id
+                prefs?.edit()?.putString(KEY_ROUTE_DEST_ID, fallback.id)?.apply()
+            } else {
+                _routeWeather.value = null
+                return
+            }
+        }
+        refreshRouteWeather(force = false)
+    }
+
+    fun refreshRouteWeather(force: Boolean = false) {
+        val origin = _selectedCity.value
+        val destId = _routeDestinationId.value ?: return
+        val dest = _cities.value.find { it.id == destId } ?: return
+        if (dest.id == origin.id) return
+
+        val existing = _routeWeather.value
+        val ageMs = if (existing != null) System.currentTimeMillis() - existing.updatedAtMs else Long.MAX_VALUE
+        if (!force &&
+            existing != null &&
+            existing.originId == origin.id &&
+            existing.destinationId == dest.id &&
+            ageMs < 5L * 60L * 1000L
+        ) {
+            return
+        }
+
+        val seq = routeFetchSeq.incrementAndGet()
+        routeWeatherJob?.cancel()
+        routeWeatherJob = scope.launch {
+            _isLoadingRoute.value = true
+            notifyListeners()
+            try {
+                val report = LiveWeatherApiClient.fetchRouteWeatherReport(origin, dest)
+                if (seq != routeFetchSeq.get()) return@launch
+                if (report != null) {
+                    _routeWeather.value = report
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep previous route report if available
+            } finally {
+                if (seq == routeFetchSeq.get()) {
+                    _isLoadingRoute.value = false
+                    notifyListeners()
+                }
+            }
         }
     }
 
@@ -674,9 +881,26 @@ object MockWeatherRepository {
         if (appContext == null) appContext = ctx
         LocationHelper.startDrivingLocationUpdates(
             context = ctx,
-            minTimeMs = 60_000L,
-            minDistanceM = 2_500f,
-        ) { lat, lng ->
+            minTimeMs = 30_000L,
+            minDistanceM = 250f,
+        ) { lat, lng, bearingDeg, speedKmh ->
+            var headingChanged = false
+            if (bearingDeg != null && bearingDeg.isFinite()) {
+                val prev = _vehicleBearingDeg.value
+                val diff = if (prev == null) 360f else abs(bearingDeg - prev)
+                if (diff >= 8f) {
+                    _vehicleBearingDeg.value = bearingDeg
+                    headingChanged = true
+                }
+            }
+            if (speedKmh != null && speedKmh.isFinite()) {
+                _vehicleSpeedKmh.value = speedKmh
+            }
+            val now = System.currentTimeMillis()
+            if (headingChanged && _canvasMode.value == CarCanvasMode.RAIN_RADAR && (now - lastHeadingNotifyMs) >= 3_500L) {
+                lastHeadingNotifyMs = now
+                notifyListeners()
+            }
             handleDrivingLocationUpdate(ctx, lat, lng)
         }
     }
@@ -910,11 +1134,19 @@ object MockWeatherRepository {
                 _selectedDayIndex.value = 0
             }
             clearRadarIfMismatched(it)
+            if (_routeDestinationId.value == it.id) {
+                _routeWeather.value = null
+            }
             syncDynamicAppIcon(it.condition, it.isDay)
             syncHomeWidgets()
             notifyListeners()
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
+            if (_canvasMode.value == CarCanvasMode.ROUTE_WEATHER) {
+                ensureRouteDestinationAndRefresh()
+            } else if (_routeDestinationId.value != null && _routeDestinationId.value != it.id) {
+                refreshRouteWeather(force = true)
+            }
         }
     }
 
@@ -1197,6 +1429,10 @@ object MockWeatherRepository {
                     val sameCoord = abs(existing.lat - updated.lat) < 0.02 && abs(existing.lng - updated.lng) < 0.025
                     if (existing.id == updated.id && sameCoord) updated else existing
                 }
+                val ctx = appContext
+                if (ctx != null) {
+                    WeatherSnapshotCache.saveCitySnapshot(ctx, updated)
+                }
                 val currentSel = _selectedCity.value
                 val sameSelected = currentSel.id == updated.id &&
                     abs(currentSel.lat - updated.lat) < 0.02 &&
@@ -1365,6 +1601,10 @@ object MockWeatherRepository {
                     if (existing.id == updated.id && sameCoord) updated else existing
                 }
                 _cities.value = updatedList
+                val ctx = appContext
+                if (ctx != null) {
+                    WeatherSnapshotCache.saveCitySnapshot(ctx, updated)
+                }
                 val currentSel = _selectedCity.value
                 val sameSelected = currentSel.id == updated.id &&
                     abs(currentSel.lat - updated.lat) < 0.02 &&
@@ -1412,6 +1652,7 @@ object MockWeatherRepository {
                 val sameCoord = abs(existing.lat - updated.lat) < 0.02 && abs(existing.lng - updated.lng) < 0.025
                 if (existing.id == updated.id && sameCoord) updated else existing
             }
+            WeatherSnapshotCache.saveCitySnapshot(ctx, updated)
             val currentSel = _selectedCity.value
             val sameSelected = currentSel.id == updated.id &&
                 abs(currentSel.lat - updated.lat) < 0.02 &&
@@ -1575,6 +1816,8 @@ object MockWeatherRepository {
         }
         if (mode == CarCanvasMode.RAIN_RADAR) {
             refreshRadarIfNeeded(lastRadarDarkMode)
+        } else if (mode == CarCanvasMode.ROUTE_WEATHER) {
+            ensureRouteDestinationAndRefresh()
         }
         if (changed && triggerRefresh) {
             triggerCarViewSwitchRefreshIfDue()

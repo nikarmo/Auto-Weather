@@ -489,4 +489,24 @@ object AppStrings {
             tr("Sunrise in $dur", "Świt za $dur")
         }
     }
+
+    fun formatUpdatedAgo(lastUpdatedMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (lastUpdatedMs <= 0L) return ""
+        val diffMin = ((nowMs - lastUpdatedMs).coerceAtLeast(0L) / 60_000L).toInt()
+        return when {
+            diffMin < 1 -> tr("Just now", "Przed chwilą")
+            diffMin < 60 -> tr("${diffMin}m ago", "$diffMin min temu")
+            else -> {
+                val hours = diffMin / 60
+                tr("${hours}h ago", "${hours} godz. temu")
+            }
+        }
+    }
+
+    fun bearingToCompass(deg: Float): String {
+        val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        val normalized = ((deg % 360f) + 360f) % 360f
+        val idx = ((normalized + 22.5f) / 45f).toInt() % 8
+        return windDir(dirs[idx])
+    }
 }

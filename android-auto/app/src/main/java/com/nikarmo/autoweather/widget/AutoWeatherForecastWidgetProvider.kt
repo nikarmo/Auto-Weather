@@ -183,13 +183,16 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             options: Bundle? = null,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_forecast)
+            AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
+            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             // Header: City, updated time, condition + Hi/Lo, road/rain status, icon & hero temp
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
             views.setTextViewText(R.id.widget_forecast_city, "$titlePrefix${city.name}")
 
             val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-            views.setTextViewText(R.id.widget_forecast_updated, timeFmt.format(Date()))
+            val stampMs = if (city.lastUpdatedMs > 0L) city.lastUpdatedMs else System.currentTimeMillis()
+            views.setTextViewText(R.id.widget_forecast_updated, timeFmt.format(Date(stampMs)))
 
             val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
             val hiLoText = "${WeatherFormatters.formatTempShort(city.highC, units)}/" +
