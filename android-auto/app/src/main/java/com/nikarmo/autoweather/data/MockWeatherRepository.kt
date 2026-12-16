@@ -43,7 +43,6 @@ object MockWeatherRepository {
     private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
     private const val KEY_IN_DRIVE_VOICE_ALERTS = "in_drive_voice_alerts"
     private const val KEY_CIELO_DYNAMIC_COLORS = "cielo_dynamic_colors_enabled"
-    private const val KEY_ROUTE_DEST_ID = "route_destination_id"
     private const val KEY_WIDGET_OPACITY = "widget_opacity_percent"
     private const val KEY_MORNING_FROST_ALERT = "morning_frost_alert_enabled"
     private const val KEY_MORNING_FROST_HOUR = "morning_frost_alert_hour"
@@ -60,10 +59,7 @@ object MockWeatherRepository {
     private var periodicGpsJob: Job? = null
     @Volatile
     private var activeCityRefreshJob: Job? = null
-    @Volatile
-    private var routeWeatherJob: Job? = null
     private val activeCityFetchSeq = AtomicInteger(0)
-    private val routeFetchSeq = AtomicInteger(0)
     @Volatile
     private var lastAutoStartGpsMs: Long = 0L
     @Volatile
@@ -421,15 +417,6 @@ object MockWeatherRepository {
     private val _activeInDriveAlert = MutableStateFlow<InDriveSafetyAlert?>(null)
     val activeInDriveAlert: StateFlow<InDriveSafetyAlert?> = _activeInDriveAlert.asStateFlow()
 
-    private val _routeDestinationId = MutableStateFlow<String?>(null)
-    val routeDestinationId: StateFlow<String?> = _routeDestinationId.asStateFlow()
-
-    private val _routeWeather = MutableStateFlow<RouteWeatherReport?>(null)
-    val routeWeather: StateFlow<RouteWeatherReport?> = _routeWeather.asStateFlow()
-
-    private val _isLoadingRoute = MutableStateFlow(false)
-    val isLoadingRoute: StateFlow<Boolean> = _isLoadingRoute.asStateFlow()
-
     private val _vehicleBearingDeg = MutableStateFlow<Float?>(null)
     val vehicleBearingDeg: StateFlow<Float?> = _vehicleBearingDeg.asStateFlow()
 
@@ -497,8 +484,6 @@ object MockWeatherRepository {
             _morningFrostAlertEnabled.value = sp.getBoolean(KEY_MORNING_FROST_ALERT, true)
             val savedFrostHour = sp.getInt(KEY_MORNING_FROST_HOUR, 6)
             _morningFrostAlertHour.value = if (savedFrostHour in MORNING_FROST_HOUR_OPTIONS) savedFrostHour else 6
-            val savedRouteDest = sp.getString(KEY_ROUTE_DEST_ID, null)?.trim()
-            _routeDestinationId.value = if (savedRouteDest.isNullOrEmpty()) null else savedRouteDest
 
             restoreSavedPlaces(sp)
             // Instant startup: hydrate saved cities from the local weather snapshot cache
@@ -513,9 +498,6 @@ object MockWeatherRepository {
             }
         }
         refreshActiveCity()
-        if (_routeDestinationId.value != null) {
-            refreshRouteWeather(force = false)
-        }
     }
 
     fun setDynamicAppIconEnabled(enabled: Boolean) {
@@ -587,114 +569,7 @@ object MockWeatherRepository {
 
     fun getEffectiveRadarBearingDeg(): Float? {
         val live = _vehicleBearingDeg.value
-        if (live != null && live.isFinite()) return live
-        val destId = _routeDestinationId.value ?: return null
-        val origin = _selectedCity.value
-        val dest = _cities.value.find { it.id == destId } ?: return null
-        if (dest.id == origin.id) return null
-        return computeBearingDeg(origin.lat, origin.lng, dest.lat, dest.lng)
-    }
-
-    private fun computeBearingDeg(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
-        val phi1 = Math.toRadians(lat1)
-        val phi2 = Math.toRadians(lat2)
-        val dLambda = Math.toRadians(lng2 - lng1)
-        val y = kotlin.math.sin(dLambda) * kotlin.math.cos(phi2)
-        val x = kotlin.math.cos(phi1) * kotlin.math.sin(phi2) -
-            kotlin.math.sin(phi1) * kotlin.math.cos(phi2) * kotlin.math.cos(dLambda)
-        val brng = Math.toDegrees(kotlin.math.atan2(y, x))
-        return (((brng % 360.0) + 360.0) % 360.0).toFloat()
-    }
-
-    fun selectRouteDestination(cityId: String?) {
-        val cleaned = if (cityId.isNullOrBlank() || cityId == _selectedCity.value.id) null else cityId
-        _routeDestinationId.value = cleaned
-        if (cleaned == null) {
-            prefs?.edit()?.remove(KEY_ROUTE_DEST_ID)?.apply()
-            routeWeatherJob?.cancel()
-            _routeWeather.value = null
-            _isLoadingRoute.value = false
-            notifyListeners()
-        } else {
-            prefs?.edit()?.putString(KEY_ROUTE_DEST_ID, cleaned)?.apply()
-            notifyListeners()
-            refreshRouteWeather(force = true)
-        }
-    }
-
-    fun cycleRouteDestination(delta: Int) {
-        val originId = _selectedCity.value.id
-        val candidates = _cities.value.filter { it.id != originId }
-        if (candidates.isEmpty()) return
-        val curIdx = candidates.indexOfFirst { it.id == _routeDestinationId.value }
-        val nextIdx = if (curIdx < 0) {
-            0
-        } else {
-            ((curIdx + delta) % candidates.size + candidates.size) % candidates.size
-        }
-        selectRouteDestination(candidates[nextIdx].id)
-    }
-
-    fun ensureRouteDestinationAndRefresh() {
-        val originId = _selectedCity.value.id
-        val currentDestId = _routeDestinationId.value
-        val validDest = if (currentDestId != null && currentDestId != originId) {
-            _cities.value.find { it.id == currentDestId }
-        } else {
-            null
-        }
-        if (validDest == null) {
-            val fallback = _cities.value.firstOrNull { it.id != originId }
-            if (fallback != null) {
-                _routeDestinationId.value = fallback.id
-                prefs?.edit()?.putString(KEY_ROUTE_DEST_ID, fallback.id)?.apply()
-            } else {
-                _routeWeather.value = null
-                return
-            }
-        }
-        refreshRouteWeather(force = false)
-    }
-
-    fun refreshRouteWeather(force: Boolean = false) {
-        val origin = _selectedCity.value
-        val destId = _routeDestinationId.value ?: return
-        val dest = _cities.value.find { it.id == destId } ?: return
-        if (dest.id == origin.id) return
-
-        val existing = _routeWeather.value
-        val ageMs = if (existing != null) System.currentTimeMillis() - existing.updatedAtMs else Long.MAX_VALUE
-        if (!force &&
-            existing != null &&
-            existing.originId == origin.id &&
-            existing.destinationId == dest.id &&
-            ageMs < 5L * 60L * 1000L
-        ) {
-            return
-        }
-
-        val seq = routeFetchSeq.incrementAndGet()
-        routeWeatherJob?.cancel()
-        routeWeatherJob = scope.launch {
-            _isLoadingRoute.value = true
-            notifyListeners()
-            try {
-                val report = LiveWeatherApiClient.fetchRouteWeatherReport(origin, dest)
-                if (seq != routeFetchSeq.get()) return@launch
-                if (report != null) {
-                    _routeWeather.value = report
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Keep previous route report if available
-            } finally {
-                if (seq == routeFetchSeq.get()) {
-                    _isLoadingRoute.value = false
-                    notifyListeners()
-                }
-            }
-        }
+        return if (live != null && live.isFinite()) live else null
     }
 
     fun setInDriveVoiceAlertsEnabled(enabled: Boolean) {
@@ -1134,19 +1009,11 @@ object MockWeatherRepository {
                 _selectedDayIndex.value = 0
             }
             clearRadarIfMismatched(it)
-            if (_routeDestinationId.value == it.id) {
-                _routeWeather.value = null
-            }
             syncDynamicAppIcon(it.condition, it.isDay)
             syncHomeWidgets()
             notifyListeners()
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
-            if (_canvasMode.value == CarCanvasMode.ROUTE_WEATHER) {
-                ensureRouteDestinationAndRefresh()
-            } else if (_routeDestinationId.value != null && _routeDestinationId.value != it.id) {
-                refreshRouteWeather(force = true)
-            }
         }
     }
 
@@ -1816,8 +1683,6 @@ object MockWeatherRepository {
         }
         if (mode == CarCanvasMode.RAIN_RADAR) {
             refreshRadarIfNeeded(lastRadarDarkMode)
-        } else if (mode == CarCanvasMode.ROUTE_WEATHER) {
-            ensureRouteDestinationAndRefresh()
         }
         if (changed && triggerRefresh) {
             triggerCarViewSwitchRefreshIfDue()

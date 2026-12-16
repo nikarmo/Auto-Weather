@@ -183,9 +183,6 @@ private fun OneUiMobileApp(
     val widgetOpacityPercent by MockWeatherRepository.widgetOpacityPercent.collectAsState()
     val morningFrostAlertEnabled by MockWeatherRepository.morningFrostAlertEnabled.collectAsState()
     val morningFrostAlertHour by MockWeatherRepository.morningFrostAlertHour.collectAsState()
-    val routeDestinationId by MockWeatherRepository.routeDestinationId.collectAsState()
-    val routeWeather by MockWeatherRepository.routeWeather.collectAsState()
-    val isLoadingRoute by MockWeatherRepository.isLoadingRoute.collectAsState()
     val voiceState by GeminiVoiceBriefingManager.state.collectAsState()
     val voiceBannerText by GeminiVoiceBriefingManager.activeScript.collectAsState()
 
@@ -511,15 +508,10 @@ private fun OneUiMobileApp(
             when (activeTab) {
                 MobileTab.NOW -> MobileNowTab(
                     city = activeCity,
-                    cities = cities,
                     units = units,
                     provider = provider,
                     palette = palette,
                     radarBundle = radarBundle,
-                    routeDestinationId = routeDestinationId,
-                    routeWeather = routeWeather,
-                    isLoadingRoute = isLoadingRoute,
-                    onSelectRouteDestination = { MockWeatherRepository.selectRouteDestination(it) },
                     onOpenTab = { target -> activeTab = target },
                 )
                 MobileTab.RADAR -> MobileRadarTab(

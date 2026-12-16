@@ -8,8 +8,6 @@ import {
   AlertTriangle,
   Sunrise,
   Sunset,
-  Route,
-  X,
 } from 'lucide-react';
 import type {
   AutoView,
@@ -40,23 +38,16 @@ import {
   translateWindDir,
   translateWiper,
 } from '../i18n/translations';
-import {
-  buildRouteWeatherSummary,
-  computeBearingDeg,
-  formatUpdatedAgo,
-} from '../utils/routeWeather';
+import { formatUpdatedAgo } from '../utils/weatherFormatters';
 
 interface DashboardViewProps {
   city: WeatherCityData;
-  cities: WeatherCityData[];
   units: UnitSystem;
   isDark: boolean;
   provider: WeatherProvider;
   rainViewerManifest: RainViewerManifest | null;
   imgwManifest?: ImgwRadarManifest | null;
   openWeatherConfigured: boolean;
-  routeDestinationId: string | null;
-  onSelectRouteDestination: (cityId: string | null) => void;
   onNavigate: (view: AutoView) => void;
 }
 
@@ -112,32 +103,15 @@ function isRainyCondition(condition: WeatherCondition): boolean {
 
 export function DashboardView({
   city,
-  cities,
   units,
   isDark,
   provider,
   rainViewerManifest,
   imgwManifest = null,
   openWeatherConfigured,
-  routeDestinationId,
-  onSelectRouteDestination,
   onNavigate,
 }: DashboardViewProps) {
   const { current } = city;
-  const candidateDestinations = cities.filter((c) => c.id !== city.id);
-  const selectedDestination =
-    candidateDestinations.find((c) => c.id === routeDestinationId) ?? null;
-  const routeSummary = selectedDestination
-    ? buildRouteWeatherSummary(city, selectedDestination)
-    : null;
-  const radarHeadingDeg = selectedDestination
-    ? computeBearingDeg(
-        city.coordinates.lat,
-        city.coordinates.lng,
-        selectedDestination.coordinates.lat,
-        selectedDestination.coordinates.lng
-      )
-    : 35;
   const isDay = current.isDay ?? true;
   const showNightStars = !isDay && (current.condition === 'clear' || current.condition === 'partly-cloudy');
   const showRainStreaks = isRainyCondition(current.condition) || current.condition === 'sleet';
@@ -377,113 +351,6 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Row 1.5: Route / Trip Weather Card (Start -> Midpoint -> Destination) */}
-      {candidateDestinations.length > 0 && (
-        <section
-          aria-label={tr('Trip Weather', 'Pogoda na trasie')}
-          className="bg-white dark:bg-[#151A23] rounded-[28px] p-5 sm:p-6 border border-slate-200/80 dark:border-white/[0.06] flex flex-col gap-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[12px] bg-blue-600/12 text-blue-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                <Route className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white truncate">
-                  {routeSummary
-                    ? `${tr('Trip Weather', 'Pogoda na trasie')} · ${city.name} → ${routeSummary.destination.name}`
-                    : tr('Trip Weather (Route Forecast)', 'Pogoda na trasie')}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {routeSummary
-                    ? `${formatDistance(routeSummary.distanceKm, units)} · ~${Math.floor(routeSummary.etaMinutes / 60) > 0 ? `${Math.floor(routeSummary.etaMinutes / 60)}h ` : ''}${routeSummary.etaMinutes % 60}m · ${routeSummary.summaryText}`
-                    : tr(
-                        'Pick a saved destination to check departure, midpoint, and arrival road weather.',
-                        'Wybierz zapisany cel, aby sprawdzić pogodę na starcie, w połowie trasy i u celu.'
-                      )}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {candidateDestinations.slice(0, 4).map((dest) => {
-                const active = dest.id === routeDestinationId;
-                return (
-                  <button
-                    key={dest.id}
-                    type="button"
-                    onClick={() => onSelectRouteDestination(active ? null : dest.id)}
-                    className={`min-h-[36px] px-3 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-500/20'
-                    }`}
-                  >
-                    → {dest.name}
-                  </button>
-                );
-              })}
-              {routeSummary && (
-                <button
-                  type="button"
-                  onClick={() => onSelectRouteDestination(null)}
-                  aria-label={tr('Clear route', 'Wyczyść trasę')}
-                  className="min-h-[36px] w-9 rounded-[12px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {routeSummary && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {routeSummary.stops.map((stop, idx) => (
-                <div
-                  key={`${stop.stageLabel}-${idx}`}
-                  className="rounded-[20px] p-4 bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06] flex flex-col justify-between gap-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-sky-400">
-                      {stop.stageLabel} · {stop.etaLabel}
-                    </span>
-                    {stop.imgwLevel > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-[7px] bg-amber-500 text-slate-950 text-[10px] font-bold">
-                        IMGW {stop.imgwLevel}°
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-display text-base font-semibold text-slate-900 dark:text-white truncate">
-                        {stop.placeName}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {translateCondition(stop.condition, stop.conditionLabel)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <WeatherIcon condition={stop.condition} size={34} />
-                      <span className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                        {formatTemp(stop.tempC, units)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.06] flex items-center justify-between gap-2 text-xs tabular-nums text-slate-600 dark:text-slate-300">
-                    <span>
-                      {tr('Rain', 'Opady')} {stop.rainChance}% · {formatRainRate(stop.rainMmH, units)}
-                    </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">
-                      {tr('Road', 'Droga')}: {translateRoadCondition(stop.roadCondition)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Row 2: Live Rain Radar Preview + Driving Conditions & Next Hours */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Compact Animated Radar Preview */}
@@ -496,7 +363,7 @@ export function DashboardView({
             rainViewerManifest={rainViewerManifest}
             imgwManifest={imgwManifest}
             openWeatherConfigured={openWeatherConfigured}
-            headingDeg={radarHeadingDeg}
+            headingDeg={35}
             compact
             onExpand={() => onNavigate('radar')}
           />

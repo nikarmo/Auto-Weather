@@ -52,7 +52,6 @@ import {
   translateRoadCondition,
 } from './i18n/translations';
 import { updateDynamicWeatherFavicon } from './utils/dynamicFavicon';
-import { computeBearingDeg } from './utils/routeWeather';
 
 const STORAGE_KEYS = {
   CITIES: 'oneui_auto_weather_cities_v2',
@@ -65,7 +64,6 @@ const STORAGE_KEYS = {
   WIDGET_OPACITY: 'oneui_auto_weather_widget_opacity_v1',
   MORNING_FROST_ENABLED: 'oneui_auto_weather_morning_frost_enabled_v1',
   MORNING_FROST_HOUR: 'oneui_auto_weather_morning_frost_hour_v1',
-  ROUTE_DEST_ID: 'oneui_auto_weather_route_dest_v1',
 };
 
 const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
@@ -182,13 +180,6 @@ export default function App() {
       return 6;
     }
   });
-  const [routeDestinationId, setRouteDestinationId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.ROUTE_DEST_ID) || null;
-    } catch {
-      return null;
-    }
-  });
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [isGeneratingVoice, setIsGeneratingVoice] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
@@ -200,21 +191,6 @@ export default function App() {
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0],
     [cities, selectedCityId]
   );
-
-  const activeRouteDestination = useMemo(
-    () => cities.find((c) => c.id === routeDestinationId && c.id !== activeCity.id) ?? null,
-    [cities, routeDestinationId, activeCity.id]
-  );
-
-  const radarHeadingDeg = useMemo(() => {
-    if (!activeRouteDestination) return 35;
-    return computeBearingDeg(
-      activeCity.coordinates.lat,
-      activeCity.coordinates.lng,
-      activeRouteDestination.coordinates.lat,
-      activeRouteDestination.coordinates.lng
-    );
-  }, [activeCity, activeRouteDestination]);
 
   // Track the latest city snapshot for async refresh without stale closures
   const citiesRef = useRef<WeatherCityData[]>(cities);
@@ -391,18 +367,6 @@ export default function App() {
       // ignore storage errors
     }
   }, [morningFrostHour]);
-
-  useEffect(() => {
-    try {
-      if (routeDestinationId) {
-        localStorage.setItem(STORAGE_KEYS.ROUTE_DEST_ID, routeDestinationId);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.ROUTE_DEST_ID);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [routeDestinationId]);
 
   const stopVoice = useCallback(() => {
     if (voiceAbortRef.current) {
@@ -1015,15 +979,12 @@ export default function App() {
             {activeView === 'dashboard' && (
               <DashboardView
                 city={activeCity}
-                cities={cities}
                 units={units}
                 isDark={isDark}
                 provider={provider}
                 rainViewerManifest={rainViewerManifest}
                 imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
-                routeDestinationId={routeDestinationId}
-                onSelectRouteDestination={setRouteDestinationId}
                 onNavigate={setActiveView}
               />
             )}
@@ -1038,7 +999,7 @@ export default function App() {
                   rainViewerManifest={rainViewerManifest}
                   imgwManifest={imgwManifest}
                   openWeatherConfigured={availability.openWeatherConfigured}
-                  headingDeg={radarHeadingDeg}
+                  headingDeg={35}
                 />
               </div>
             )}
@@ -1087,8 +1048,6 @@ export default function App() {
                 imgwManifest={imgwManifest}
                 openWeatherConfigured={availability.openWeatherConfigured}
                 widgetOpacityPercent={widgetOpacityPercent}
-                routeDestinationId={routeDestinationId}
-                onSelectRouteDestination={setRouteDestinationId}
                 onSelectWidgetOpacity={setWidgetOpacityPercent}
                 onSelectCity={handleSelectCity}
                 onUseCurrentLocation={() => void handleUseCurrentLocation({ stayInView: true })}

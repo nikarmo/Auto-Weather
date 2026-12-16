@@ -83,7 +83,6 @@ fun MobileRadarTab(
     var isPlaying by remember { mutableStateOf(true) }
     val mapZoom by MockWeatherRepository.radarZoom.collectAsState()
     val vehicleBearingDeg by MockWeatherRepository.vehicleBearingDeg.collectAsState()
-    val routeDestId by MockWeatherRepository.routeDestinationId.collectAsState()
     var panOffset by remember(city.id) { mutableStateOf(Offset.Zero) }
     var showWind by remember { mutableStateOf(true) }
     var showRings by remember { mutableStateOf(true) }
@@ -167,7 +166,7 @@ fun MobileRadarTab(
         offsetLabel
     }
     val windDeg = compassToDegrees(city.windDirection)
-    val effectiveBearing = remember(vehicleBearingDeg, routeDestId, city.id) {
+    val effectiveBearing = remember(vehicleBearingDeg, city.id) {
         MockWeatherRepository.getEffectiveRadarBearingDeg()
     }
     val incomingRainSlot = remember(city.nowcast60m) {
