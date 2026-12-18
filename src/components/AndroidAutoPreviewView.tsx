@@ -2525,7 +2525,7 @@ function drawNowcast(
   const left = x + p;
   const right = x + w - p;
   const innerW = Math.max(80, right - left);
-  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(19, 16));
+  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(16.5, 14.5));
   const metaSize = clamp(h * 0.075, m.sp(11, 10.5), m.sp(13.5, 12));
 
   const peak = Math.max(...city.nowcast60m.map((pt) => pt.mmPerHour), 0);
@@ -2824,7 +2824,7 @@ function drawHourly(
   const left = x + p;
   const right = x + w - p;
   const innerW = Math.max(80, right - left);
-  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(18.5, 16));
+  const titleSize = clamp(h * 0.105, m.sp(13.5, 13), m.sp(16.5, 14.5));
   const metaSize = clamp(h * 0.075, m.sp(11, 10.5), m.sp(13, 11.5));
 
   const slotCount = innerW < 305 ? 4 : 5;
@@ -3143,7 +3143,7 @@ function drawRadarCanvas(
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  drawFittedText(ctx, leftText, hudLeft + hudInnerPad, textY, 500, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
+  drawFittedText(ctx, leftText, hudLeft + hudInnerPad, textY, 600, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
@@ -3174,7 +3174,7 @@ function drawRainOutlookCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const titleSize = m.sp(16, 13.5);
+  const titleSize = m.sp(16.5, 14);
   const subSize = m.sp(12, 11);
   const headerY = top * 0.5 + titleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
@@ -3259,7 +3259,7 @@ function drawSevenDayTempCard(
   const weekHigh = Math.max(...days.map((d) => d.highC));
   const weekSpan = Math.max(1, weekHigh - weekLow);
 
-  const titleSize = clamp(h * 0.052, m.sp(13, 12.5), m.sp(17.5, 15));
+  const titleSize = clamp(h * 0.052, m.sp(13, 12.5), m.sp(16.5, 14.5));
   const metaSize = clamp(h * 0.038, m.sp(11, 10.5), m.sp(13, 11.5));
 
   const headerY = y + p + titleSize * 0.86;
@@ -3388,7 +3388,7 @@ function drawRainfallVolumeCard(
   const totalMm = days.reduce((acc, d) => acc + d.rainTotalMm, 0);
   const maxMm = Math.max(12, ...days.map((d) => d.rainTotalMm));
 
-  const titleSize = clamp(h * 0.1, m.sp(13, 12.5), m.sp(17, 15));
+  const titleSize = clamp(h * 0.1, m.sp(13, 12.5), m.sp(16.5, 14.5));
   const metaSize = clamp(h * 0.078, m.sp(11, 10.5), m.sp(13, 11.5));
 
   const headerY = y + p + titleSize * 0.86;
@@ -3513,19 +3513,19 @@ function drawOutlookHighlightTiles(
   drawFittedText(ctx, tr('Wettest Day', 'Najbardziej deszczowo'), x + p, y + p + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = '#FFFFFF';
-  drawFittedText(ctx, `${wetShortDay} · ${formatRainAmount(wettest.rainTotalMm, units)}`, x + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+  drawFittedText(ctx, `${wetShortDay} · ${formatRainAmount(wettest.rainTotalMm, units)}`, x + p, y + h * 0.55 + bigSize * 0.16, 500, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
   ctx.fillStyle = '#E0F2FE';
-  drawFittedText(ctx, `${wettest.rainChance}% · ${translateRainWindow(wettest.rainWindow)}`, x + p, y + h - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  drawFittedText(ctx, `${wettest.rainChance}% · ${translateRainWindow(wettest.rainWindow)}`, x + p, y + h - p * 0.92, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.dryStatus;
   drawFittedText(ctx, tr('Best Dry Day', 'Najbardziej sucho'), rx + p, y + p + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.textPrimary;
-  drawFittedText(ctx, `${dryShortDay} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+  drawFittedText(ctx, `${dryShortDay} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16, 500, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
   ctx.fillStyle = palette.textDetail;
-  drawFittedText(ctx, `${translateCondition(driest.condition, driest.conditionLabel)} · ${translateRainWindow(driest.rainWindow)}`, rx + p, y + h - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  drawFittedText(ctx, `${translateCondition(driest.condition, driest.conditionLabel)} · ${translateRainWindow(driest.rainWindow)}`, rx + p, y + h - p * 0.92, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 }
 
 function buildDayRainTimeline(day: DailyForecastItem): DayRainSlot[] {
@@ -3632,7 +3632,7 @@ function drawDayRainCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const headerTitleSize = m.sp(16, 13.5);
+  const headerTitleSize = m.sp(16.5, 14);
   const headerSubSize = m.sp(12.5, 11);
   const headerY = top * 0.5 + headerTitleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
@@ -3709,7 +3709,7 @@ function drawDayRainCanvas(
   const peakRate = peakSlot?.mmPerHour ?? 0;
   const maxScale = peakRate >= 0.15 ? Math.max(2.5, peakRate * 1.25) : 6;
 
-  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(18.5, 16));
+  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(16.5, 14.5));
   const metaSize = clamp(chartHCard * 0.072, m.sp(11, 10.5), m.sp(13, 11.5));
   const peakSize = clamp(chartHCard * 0.078, m.sp(11.5, 11), m.sp(14, 12.5));
   const headerY2 = chartY + p + titleSize * 0.85;
@@ -3967,7 +3967,7 @@ function drawDayTempCanvas(
   const totalH = Math.max(160, bottom - top);
   const corner = clamp(m.u(20), 14, Math.min(totalW, totalH) * 0.08);
 
-  const headerTitleSize = m.sp(16, 13.5);
+  const headerTitleSize = m.sp(16.5, 14);
   const headerSubSize = m.sp(12.5, 11);
   const headerY = top * 0.5 + headerTitleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
@@ -4053,7 +4053,7 @@ function drawDayTempCanvas(
   const swingDisplay =
     units === 'imperial' ? Math.round(((day.highC - day.lowC) * 9) / 5) : day.highC - day.lowC;
 
-  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(18.5, 16));
+  const titleSize = clamp(chartHCard * 0.1, m.sp(13.5, 13), m.sp(16.5, 14.5));
   const metaSize = clamp(chartHCard * 0.072, m.sp(11, 10.5), m.sp(13, 11.5));
   const rangeSize = clamp(chartHCard * 0.078, m.sp(11.5, 11), m.sp(14, 12.5));
   const headerY2 = chartY + p + titleSize * 0.85;
