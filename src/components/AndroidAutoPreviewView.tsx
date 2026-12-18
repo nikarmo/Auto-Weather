@@ -2292,7 +2292,7 @@ function drawHero(
     const dotColors = ['#4ADE80', '#4ADE80', '#FACC15', '#FB923C', '#F87171', '#C084FC'];
     const dotColor = dotColors[Math.max(0, Math.min(5, aq.level))] ?? '#4ADE80';
     const labelText = `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
-    const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)} µg/m³` : null;
+    const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)}` : null;
     const metaText =
       aq.source === 'GIOŚ' && pmPart
         ? `GIOŚ · ${pmPart}`
@@ -2304,11 +2304,11 @@ function drawHero(
         ? `AQI ${aq.eaqi}`
         : pmPart ?? aq.source;
 
-    const labelSize = Math.max(m.sp(10.5, 10), subSize * 0.94);
-    const metaSize = Math.max(m.sp(9.5, 9), subSize * 0.86);
-    const dotR = clamp(labelSize * 0.28, 3, 5.5);
+    const labelSize = Math.max(m.sp(11, 10.5), subSize * 0.98);
+    const metaSize = Math.max(m.sp(10, 9.5), subSize * 0.9);
+    const dotR = clamp(labelSize * 0.28, 3, 7);
     const dotGap = dotR * 2.1;
-    const metaMaxW = innerW * 0.48;
+    const metaMaxW = innerW * 0.44;
 
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
@@ -2333,7 +2333,7 @@ function drawHero(
 
   const hasDaylight = Boolean(current.sunriseTime && current.sunsetTime);
   const drawHeroDaylightBar = (bx: number, by: number, bw: number, bh: number) => {
-    const labelSize = clamp(bh * 0.72, m.sp(10, 9.5), m.sp(12.5, 11.5));
+    const labelSize = clamp(bh * 0.78, m.sp(11, 10), m.sp(13.5, 12));
     const leftLbl = isDay ? `☀ ${current.sunriseTime}` : `☾ ${current.sunsetTime}`;
     const rightLbl = isDay ? `${current.sunsetTime} ☾` : `${current.sunriseTime} ☀`;
     const cy = by + bh * 0.5;
@@ -2351,13 +2351,13 @@ function drawHero(
     const rightW = ctx.measureText(rightLbl).width;
     ctx.textAlign = 'left';
 
-    const gapPx = clamp(m.u(7), 5, 11);
+    const gapPx = clamp(m.u(8), 6, 14);
     const trackLeft = bx + leftW + gapPx;
     const trackRight = bx + bw - rightW - gapPx;
     const trackW = trackRight - trackLeft;
     if (trackW < 24) return;
 
-    const trackH = clamp(m.u(4.5), 3.5, 6);
+    const trackH = clamp(m.u(5), 3.5, 8);
     drawRoundRect(ctx, trackLeft, cy - trackH * 0.5, trackW, trackH, trackH);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
     ctx.fill();
@@ -2393,11 +2393,11 @@ function drawHero(
 
   if (isTallHero) {
     const advBoxH = showAdvisory ? clamp(m.u(46), 38, 58) : 0;
-    const dayBarH = hasDaylight ? clamp(m.u(16), 13, 21) : 0;
-    const dayBarGap = hasDaylight ? clamp(m.u(14), 11, 20) : 0;
+    const dayBarH = hasDaylight ? clamp(m.u(20), 15, 34) : 0;
+    const dayBarGap = hasDaylight ? clamp(m.u(13), 10, 22) : 0;
     const dayBarBottom = y + h - p - (showAdvisory ? advBoxH + m.u(8) : 0);
     const aboveBarBottom = dayBarBottom - (hasDaylight ? dayBarH + dayBarGap : 0);
-    const aqRowGap = subSize * 1.55;
+    const aqRowGap = subSize * 1.48;
     const infoBottomY = aq ? aboveBarBottom - aqRowGap : aboveBarBottom;
     const condBaseline = infoBottomY - subSize * 1.38;
 
@@ -2461,11 +2461,11 @@ function drawHero(
     }
   } else {
     const showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= Math.max(208, m.u(200));
-    const dayBarH = showWideDayBar ? clamp(m.u(15.5), 13, 20) : 0;
-    const dayBarGap = showWideDayBar ? clamp(m.u(14), 11, 19) : 0;
-    const barBottom = y + h - p * 0.56;
-    const aboveBarBottom = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.68;
-    const aqRowGap = subSize * 1.56;
+    const dayBarH = showWideDayBar ? clamp(m.u(20), 15, 34) : 0;
+    const dayBarGap = showWideDayBar ? clamp(m.u(12), 10, 21) : 0;
+    const barBottom = y + h - p * 0.65;
+    const aboveBarBottom = showWideDayBar ? barBottom - dayBarH - dayBarGap : y + h - p * 0.85;
+    const aqRowGap = subSize * 1.48;
     const bottomLineY = aq ? aboveBarBottom - aqRowGap : aboveBarBottom;
 
     const bandTop = subRowY + 4;
@@ -2492,8 +2492,8 @@ function drawHero(
         : '';
     const detailLine =
       innerW < 270
-        ? `${condLbl} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}${compactSunTag}`
-        : `${condLbl} · ${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}${compactSunTag}`;
+        ? `${condLbl} · ${formatTemp(current.highC, units)} / ${formatTemp(current.lowC, units)}${compactSunTag}`
+        : `${condLbl} · ${tr('Feels', 'Odcz.')} ${formatTemp(current.feelsLikeC, units)} · ${formatTemp(current.highC, units)} / ${formatTemp(current.lowC, units)}${compactSunTag}`;
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
     drawFittedText(ctx, detailLine, x + p, bottomLineY, 400, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
@@ -2801,7 +2801,7 @@ function drawDrivingGrid(
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = idx === 0 && windshield ? windshieldDetailColor : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, idx === 0 && windshield ? 500 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.92, idx === 0 && windshield ? 500 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -3903,7 +3903,7 @@ function drawDayRainCanvas(
     drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(9.5, 9.5));
 
     ctx.fillStyle = tile.hero ? '#E0F2FE' : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
+    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.95, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
   });
 }
 
@@ -4254,6 +4254,6 @@ function drawDayTempCanvas(
     drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.95, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }

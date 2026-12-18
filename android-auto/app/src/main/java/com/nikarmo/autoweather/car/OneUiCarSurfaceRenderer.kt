@@ -1423,11 +1423,11 @@ class OneUiCarSurfaceRenderer(
                 typeface = mediumTypeface
             }
             val advBoxH = if (showAdvisory) m.u(54f).coerceIn(42f, 82f) else 0f
-            val dayBarH = if (hasDaylight) m.u(16.5f).coerceIn(13f, 22f) else 0f
-            val dayBarGap = if (hasDaylight) m.u(14f).coerceIn(11f, 20f) else 0f
+            val dayBarH = if (hasDaylight) m.u(22f).coerceIn(16f, 44f) else 0f
+            val dayBarGap = if (hasDaylight) m.u(14f).coerceIn(11f, 26f) else 0f
             val dayBarBottom = rect.bottom - p - (if (showAdvisory) advBoxH + m.u(8f) else 0f)
             val aboveBarBottom = dayBarBottom - (if (hasDaylight) dayBarH + dayBarGap else 0f)
-            val aqRowGap = subPaint.textSize * 1.55f
+            val aqRowGap = subPaint.textSize * 1.48f
             val infoBottomY = if (aq != null) aboveBarBottom - aqRowGap else aboveBarBottom
             val condBaseline = infoBottomY - subPaint.textSize * 1.36f
 
@@ -1461,7 +1461,7 @@ class OneUiCarSurfaceRenderer(
             drawFittedText(canvas, rangeLine, tx, infoBottomY, subPaint, innerW, m.sp(12.5f, 11.5f))
 
             if (aq != null) {
-                drawHeroAirQualityRow(canvas, aq, tx, rect.right - p, aboveBarBottom, subPaint.textSize * 0.94f, m)
+                drawHeroAirQualityRow(canvas, aq, tx, rect.right - p, aboveBarBottom, subPaint.textSize * 0.98f, m)
             }
 
             if (hasDaylight) {
@@ -1498,11 +1498,11 @@ class OneUiCarSurfaceRenderer(
             }
         } else {
             val showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= m.u(200f)
-            val dayBarH = if (showWideDayBar) m.u(16f).coerceIn(13f, 21f) else 0f
-            val dayBarGap = if (showWideDayBar) m.u(14f).coerceIn(11f, 19f) else 0f
-            val barBottom = rect.bottom - p * 0.56f
-            val aboveBarBottom = if (showWideDayBar) barBottom - dayBarH - dayBarGap else rect.bottom - p * 0.68f
-            val aqRowGap = subPaint.textSize * 1.56f
+            val dayBarH = if (showWideDayBar) m.u(22f).coerceIn(16f, 44f) else 0f
+            val dayBarGap = if (showWideDayBar) m.u(13f).coerceIn(10f, 24f) else 0f
+            val barBottom = rect.bottom - p * 0.65f
+            val aboveBarBottom = if (showWideDayBar) barBottom - dayBarH - dayBarGap else rect.bottom - p * 0.85f
+            val aqRowGap = subPaint.textSize * 1.48f
             val condY = if (aq != null) aboveBarBottom - aqRowGap else aboveBarBottom
 
             val bandTop = subRowBottom + m.u(4f)
@@ -1538,20 +1538,20 @@ class OneUiCarSurfaceRenderer(
                 ""
             }
             val feelsLine = if (m.isCompact) {
-                "$condLabel · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
+                "$condLabel · ${WeatherFormatters.formatTempShort(city.highC, units)} / ${
                     WeatherFormatters.formatTempShort(city.lowC, units)
                 }$compactSunTag"
             } else {
-                "$condLabel · ${AppStrings.tr("Feels", "Odczuw.")} ${
+                "$condLabel · ${AppStrings.tr("Feels", "Odcz.")} ${
                     WeatherFormatters.formatTempShort(city.feelsLikeC, units)
-                } · $highLbl ${WeatherFormatters.formatTempShort(city.highC, units)} / $lowLbl ${
+                } · ${WeatherFormatters.formatTempShort(city.highC, units)} / ${
                     WeatherFormatters.formatTempShort(city.lowC, units)
                 }$compactSunTag"
             }
             drawFittedText(canvas, feelsLine, tx, condY, subPaint, innerW, m.sp(12.5f, 11.5f))
 
             if (aq != null) {
-                drawHeroAirQualityRow(canvas, aq, tx, rect.right - p, aboveBarBottom, subPaint.textSize * 0.94f, m)
+                drawHeroAirQualityRow(canvas, aq, tx, rect.right - p, aboveBarBottom, subPaint.textSize * 0.98f, m)
             }
 
             if (showWideDayBar) {
@@ -1567,7 +1567,7 @@ class OneUiCarSurfaceRenderer(
         city: WeatherCityData,
         m: CarMetrics,
     ) {
-        val textSize = (rect.height() * 0.72f).coerceIn(m.sp(11f, 10.5f), m.sp(14.5f, 12.5f))
+        val textSize = (rect.height() * 0.78f).coerceIn(m.sp(13f, 11.5f), m.sp(16f, 14f))
         val isDay = city.isDay
         val leftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDay) Color.argb(235, 254, 243, 199) else Color.argb(235, 199, 210, 254)
@@ -1587,13 +1587,13 @@ class OneUiCarSurfaceRenderer(
         canvas.drawText(leftLabel, rect.left, baseline, leftPaint)
         canvas.drawText(rightLabel, rect.right, baseline, rightPaint)
 
-        val padGap = m.u(7f).coerceIn(5f, 12f)
+        val padGap = m.u(8f).coerceIn(6f, 16f)
         val trackLeft = rect.left + leftPaint.measureText(leftLabel) + padGap
         val trackRight = rect.right - rightPaint.measureText(rightLabel) - padGap
         val trackW = trackRight - trackLeft
         if (trackW < m.u(28f)) return
 
-        val trackH = m.u(4.5f).coerceIn(3.5f, 6.5f)
+        val trackH = m.u(5f).coerceIn(3.5f, 9f)
         val cy = rect.centerY()
         val trackRect = RectF(trackLeft, cy - trackH * 0.5f, trackRight, cy + trackH * 0.5f)
         val trackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1655,7 +1655,7 @@ class OneUiCarSurfaceRenderer(
         val dotColor = airQualityDotColor(aq.level)
         val labelText = "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
         val pmVal = aq.pm25
-        val pmPart = if (pmVal != null) "PM2.5 ${Math.round(pmVal)} µg/m³" else null
+        val pmPart = if (pmVal != null) "PM2.5 ${Math.round(pmVal)}" else null
         val metaText = when {
             aq.source == "GIOŚ" && pmPart != null -> "GIOŚ · $pmPart"
             aq.source == "GIOŚ" -> "GIOŚ"
@@ -1667,22 +1667,22 @@ class OneUiCarSurfaceRenderer(
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = baseSize.coerceAtLeast(m.sp(11.5f, 11f))
+            textSize = baseSize.coerceAtLeast(m.sp(12.5f, 11.5f))
             typeface = mediumTypeface
             textAlign = Paint.Align.LEFT
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(215, 224, 242, 254)
-            textSize = (baseSize * 0.90f).coerceAtLeast(m.sp(10.5f, 10f))
+            textSize = (baseSize * 0.92f).coerceAtLeast(m.sp(11.5f, 10.5f))
             typeface = regularTypeface
             textAlign = Paint.Align.RIGHT
         }
 
-        val dotRadius = (labelPaint.textSize * 0.28f).coerceIn(3.5f, 6f)
+        val dotRadius = (labelPaint.textSize * 0.28f).coerceIn(3.5f, 10f)
         val dotGap = dotRadius * 2.1f
         val gapBetween = m.u(10f).coerceAtLeast(8f)
 
-        val metaMaxW = totalW * 0.48f
+        val metaMaxW = totalW * 0.44f
         fitTextSize(metaText, metaPaint, metaMaxW, m.sp(9.5f, 9f))
         val finalMeta = if (metaPaint.measureText(metaText) > metaMaxW) {
             ellipsizeToWidth(metaText, metaPaint, metaMaxW)
@@ -1737,7 +1737,7 @@ class OneUiCarSurfaceRenderer(
         val headerY = rect.top + p + titlePaint.textSize * 0.85f
         val peakRate = city.nowcast60m.maxOfOrNull { it.mmPerHour } ?: 0.0
         val peakStr = "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)}"
-        val topRightCornerClearance = m.u(44f).coerceIn(36f, 58f)
+        val topRightCornerClearance = m.u(68f).coerceIn(48f, 136f)
 
         drawFittedText(
             canvas,
@@ -2013,7 +2013,7 @@ class OneUiCarSurfaceRenderer(
             fitTextSize(info.second, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
-            drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.68f, detailPaint, availW, m.sp(10.5f, 10f))
+            drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.92f, detailPaint, availW, m.sp(10.5f, 10f))
         }
     }
 
@@ -2989,7 +2989,7 @@ class OneUiCarSurfaceRenderer(
 
             drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(9.5f, 9f))
             drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(9.5f, 9f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.95f, detPaint, innerW, m.sp(9.5f, 9f))
         }
     }
 
@@ -3365,7 +3365,7 @@ class OneUiCarSurfaceRenderer(
 
             drawFittedText(canvas, info.first, tr.left + tp, tr.top + tp + lblPaint.textSize * 0.85f, lblPaint, innerW, m.sp(9.5f, 9f))
             drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, valMinSize)
-            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.65f, detPaint, innerW, m.sp(9.5f, 9f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.95f, detPaint, innerW, m.sp(9.5f, 9f))
         }
     }
 
