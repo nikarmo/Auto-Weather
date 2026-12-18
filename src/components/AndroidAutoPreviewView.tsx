@@ -542,6 +542,12 @@ export function AndroidAutoPreviewView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const tickRef = useRef<number>(0);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const bentoHitboxesRef = useRef<BentoHitboxes>({
+    hero: null,
+    nowcast: null,
+    hourly: null,
+    driving: null,
+  });
 
   const wakeControls = () => {
     setControlsVisible(true);
@@ -602,7 +608,7 @@ export function AndroidAutoPreviewView({
             ctx.save();
             ctx.scale(dpr, dpr);
             if (canvasMode === 'oneui') {
-              drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current, palette);
+              drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current, palette, 35, bentoHitboxesRef.current);
             } else if (canvasMode === 'day-rain') {
               drawDayRainCanvas(ctx, w, h, activeCity, units, safeDayIdx, palette);
             } else if (canvasMode === 'day-temp') {
@@ -670,15 +676,49 @@ export function AndroidAutoPreviewView({
   };
 
   const handleCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+
+    if (canvasMode === 'oneui') {
+      const hit = (box: BentoRect | null) =>
+        box !== null &&
+        clickX >= box.x &&
+        clickX <= box.x + box.w &&
+        clickY >= box.y &&
+        clickY <= box.y + box.h;
+      const boxes = bentoHitboxesRef.current;
+      if (hit(boxes.hero)) {
+        if (cities.length > 1) {
+          const idx = Math.max(0, cities.findIndex((c) => c.id === activeCity.id));
+          onSelectCity(cities[(idx + 1) % cities.length].id);
+        }
+        return;
+      }
+      if (hit(boxes.nowcast)) {
+        setCanvasMode('radar');
+        return;
+      }
+      if (hit(boxes.hourly)) {
+        const hasRain =
+          activeCity.current.rainRateMmH >= 0.2 ||
+          activeCity.nowcast60m.some((pt) => pt.mmPerHour >= 0.3);
+        setCanvasMode(hasRain ? 'day-rain' : 'day-temp');
+        return;
+      }
+      if (hit(boxes.driving)) {
+        setCanvasMode('outlook');
+        return;
+      }
+      return;
+    }
+
     if (
       (canvasMode !== 'day-rain' && canvasMode !== 'day-temp') ||
       activeCity.daily.length === 0
     ) {
       return;
     }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
     const m = createCarMetrics(rect.width, rect.height);
     const pad = Math.max(4, Math.min(m.u(6), Math.min(rect.width, rect.height) * 0.022));
     const top = m.contentTop;
@@ -1139,7 +1179,9 @@ export function AndroidAutoPreviewView({
                     ref={canvasRef}
                     onClick={handleCanvasClick}
                     className={`w-full h-full block ${
-                      canvasMode === 'day-rain' || canvasMode === 'day-temp' ? 'cursor-pointer' : ''
+                      canvasMode === 'oneui' || canvasMode === 'day-rain' || canvasMode === 'day-temp'
+                        ? 'cursor-pointer'
+                        : ''
                     }`}
                   />
 
@@ -2006,6 +2048,100 @@ function drawSurfaceCard(
   ctx.stroke();
 }
 
+interface BentoRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface BentoHitboxes {
+  hero: BentoRect | null;
+  nowcast: BentoRect | null;
+  hourly: BentoRect | null;
+  driving: BentoRect | null;
+}
+
+function compassToDegrees(dir: string): number | null {
+  const map: Record<string, number> = {
+    N: 0,
+    NNE: 22.5,
+    NE: 45,
+    ENE: 67.5,
+    E: 90,
+    ESE: 112.5,
+    SE: 135,
+    SSE: 157.5,
+    S: 180,
+    SSW: 202.5,
+    SW: 225,
+    WSW: 247.5,
+    W: 270,
+    WNW: 292.5,
+    NW: 315,
+    NNW: 337.5,
+  };
+  const key = dir.trim().toUpperCase();
+  return key in map ? map[key] : null;
+}
+
+function computeRelativeWind(windDirRaw: string, vehicleHeadingDeg: number | null) {
+  const windFromDeg = compassToDegrees(windDirRaw);
+  if (windFromDeg === null) return null;
+  if (vehicleHeadingDeg !== null && Number.isFinite(vehicleHeadingDeg)) {
+    const fromRel = (((windFromDeg - vehicleHeadingDeg) % 360) + 360) % 360;
+    const pushDeg = (fromRel + 180) % 360;
+    let shortTag: string;
+    let isCrosswind = false;
+    if (fromRel <= 35 || fromRel >= 325) {
+      shortTag = tr('Headwind', 'Czołowy');
+    } else if (fromRel >= 145 && fromRel <= 215) {
+      shortTag = tr('Tailwind', 'Z tyłu');
+    } else if (fromRel > 35 && fromRel < 145) {
+      shortTag = tr('Cross R', 'Boczny P');
+      isCrosswind = true;
+    } else {
+      shortTag = tr('Cross L', 'Boczny L');
+      isCrosswind = true;
+    }
+    return { arrowDeg: pushDeg, shortTag, isRelativeToCar: true, isCrosswind };
+  }
+  return {
+    arrowDeg: (windFromDeg + 180) % 360,
+    shortTag: translateWindDir(windDirRaw),
+    isRelativeToCar: false,
+    isCrosswind: false,
+  };
+}
+
+function drawDirectionalArrowBadge(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  angleDeg: number,
+  bgColor: string,
+  arrowColor: string
+) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+  ctx.beginPath();
+  ctx.moveTo(0, -radius * 0.58);
+  ctx.lineTo(radius * 0.44, radius * 0.44);
+  ctx.lineTo(0, radius * 0.2);
+  ctx.lineTo(-radius * 0.44, radius * 0.44);
+  ctx.closePath();
+  ctx.fillStyle = arrowColor;
+  ctx.fill();
+  ctx.restore();
+}
+
 /** Mirrors OneUiCarSurfaceRenderer.drawOneUiBentoDashboard 1:1 on HTML5 Canvas */
 function drawOneUiBento(
   ctx: CanvasRenderingContext2D,
@@ -2014,7 +2150,9 @@ function drawOneUiBento(
   city: WeatherCityData,
   units: UnitSystem,
   tick: number,
-  palette: CarUiPalette
+  palette: CarUiPalette,
+  headingDeg: number | null = 35,
+  hitboxes?: BentoHitboxes
 ) {
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
@@ -2044,24 +2182,44 @@ function drawOneUiBento(
     const col3Left = col2Left + col2W + gap;
     const midTopH = (totalH - gap) * 0.51;
 
+    if (hitboxes) {
+      hitboxes.hero = { x: left, y: top, w: col1W, h: totalH };
+      hitboxes.nowcast = { x: col2Left, y: top, w: col2W, h: midTopH };
+      hitboxes.hourly = { x: col2Left, y: top + midTopH + gap, w: col2W, h: totalH - midTopH - gap };
+      hitboxes.driving = { x: col3Left, y: top, w: col3W, h: totalH };
+    }
+
     drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true, false);
     drawNowcast(ctx, col2Left, top, col2W, midTopH, corner, city, units, palette, m);
     drawHourly(ctx, col2Left, top + midTopH + gap, col2W, totalH - midTopH - gap, corner, city, units, palette, m, false);
-    drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m);
+    drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m, headingDeg);
   } else if (isWide) {
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
 
+    if (hitboxes) {
+      hitboxes.hero = { x: left, y: top, w: leftColW, h: topRowH };
+      hitboxes.nowcast = { x: left + leftColW + gap, y: top, w: totalW - leftColW - gap, h: topRowH };
+      hitboxes.driving = { x: left, y: top + topRowH + gap, w: leftColW, h: totalH - topRowH - gap };
+      hitboxes.hourly = { x: left + leftColW + gap, y: top + topRowH + gap, w: totalW - leftColW - gap, h: totalH - topRowH - gap };
+    }
+
     drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false, false);
     drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette, m);
-    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m);
+    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m, headingDeg);
     drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m, true);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
+    if (hitboxes) {
+      hitboxes.hero = { x: left, y: top, w: totalW, h: h1 };
+      hitboxes.nowcast = { x: left, y: top + h1 + gap, w: totalW, h: h2 };
+      hitboxes.hourly = null;
+      hitboxes.driving = { x: left, y: top + h1 + h2 + gap * 2, w: totalW, h: totalH - h1 - h2 - gap * 2 };
+    }
     drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false, true);
     drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette, m);
-    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m);
+    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m, headingDeg);
   }
 }
 
@@ -2608,7 +2766,8 @@ function drawDrivingGrid(
   city: WeatherCityData,
   units: UnitSystem,
   palette: CarUiPalette,
-  m: CarMetrics
+  m: CarMetrics,
+  headingDeg: number | null = 35
 ) {
   const { current } = city;
   const tileW = Math.max(60, (w - gap) / 2);
@@ -2633,6 +2792,8 @@ function drawDrivingGrid(
       : palette.textPrimary;
   const visStatus = translateVisibilityStatus(current.visibilityKm);
   const wDir = translateWindDir(current.windDirection);
+  const relWind = computeRelativeWind(current.windDirection, headingDeg);
+  const windDirDisplay = relWind?.shortTag ?? wDir;
   const crosswindLabel =
     current.windGustKmh >= 60
       ? tr('Strong crosswind!', 'Silny wiatr boczny!')
@@ -2640,11 +2801,14 @@ function drawDrivingGrid(
       ? tr('Crosswind gusts', 'Wiatr boczny')
       : null;
   const windColor = crosswindLabel ? palette.warnStatus : palette.textPrimary;
-  const windDetail = crosswindLabel
-    ? `${crosswindLabel} · ${formatSpeed(current.windGustKmh, units)}`
-    : tileW < 155
-    ? `${wDir} · ${tr('G', 'P')} ${formatSpeed(current.windGustKmh, units)}`
-    : `${wDir} · ${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`;
+  const windDetail =
+    crosswindLabel && relWind?.isRelativeToCar
+      ? `${relWind.shortTag} · ${formatSpeed(current.windGustKmh, units)}`
+      : crosswindLabel
+      ? `${crosswindLabel} · ${formatSpeed(current.windGustKmh, units)}`
+      : tileW < 155
+      ? `${windDirDisplay} · ${tr('G', 'P')} ${formatSpeed(current.windGustKmh, units)}`
+      : `${windDirDisplay} · ${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`;
 
   const spread = current.tempC - current.dewPointC;
   const windshield =
@@ -2793,9 +2957,23 @@ function drawDrivingGrid(
       return;
     }
 
+    const labelMaxW = idx === 2 && relWind ? Math.max(36, innerW - clamp(m.u(26), 20, 34)) : innerW;
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, tile.label, tx + p, labelBaseline, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.label, tx + p, labelBaseline, 400, lblSize, '"Plus Jakarta Sans", sans-serif', labelMaxW, m.sp(10, 10));
+
+    if (idx === 2 && relWind) {
+      const badgeR = clamp(lblSize * 0.78, 9, 14);
+      const bcx = tx + tileW - p - badgeR;
+      const bcy = ty + p + badgeR * 0.92;
+      const arrowColor =
+        crosswindLabel || (relWind.isCrosswind && current.windGustKmh >= 40)
+          ? palette.warnStatus
+          : relWind.isRelativeToCar
+          ? palette.rainAccent
+          : palette.textSecondary;
+      drawDirectionalArrowBadge(ctx, bcx, bcy, badgeR, relWind.arrowDeg, palette.slotBg, arrowColor);
+    }
 
     ctx.fillStyle = tile.valueColor;
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
@@ -3100,6 +3278,74 @@ function drawRadarCanvas(
     badgeW - 24,
     10.5
   );
+
+  // Rain Front / Storm Movement Direction Pill (below Heading badge)
+  const windFromDeg = compassToDegrees(city.current.windDirection);
+  if (windFromDeg !== null) {
+    const moveDeg = (windFromDeg + 180) % 360;
+    const fromLabel = translateWindDir(city.current.windDirection);
+    const incomingSlot = city.nowcast60m.find((pt) => pt.minuteOffset > 0 && pt.mmPerHour >= 0.3);
+    const firstAvg =
+      city.nowcast60m.slice(0, 6).reduce((s, p) => s + p.mmPerHour, 0) /
+      Math.max(1, Math.min(6, city.nowcast60m.length));
+    const secondAvg =
+      city.nowcast60m.slice(6).reduce((s, p) => s + p.mmPerHour, 0) /
+      Math.max(1, city.nowcast60m.slice(6).length);
+
+    let frontText: string;
+    let isApproaching = false;
+    if (city.current.rainRateMmH >= 0.3 && secondAvg < firstAvg * 0.55) {
+      frontText = tr(`Easing · from ${fromLabel}`, `Opady słabną · od ${fromLabel}`);
+    } else if (city.current.rainRateMmH >= 0.3) {
+      frontText = tr(`Rain moving from ${fromLabel}`, `Front od ${fromLabel}`);
+      isApproaching = true;
+    } else if (incomingSlot) {
+      frontText = tr(
+        `Rain from ${fromLabel} · ~${incomingSlot.minuteOffset}m`,
+        `Opady od ${fromLabel} · ~${incomingSlot.minuteOffset}m`
+      );
+      isApproaching = true;
+    } else {
+      frontText = tr(`Flow from ${fromLabel} · dry`, `Ruch od ${fromLabel} · sucho`);
+    }
+
+    const frontY = badgePad + badgeH + 6;
+    const frontH = clamp(m.u(30), 26, 34);
+    const arrowR = clamp(frontH * 0.35, 8, 12);
+    ctx.font = `${isApproaching ? 500 : 400} ${badgeSize}px "Outfit", sans-serif`;
+    const frontW = Math.min(w * 0.52, ctx.measureText(frontText).width + arrowR * 2 + 28);
+    drawRoundRect(ctx, badgePad, frontY, frontW, frontH, frontH * 0.5);
+    ctx.fillStyle = palette.hudBg;
+    ctx.fill();
+    ctx.strokeStyle = palette.hudStroke;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawDirectionalArrowBadge(
+      ctx,
+      badgePad + 8 + arrowR,
+      frontY + frontH * 0.5,
+      arrowR,
+      moveDeg,
+      palette.slotBg,
+      isApproaching ? palette.rainAccent : palette.textSecondary
+    );
+
+    const fTextX = badgePad + 8 + arrowR * 2 + 7;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isApproaching ? palette.rainAccent : palette.textPrimary;
+    drawFittedText(
+      ctx,
+      frontText,
+      fTextX,
+      frontY + frontH * 0.5 + badgeSize * 0.34,
+      isApproaching ? 500 : 400,
+      badgeSize,
+      '"Outfit", sans-serif',
+      Math.max(40, badgePad + frontW - 10 - fTextX),
+      10
+    );
+  }
 
   // Floating One UI Radar HUD (centered compact pill on ultrawide 1280x480)
   const hudPad = clamp(m.u(12), 8, 16);

@@ -509,4 +509,232 @@ object AppStrings {
         val idx = ((normalized + 22.5f) / 45f).toInt() % 8
         return windDir(dirs[idx])
     }
+
+    /**
+     * Converts a 16-point compass wind direction (where wind blows FROM) into azimuth degrees
+     * (0° = North, 90° = East, 180° = South, 270° = West).
+     */
+    fun compassToDegrees(dir: String): Float? {
+        return when (dir.trim().uppercase(Locale.US)) {
+            "N", "PŁN", "PLN" -> 0f
+            "NNE" -> 22.5f
+            "NE" -> 45f
+            "ENE" -> 67.5f
+            "E", "WSCH" -> 90f
+            "ESE" -> 112.5f
+            "SE" -> 135f
+            "SSE" -> 157.5f
+            "S", "PŁD", "PLD" -> 180f
+            "SSW" -> 202.5f
+            "SW" -> 225f
+            "WSW" -> 247.5f
+            "W", "ZACH" -> 270f
+            "WNW" -> 292.5f
+            "NW" -> 315f
+            "NNW" -> 337.5f
+            else -> null
+        }
+    }
+
+    data class RelativeWindInfo(
+        val arrowDeg: Float,
+        val shortTag: String,
+        val isRelativeToCar: Boolean,
+        val isCrosswind: Boolean,
+    )
+
+    /**
+     * Computes a crisp directional wind arrow (pointing in the direction the wind pushes) and
+     * concise relation to the vehicle's live GPS heading when driving, or north-up compass when parked.
+     */
+    fun relativeWindInfo(windDirRaw: String, vehicleHeadingDeg: Float?): RelativeWindInfo? {
+        val windFromDeg = compassToDegrees(windDirRaw) ?: return null
+        if (vehicleHeadingDeg != null && vehicleHeadingDeg.isFinite()) {
+            // Angle of wind origin relative to the car's nose (0° = straight ahead)
+            val fromRel = ((windFromDeg - vehicleHeadingDeg) % 360f + 360f) % 360f
+            // Direction wind pushes across the vehicle (0° = forward, 180° = straight into windshield)
+            val pushDeg = (fromRel + 180f) % 360f
+            val (tag, isCross) = when {
+                fromRel <= 35f || fromRel >= 325f -> tr("Headwind", "Czołowy") to false
+                fromRel in 145f..215f -> tr("Tailwind", "Z tyłu") to false
+                fromRel in 35f..145f -> tr("Cross R", "Boczny P") to true
+                else -> tr("Cross L", "Boczny L") to true
+            }
+            return RelativeWindInfo(
+                arrowDeg = pushDeg,
+                shortTag = tag,
+                isRelativeToCar = true,
+                isCrosswind = isCross,
+            )
+        }
+        val pushCompassDeg = (windFromDeg + 180f) % 360f
+        return RelativeWindInfo(
+            arrowDeg = pushCompassDeg,
+            shortTag = windDir(windDirRaw),
+            isRelativeToCar = false,
+            isCrosswind = false,
+        )
+    }
+
+    data class RadarFrontInfo(
+        val moveDeg: Float,
+        val label: String,
+        val isApproaching: Boolean,
+    )
+
+    /**
+     * Computes storm/rain front movement direction and concise status for the Radar HUD pill.
+     */
+    fun radarFrontIndicator(city: WeatherCityData): RadarFrontInfo? {
+        val windFromDeg = compassToDegrees(city.windDirection) ?: return null
+        val moveDeg = (windFromDeg + 180f) % 360f
+        val fromLabel = windDir(city.windDirection)
+
+        val nowcast = city.nowcast60m
+        val incoming = nowcast.firstOrNull { it.minuteOffset > 0 && it.mmPerHour >= 0.3 }
+        val firstHalfAvg = nowcast.take(6).map { it.mmPerHour }.average().takeIf { !it.isNaN() } ?: 0.0
+        val secondHalfAvg = nowcast.drop(6).map { it.mmPerHour }.average().takeIf { !it.isNaN() } ?: 0.0
+
+        return when {
+            city.rainRateMmH >= 0.3 && secondHalfAvg < firstHalfAvg * 0.55 -> RadarFrontInfo(
+                moveDeg = moveDeg,
+                label = tr("Easing · from $fromLabel", "Opady słabną · od $fromLabel"),
+                isApproaching = false,
+            )
+            city.rainRateMmH >= 0.3 -> RadarFrontInfo(
+                moveDeg = moveDeg,
+                label = tr("Rain moving from $fromLabel", "Front od $fromLabel"),
+                isApproaching = true,
+            )
+            incoming != null -> RadarFrontInfo(
+                moveDeg = moveDeg,
+                label = tr(
+                    "Rain from $fromLabel · ~${incoming.minuteOffset}m",
+                    "Opady od $fromLabel · ~${incoming.minuteOffset}m",
+                ),
+                isApproaching = true,
+            )
+            else -> RadarFrontInfo(
+                moveDeg = moveDeg,
+                label = tr("Flow from $fromLabel · dry", "Ruch od $fromLabel · sucho"),
+                isApproaching = false,
+            )
+        }
+    }
+
+    data class CarWashWindowInfo(
+        val headline: String,
+        val detail: String,
+        val qualityLevel: Int, // 2 = great (3+ days), 1 = decent (1-2 days), 0 = wait
+    )
+
+    /**
+     * Scans the 7-day forecast for the best consecutive stretch of dry days suitable for a car wash.
+     */
+    fun computeCarWashWindow(daily: List<DailyForecastItem>): CarWashWindowInfo {
+        if (daily.isEmpty()) {
+            return CarWashWindowInfo(
+                headline = tr("Check forecast", "Sprawdź prognozę"),
+                detail = tr("No 7-day data yet", "Brak danych 7-dniowych"),
+                qualityLevel = 1,
+            )
+        }
+        fun isDry(day: DailyForecastItem): Boolean {
+            val wetCondition = day.condition == WeatherCondition.RAIN ||
+                day.condition == WeatherCondition.HEAVY_RAIN ||
+                day.condition == WeatherCondition.THUNDERSTORM ||
+                day.condition == WeatherCondition.SNOW ||
+                day.condition == WeatherCondition.SLEET
+            return !wetCondition && day.rainTotalMm < 0.4 && day.rainChance < 30
+        }
+
+        var bestStart = -1
+        var bestLen = 0
+        var curStart = -1
+        var curLen = 0
+
+        daily.forEachIndexed { idx, day ->
+            if (isDry(day)) {
+                if (curStart == -1) curStart = idx
+                curLen++
+                if (curLen > bestLen) {
+                    bestLen = curLen
+                    bestStart = curStart
+                }
+            } else {
+                curStart = -1
+                curLen = 0
+            }
+        }
+
+        if (bestLen == 0 || bestStart < 0) {
+            return CarWashWindowInfo(
+                headline = tr("Better to wait", "Lepiej poczekać"),
+                detail = tr("Rain expected across the next days", "Opady w najbliższych dniach"),
+                qualityLevel = 0,
+            )
+        }
+
+        val startDay = localizeDayName(daily[bestStart].day)
+        val endDay = localizeDayName(daily[bestStart + bestLen - 1].day)
+        val range = if (bestLen == 1) startDay else "$startDay – $endDay"
+
+        return when {
+            bestLen >= 3 -> CarWashWindowInfo(
+                headline = tr("Great wash window", "Świetne okno na myjnię"),
+                detail = tr("$range ($bestLen dry days)", "$range ($bestLen suche dni)"),
+                qualityLevel = 2,
+            )
+            bestLen == 2 -> CarWashWindowInfo(
+                headline = tr("Good wash window", "Dobre okno na myjnię"),
+                detail = tr("$range (2 dry days)", "$range (2 suche dni)"),
+                qualityLevel = 2,
+            )
+            else -> CarWashWindowInfo(
+                headline = tr("Short dry window", "Krótkie suche okno"),
+                detail = tr("$range (1 dry day)", "$range (1 suchy dzień)"),
+                qualityLevel = 1,
+            )
+        }
+    }
+
+    data class MorningFrostAdvice(
+        val headline: String,
+        val detail: String,
+        val highRisk: Boolean,
+    )
+
+    /**
+     * Evaluates tonight / tomorrow morning windshield frost & scraping risk for the Forecast view.
+     */
+    fun computeMorningFrostAdvice(city: WeatherCityData, units: UnitSystem): MorningFrostAdvice {
+        val tomorrow = city.daily.getOrNull(1) ?: city.daily.firstOrNull()
+        val morningSlot = tomorrow?.dayTempSlots?.firstOrNull { it.hourLabel == "06:00" }?.tempC
+        val lowCheck = listOfNotNull(morningSlot, tomorrow?.lowC, city.lowC).minOrNull() ?: city.tempC
+        val tempStr = WeatherFormatters.formatTempShort(lowCheck, units)
+        val highHumidity = city.humidity >= 80 || (city.tempC - city.dewPointC) <= 2
+
+        return when {
+            lowCheck <= 0 -> MorningFrostAdvice(
+                headline = tr("Windshield scraping likely", "Możliwe skrobanie szyb"),
+                detail = tr("Morning low near $tempStr — plan +5 min", "Rano ok. $tempStr — zaplanuj +5 min"),
+                highRisk = true,
+            )
+            lowCheck <= 2 && highHumidity -> MorningFrostAdvice(
+                headline = tr("Light frost possible", "Możliwy lekki szron"),
+                detail = tr("Low near $tempStr · damp air (${city.humidity}%)", "Min. ok. $tempStr · wilgotno (${city.humidity}%)"),
+                highRisk = true,
+            )
+            lowCheck <= 5 && highHumidity -> MorningFrostAdvice(
+                headline = tr("Dew & fogging risk", "Rosa i parowanie szyb"),
+                detail = tr("No frost ($tempStr), clear glass before driving", "Bez mrozu ($tempStr), przewietrz szyby"),
+                highRisk = false,
+            )
+            else -> MorningFrostAdvice(
+                headline = tr("No morning frost", "Brak porannego szronu"),
+                detail = tr("Morning low near $tempStr — clear start", "Rano ok. $tempStr — bez skrobania"),
+                highRisk = false,
+            )
+        }
+    }
 }

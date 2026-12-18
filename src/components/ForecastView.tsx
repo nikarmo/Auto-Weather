@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { CloudRain, Wind, ChevronDown } from 'lucide-react';
-import type { UnitSystem, WeatherCityData } from '../types/weather';
+import { CloudRain, Wind, ChevronDown, Sparkles, Snowflake } from 'lucide-react';
+import type { DailyForecastItem, UnitSystem, WeatherCityData } from '../types/weather';
 import {
   formatRainAmount,
   formatSpeed,
@@ -31,6 +31,99 @@ export function ForecastView({ city, units }: ForecastViewProps) {
   const maxHourlyRain = Math.max(4, ...city.hourly.map((h) => h.rainMm));
 
   const activeHour = city.hourly[selectedHourIdx] ?? city.hourly[0];
+
+  // Car wash dry window scanner (best consecutive dry days)
+  const carWash = (() => {
+    const isDry = (d: DailyForecastItem) => {
+      const wet =
+        d.condition === 'rain' ||
+        d.condition === 'heavy-rain' ||
+        d.condition === 'thunderstorm' ||
+        d.condition === 'snow' ||
+        d.condition === 'sleet';
+      return !wet && d.rainTotalMm < 0.4 && d.rainChance < 30;
+    };
+    let bestStart = -1;
+    let bestLen = 0;
+    let curStart = -1;
+    let curLen = 0;
+    city.daily.forEach((day, idx) => {
+      if (isDry(day)) {
+        if (curStart === -1) curStart = idx;
+        curLen++;
+        if (curLen > bestLen) {
+          bestLen = curLen;
+          bestStart = curStart;
+        }
+      } else {
+        curStart = -1;
+        curLen = 0;
+      }
+    });
+    if (bestLen === 0 || bestStart < 0) {
+      return {
+        headline: tr('Better to wait', 'Lepiej poczekać z myjnią'),
+        detail: tr('Rain expected across the next days', 'Opady w najbliższych dniach'),
+        quality: 0,
+      };
+    }
+    const startDay = translateDayName(city.daily[bestStart].day);
+    const endDay = translateDayName(city.daily[bestStart + bestLen - 1].day);
+    const range = bestLen === 1 ? startDay : `${startDay} – ${endDay}`;
+    if (bestLen >= 3) {
+      return {
+        headline: tr('Great wash window', 'Świetne okno na myjnię'),
+        detail: tr(`${range} (${bestLen} dry days)`, `${range} (${bestLen} suche dni)`),
+        quality: 2,
+      };
+    }
+    if (bestLen === 2) {
+      return {
+        headline: tr('Good wash window', 'Dobre okno na myjnię'),
+        detail: tr(`${range} (2 dry days)`, `${range} (2 suche dni)`),
+        quality: 2,
+      };
+    }
+    return {
+      headline: tr('Short dry window', 'Krótkie suche okno'),
+      detail: tr(`${range} (1 dry day)`, `${range} (1 suchy dzień)`),
+      quality: 1,
+    };
+  })();
+
+  // Morning windshield frost / scraping risk
+  const morningFrost = (() => {
+    const tomorrow = city.daily[1] ?? city.daily[0];
+    const lowCheck = Math.min(tomorrow?.lowC ?? city.current.lowC, city.current.lowC);
+    const tempStr = formatTemp(lowCheck, units);
+    const highHumidity = city.current.humidity >= 80 || city.current.tempC - city.current.dewPointC <= 2;
+    if (lowCheck <= 0) {
+      return {
+        headline: tr('Windshield scraping likely', 'Możliwe skrobanie szyb rano'),
+        detail: tr(`Morning low near ${tempStr} — plan +5 min`, `Rano ok. ${tempStr} — zaplanuj +5 min`),
+        highRisk: true,
+      };
+    }
+    if (lowCheck <= 2 && highHumidity) {
+      return {
+        headline: tr('Light frost possible', 'Możliwy lekki szron'),
+        detail: tr(`Low near ${tempStr} · damp air (${city.current.humidity}%)`, `Min. ok. ${tempStr} · wilgotno (${city.current.humidity}%)`),
+        highRisk: true,
+      };
+    }
+    if (lowCheck <= 5 && highHumidity) {
+      return {
+        headline: tr('Dew & fogging risk', 'Rosa i parowanie szyb'),
+        detail: tr(`No frost (${tempStr}), clear glass before driving`, `Bez mrozu (${tempStr}), przewietrz szyby`),
+        highRisk: false,
+      };
+    }
+    return {
+      headline: tr('No morning frost', 'Brak porannego szronu'),
+      detail: tr(`Morning low near ${tempStr} — clear start`, `Rano ok. ${tempStr} — bez skrobania`),
+      highRisk: false,
+    };
+  })();
 
   return (
     <div className="flex flex-col gap-5">
@@ -116,6 +209,60 @@ export function ForecastView({ city, units }: ForecastViewProps) {
                 </button>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 1b: Driver Care Insights (Car Wash Window & Morning Frost) */}
+      <section
+        aria-label={tr('Driver Care Insights', 'Wskazówki dla kierowcy')}
+        className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+      >
+        <div className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex items-start gap-4">
+          <div
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+              carWash.quality === 2
+                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                : carWash.quality === 1
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+            }`}
+          >
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {tr('Car Wash Window', 'Okno na myjnię')}
+            </div>
+            <div className="font-display text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+              {carWash.headline}
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              {carWash.detail}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex items-start gap-4">
+          <div
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+              morningFrost.highRisk
+                ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                : 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+            }`}
+          >
+            <Snowflake className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {tr('Morning Frost & Windshield', 'Poranny szron szyb')}
+            </div>
+            <div className="font-display text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+              {morningFrost.headline}
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              {morningFrost.detail}
+            </div>
           </div>
         </div>
       </section>

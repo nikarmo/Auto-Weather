@@ -239,6 +239,35 @@ fun MobileForecastTab(
             )
         }
 
+        // 2b. Driver Care Insights: Car Wash Window & Morning Windshield Frost
+        val carWash = remember(city.daily) { AppStrings.computeCarWashWindow(city.daily) }
+        val morningFrost = remember(city, units) { AppStrings.computeMorningFrostAdvice(city, units) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DriverInsightMiniCard(
+                modifier = Modifier.weight(1f),
+                eyebrow = AppStrings.tr("Car Wash Window", "Okno na myjnię"),
+                headline = carWash.headline,
+                detail = carWash.detail,
+                accentColor = when (carWash.qualityLevel) {
+                    2 -> Color(0xFF10B981)
+                    1 -> palette.accentSky
+                    else -> Color(0xFFF59E0B)
+                },
+                palette = palette,
+            )
+            DriverInsightMiniCard(
+                modifier = Modifier.weight(1f),
+                eyebrow = AppStrings.tr("Morning Frost", "Poranny szron"),
+                headline = morningFrost.headline,
+                detail = morningFrost.detail,
+                accentColor = if (morningFrost.highRisk) Color(0xFFF59E0B) else palette.accentSky,
+                palette = palette,
+            )
+        }
+
         // 3. 7-Day Forecast Expandable List
         Column(
             modifier = Modifier
@@ -822,6 +851,61 @@ private fun MiniStatBox(
             fontWeight = FontWeight.SemiBold,
             color = if (highlight) Color.White else palette.textPrimary,
             maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DriverInsightMiniCard(
+    modifier: Modifier,
+    eyebrow: String,
+    headline: String,
+    detail: String,
+    accentColor: Color,
+    palette: MobilePalette,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.cardBg)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(22.dp))
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
+            )
+            Text(
+                text = eyebrow,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = headline,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = detail,
+            fontSize = 11.sp,
+            color = palette.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

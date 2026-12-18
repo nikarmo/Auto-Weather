@@ -70,6 +70,7 @@ object WeatherAlertNotifier {
     private const val KEY_NOTIFIED_IMGW_IDS = "notified_imgw_ids"
     private const val KEY_LAST_RAIN_ALERT_MS = "last_rain_alert_ms"
     private const val KEY_LAST_FROST_ALERT_DATE = "last_frost_alert_date"
+    private const val KEY_LAST_EVENING_FROST_DATE = "last_evening_frost_alert_date"
     private const val CHANNEL_IMGW = "alerts_imgw"
     private const val CHANNEL_RAIN = "alerts_rain"
     private const val CHANNEL_FROST = "alerts_frost"
@@ -372,6 +373,65 @@ object WeatherAlertNotifier {
             // Permission revoked concurrently
         }
     }
+
+    /**
+     * Evening heads-up (18:00–22:30, once per evening) when tomorrow morning's forecast indicates
+     * freezing temperatures or frosty windshields so the driver can plan extra defrost/scraping time.
+     */
+    fun evaluateEveningFrostHeadsUp(
+        context: Context,
+        city: WeatherCityData,
+        units: UnitSystem,
+    ) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = cal.get(Calendar.MINUTE)
+        val inEveningWindow = (hour in 18..21) || (hour == 22 && minute <= 30)
+        if (!inEveningWindow) return
+
+        val todayKey = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (sp.getString(KEY_LAST_EVENING_FROST_DATE, null) == todayKey) return
+
+        val tomorrow = city.daily.getOrNull(1) ?: city.daily.firstOrNull() ?: return
+        val morningSlot = tomorrow.dayTempSlots.firstOrNull { it.hourLabel == "06:00" }?.tempC
+        val overnightLow = listOfNotNull(morningSlot, tomorrow.lowC, city.lowC).minOrNull() ?: return
+        val dampAir = city.humidity >= 80 || tomorrow.rainChance >= 35 || (city.tempC - city.dewPointC) <= 2
+
+        val likelyFrost = overnightLow <= 0 || (overnightLow <= 2 && dampAir)
+        if (!likelyFrost) return
+
+        val tempStr = WeatherFormatters.formatTemp(overnightLow, units)
+        val title = AppStrings.tr(
+            "Frosted Windshields Tomorrow · $tempStr (${city.name})",
+            "Jutro rano możliwe zamarznięte szyby · $tempStr (${city.name})",
+        )
+        val body = AppStrings.tr(
+            "Overnight low near $tempStr. Plan 5 extra minutes tomorrow morning for windshield scraping or defrosting.",
+            "W nocy i o świcie ok. $tempStr. Zaplanuj 5 min wcześniej jutro rano na skrobanie lub odmrożenie szyb.",
+        )
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_FROST)
+            .setSmallIcon(R.drawable.ic_notif_ice)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(createLaunchPendingIntent(context, 2302))
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(3951, notif)
+            sp.edit().putString(KEY_LAST_EVENING_FROST_DATE, todayKey).apply()
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
 }
 
 class WeatherAlertWorker(
@@ -400,6 +460,11 @@ class WeatherAlertWorker(
                         city = updated,
                         units = units,
                         preferredHour = MockWeatherRepository.morningFrostAlertHour.value,
+                    )
+                    WeatherAlertNotifier.evaluateEveningFrostHeadsUp(
+                        context = ctx,
+                        city = updated,
+                        units = units,
                     )
                 }
             }

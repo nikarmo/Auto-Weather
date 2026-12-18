@@ -18,6 +18,7 @@ import android.os.Looper
 import android.view.Surface
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.annotations.RequiresCarApi
@@ -275,6 +276,10 @@ class OneUiCarSurfaceRenderer(
     private val radarZoomInRect = RectF()
     private val radarZoomOutRect = RectF()
     private val radarPlayPauseRect = RectF()
+    private val bentoHeroRect = RectF()
+    private val bentoNowcastRect = RectF()
+    private val bentoHourlyRect = RectF()
+    private val bentoDrivingRect = RectF()
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -526,7 +531,7 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * Handles direct screen taps on the 7-day selector strip
+     * Handles direct screen taps on Bento dashboard tiles, the 7-day selector strip,
      * and on-screen radar Play/Pause + zoom buttons.
      */
     @RequiresCarApi(5)
@@ -534,6 +539,47 @@ class OneUiCarSurfaceRenderer(
         try {
             MockWeatherRepository.notifyCarUserInteraction()
             val mode = MockWeatherRepository.canvasMode.value
+            if (mode == CarCanvasMode.ONE_UI_DASHBOARD) {
+                val now = System.currentTimeMillis()
+                if (now - lastGestureActionMs < 320L) return
+                val layoutRect = resolveLayoutRect()
+                val m = CarMetrics(layoutRect, dpi)
+                // Leave generous clearance around the floating top-right ••• menu button
+                val menuGuard = m.u(86f).coerceIn(68f, 130f)
+                if (x >= layoutRect.right - menuGuard && y <= layoutRect.top + menuGuard) {
+                    return
+                }
+                val city = MockWeatherRepository.selectedCity.value
+                when {
+                    !bentoHeroRect.isEmpty && bentoHeroRect.contains(x, y) -> {
+                        lastGestureActionMs = now
+                        val switched = MockWeatherRepository.cycleSavedCity(+1)
+                        if (switched != null) {
+                            runCatching {
+                                CarToast.makeText(carContext, switched.name, CarToast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            MockWeatherRepository.refreshActiveCity()
+                        }
+                    }
+                    !bentoNowcastRect.isEmpty && bentoNowcastRect.contains(x, y) -> {
+                        lastGestureActionMs = now
+                        MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_RADAR)
+                    }
+                    !bentoHourlyRect.isEmpty && bentoHourlyRect.contains(x, y) -> {
+                        lastGestureActionMs = now
+                        val hasRain = city.rainRateMmH >= 0.2 || city.nowcast60m.any { it.mmPerHour >= 0.3 }
+                        MockWeatherRepository.setCanvasMode(
+                            if (hasRain) CarCanvasMode.DAY_RAIN else CarCanvasMode.DAY_TEMP
+                        )
+                    }
+                    !bentoDrivingRect.isEmpty && bentoDrivingRect.contains(x, y) -> {
+                        lastGestureActionMs = now
+                        MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_OUTLOOK)
+                    }
+                }
+                return
+            }
             if (mode == CarCanvasMode.RAIN_RADAR) {
                 if (!radarPlayPauseRect.isEmpty && radarPlayPauseRect.contains(x, y)) {
                     MockWeatherRepository.toggleRadarPlayback()
@@ -1129,6 +1175,11 @@ class OneUiCarSurfaceRenderer(
             val hourlyRect = RectF(col2Left, nowcastRect.bottom + gap, col2Right, bottom)
             val drivingRect = RectF(col3Left, top, right, bottom)
 
+            bentoHeroRect.set(heroRect)
+            bentoNowcastRect.set(nowcastRect)
+            bentoHourlyRect.set(hourlyRect)
+            bentoDrivingRect.set(drivingRect)
+
             drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = true, compactImgwSubtitle = false)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = false)
@@ -1142,6 +1193,11 @@ class OneUiCarSurfaceRenderer(
             val drivingRect = RectF(left, heroRect.bottom + gap, left + leftColW, bottom)
             val hourlyRect = RectF(heroRect.right + gap, nowcastRect.bottom + gap, right, bottom)
 
+            bentoHeroRect.set(heroRect)
+            bentoNowcastRect.set(nowcastRect)
+            bentoHourlyRect.set(hourlyRect)
+            bentoDrivingRect.set(drivingRect)
+
             drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = false)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
@@ -1152,6 +1208,11 @@ class OneUiCarSurfaceRenderer(
             val heroRect = RectF(left, top, right, top + h1)
             val nowcastRect = RectF(left, heroRect.bottom + gap, right, heroRect.bottom + gap + h2)
             val drivingRect = RectF(left, nowcastRect.bottom + gap, right, bottom)
+
+            bentoHeroRect.set(heroRect)
+            bentoNowcastRect.set(nowcastRect)
+            bentoHourlyRect.setEmpty()
+            bentoDrivingRect.set(drivingRect)
 
             drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
@@ -1835,14 +1896,18 @@ class OneUiCarSurfaceRenderer(
         }
         val visStatus = AppStrings.visibilityStatus(city.visibilityKm)
         val windDir = AppStrings.windDir(city.windDirection)
+        val relativeWind = AppStrings.relativeWindInfo(city.windDirection, MockWeatherRepository.getEffectiveRadarBearingDeg())
+        val windDirDisplay = relativeWind?.shortTag ?: windDir
         val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
         val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
 
         val windAccent = if (crosswind != null) theme.warnStatus else theme.textPrimary
         val windDetail = when {
+            crosswind != null && relativeWind != null && relativeWind.isRelativeToCar ->
+                "${relativeWind.shortTag} · ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
             crosswind != null -> "${crosswind.first} · ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
-            tileW < 175f -> "$windDir · ${AppStrings.tr("G", "P")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
-            else -> "$windDir · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+            tileW < 175f -> "$windDirDisplay · ${AppStrings.tr("G", "P")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+            else -> "$windDirDisplay · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
         }
 
         val windshieldDetail = if (windshield != null) {
@@ -2010,11 +2075,64 @@ class OneUiCarSurfaceRenderer(
                 detailPaint.color = windshieldDetailColor
                 detailPaint.typeface = mediumTypeface
             }
+            val labelMaxW = if (idx == 2 && relativeWind != null) {
+                (availW - m.u(28f).coerceIn(22f, 40f)).coerceAtLeast(36f)
+            } else {
+                availW
+            }
             fitTextSize(info.second, valuePaint, availW, valMinSize)
-            drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, availW, m.sp(10.5f, 10f))
+            drawFittedText(canvas, info.first, tr.left + pad, labelBaseline, labelPaint, labelMaxW, m.sp(10.5f, 10f))
+            if (idx == 2 && relativeWind != null) {
+                val badgeR = (labelPaint.textSize * 0.72f).coerceIn(m.u(10f), m.u(17f))
+                val bcx = tr.right - pad - badgeR
+                val bcy = tr.top + pad + badgeR * 0.92f
+                val arrowColor = when {
+                    crosswind != null || (relativeWind.isCrosswind && city.windGustKmh >= 40) -> theme.warnStatus
+                    relativeWind.isRelativeToCar -> theme.rainAccent
+                    else -> theme.textSecondary
+                }
+                drawDirectionalArrowBadge(
+                    canvas = canvas,
+                    cx = bcx,
+                    cy = bcy,
+                    radius = badgeR,
+                    angleDeg = relativeWind.arrowDeg,
+                    bgColor = theme.slotBg,
+                    arrowColor = arrowColor,
+                )
+            }
             drawFittedText(canvas, info.second, tr.left + pad, tr.centerY() + valuePaint.textSize * 0.34f, valuePaint, availW, valMinSize)
             drawFittedText(canvas, info.third, tr.left + pad, tr.bottom - pad * 0.92f, detailPaint, availW, m.sp(10.5f, 10f))
         }
+    }
+
+    /**
+     * Draws a compact circular badge containing a rotated directional navigation arrow
+     * (0° = pointing straight up, 90° = right, 180° = down, 270° = left).
+     */
+    private fun drawDirectionalArrowBadge(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        angleDeg: Float,
+        bgColor: Int,
+        arrowColor: Int,
+    ) {
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+        canvas.drawCircle(cx, cy, radius, bgPaint)
+        val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = arrowColor }
+        canvas.save()
+        canvas.rotate(angleDeg, cx, cy)
+        val path = Path().apply {
+            moveTo(cx, cy - radius * 0.58f)
+            lineTo(cx + radius * 0.44f, cy + radius * 0.44f)
+            lineTo(cx, cy + radius * 0.20f)
+            lineTo(cx - radius * 0.44f, cy + radius * 0.44f)
+            close()
+        }
+        canvas.drawPath(path, arrowPaint)
+        canvas.restore()
     }
 
     private fun drawInDriveSafetyBanner(
@@ -3739,6 +3857,51 @@ class OneUiCarSurfaceRenderer(
             rangeW - rangePadX * 2f,
             m.sp(11.5f, 11f),
         )
+
+        // Top-left Rain Front / Storm Movement Direction Pill
+        val frontInfo = AppStrings.radarFrontIndicator(city)
+        if (frontInfo != null) {
+            val frontPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (frontInfo.isApproaching) theme.rainAccent else theme.textPrimary
+                textSize = m.sp(14.5f, 12.5f)
+                typeface = if (frontInfo.isApproaching) mediumTypeface else regularTypeface
+            }
+            val fPadX = m.u(10f).coerceIn(7f, 18f)
+            val fH = m.u(32f).coerceIn(26f, 46f)
+            val arrowR = (fH * 0.36f).coerceIn(8f, 16f)
+            val arrowGap = m.u(7f).coerceIn(5f, 12f)
+            val maxFrontW = (safe.width() * 0.52f).coerceAtLeast(140f)
+            val fTextW = frontPaint.measureText(frontInfo.label)
+            val fW = min(fPadX * 2f + arrowR * 2f + arrowGap + fTextW, maxFrontW)
+            val fRect = RectF(
+                hudRect.left,
+                safe.top + hudPad,
+                hudRect.left + fW,
+                safe.top + hudPad + fH,
+            )
+            canvas.drawRoundRect(fRect, fH * 0.5f, fH * 0.5f, hudBg)
+            canvas.drawRoundRect(fRect, fH * 0.5f, fH * 0.5f, hudBorder)
+            val arrowColor = if (frontInfo.isApproaching) theme.rainAccent else theme.textSecondary
+            drawDirectionalArrowBadge(
+                canvas = canvas,
+                cx = fRect.left + fPadX + arrowR,
+                cy = fRect.centerY(),
+                radius = arrowR,
+                angleDeg = frontInfo.moveDeg,
+                bgColor = theme.slotBg,
+                arrowColor = arrowColor,
+            )
+            val fTextX = fRect.left + fPadX + arrowR * 2f + arrowGap
+            drawFittedText(
+                canvas,
+                frontInfo.label,
+                fTextX,
+                fRect.centerY() + frontPaint.textSize * 0.35f,
+                frontPaint,
+                (fRect.right - fPadX - fTextX).coerceAtLeast(40f),
+                m.sp(11.5f, 11f),
+            )
+        }
 
         // Touchable Play/Pause + +/- zoom buttons on the right when MapActionStrip is hidden
         if (!MockWeatherRepository.isMapActionStripVisible) {

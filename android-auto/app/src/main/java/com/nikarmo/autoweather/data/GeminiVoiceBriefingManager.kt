@@ -319,7 +319,11 @@ object GeminiVoiceBriefingManager {
                 }
                 runCatching {
                     engine.setAudioAttributes(navSpeechAttributes)
-                    engine.language = AppStrings.locale()
+                    val langResult = engine.setLanguage(AppStrings.locale())
+                    if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.language = Locale.getDefault()
+                    }
+                    engine.setSpeechRate(1.04f)
                     engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
 

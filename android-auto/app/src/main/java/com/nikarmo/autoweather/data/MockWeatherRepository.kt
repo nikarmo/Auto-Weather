@@ -408,7 +408,7 @@ object MockWeatherRepository {
     private val _backgroundAlertsEnabled = MutableStateFlow(false)
     val backgroundAlertsEnabled: StateFlow<Boolean> = _backgroundAlertsEnabled.asStateFlow()
 
-    private val _inDriveVoiceAlertsEnabled = MutableStateFlow(false)
+    private val _inDriveVoiceAlertsEnabled = MutableStateFlow(true)
     val inDriveVoiceAlertsEnabled: StateFlow<Boolean> = _inDriveVoiceAlertsEnabled.asStateFlow()
 
     private val _dynamicCieloColorsEnabled = MutableStateFlow(true)
@@ -476,7 +476,7 @@ object MockWeatherRepository {
             _customGeminiApiKey.value = sp.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
             _backgroundAlertsEnabled.value = sp.getBoolean(KEY_BACKGROUND_ALERTS, false)
-            _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, false)
+            _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, true)
             _dynamicCieloColorsEnabled.value = sp.getBoolean(KEY_CIELO_DYNAMIC_COLORS, true)
 
             val savedOpacity = sp.getInt(KEY_WIDGET_OPACITY, 100)
@@ -668,10 +668,10 @@ object MockWeatherRepository {
             }
         }
 
-        // 3. Approaching moderate/heavy rain in 5–15 min when currently dry/light
-        if (city.rainRateMmH < 0.5) {
+        // 3. Approaching rain in 5–20 min when currently dry/light
+        if (city.rainRateMmH < 0.4) {
             val incomingSlot = city.nowcast60m.firstOrNull { slot ->
-                slot.minuteOffset in 5..15 && slot.mmPerHour >= 2.2
+                slot.minuteOffset in 5..20 && (slot.mmPerHour >= 1.2 || slot.probability >= 70)
             }
             if (incomingSlot != null) {
                 val key = "rain:${city.id}"
@@ -695,16 +695,37 @@ object MockWeatherRepository {
             }
         }
 
-        // 4. Strong crosswind gusts >= 55 km/h
+        // 4. Dense fog / very low visibility (< 0.8 km)
+        if (city.visibilityKm < 0.8) {
+            val key = "fog:${city.id}"
+            if (canFire(key)) {
+                markFired(key)
+                val visTxt = WeatherFormatters.formatDistance(city.visibilityKm, units)
+                val title = AppStrings.tr("Dense Fog · $visTxt", "Gęsta mgła · $visTxt")
+                val detail = AppStrings.tr(
+                    "${city.name} · reduce speed and use fog lights",
+                    "${city.name} · zwolnij i włącz światła przeciwmgłowe",
+                )
+                val spoken = AppStrings.tr(
+                    "Caution, dense fog near ${city.name}, visibility $visTxt.",
+                    "Uwaga, gęsta mgła w okolicy ${city.name}, widoczność $visTxt.",
+                )
+                return InDriveSafetyAlert(key, 2, title, detail, spoken, now)
+            }
+        }
+
+        // 5. Strong crosswind gusts >= 55 km/h
         if (city.windGustKmh >= 55) {
             val key = "wind:${city.id}"
             if (canFire(key)) {
                 markFired(key)
                 val gustTxt = WeatherFormatters.formatSpeed(city.windGustKmh, units)
+                val relWind = AppStrings.relativeWindInfo(city.windDirection, _vehicleBearingDeg.value)
+                val sideHint = if (relWind != null && relWind.isRelativeToCar) " (${relWind.shortTag})" else ""
                 val title = AppStrings.tr("Strong Crosswind · $gustTxt", "Silny wiatr boczny · $gustTxt")
                 val detail = AppStrings.tr(
-                    "${city.name} · keep firm grip on bridges & open roads",
-                    "${city.name} · uwaga na mostach i otwartych odcinkach",
+                    "${city.name}$sideHint · keep firm grip on bridges & open roads",
+                    "${city.name}$sideHint · uwaga na mostach i otwartych odcinkach",
                 )
                 val spoken = AppStrings.tr(
                     "Caution, strong crosswind gusts up to $gustTxt near ${city.name}.",
@@ -772,7 +793,11 @@ object MockWeatherRepository {
                 _vehicleSpeedKmh.value = speedKmh
             }
             val now = System.currentTimeMillis()
-            if (headingChanged && _canvasMode.value == CarCanvasMode.RAIN_RADAR && (now - lastHeadingNotifyMs) >= 3_500L) {
+            val mode = _canvasMode.value
+            if (headingChanged &&
+                (mode == CarCanvasMode.RAIN_RADAR || mode == CarCanvasMode.ONE_UI_DASHBOARD) &&
+                (now - lastHeadingNotifyMs) >= 3_500L
+            ) {
                 lastHeadingNotifyMs = now
                 notifyListeners()
             }
@@ -1015,6 +1040,19 @@ object MockWeatherRepository {
             refreshActiveCity()
             refreshRadarIfNeeded(lastRadarDarkMode, force = true)
         }
+    }
+
+    /**
+     * Cycles to the next saved location (used by tapping the Hero tile in Android Auto).
+     */
+    fun cycleSavedCity(delta: Int = 1): WeatherCityData? {
+        val list = _cities.value
+        if (list.size <= 1) return null
+        val curIdx = list.indexOfFirst { it.id == _selectedCity.value.id }.coerceAtLeast(0)
+        val nextIdx = ((curIdx + delta) % list.size + list.size) % list.size
+        val nextCity = list[nextIdx]
+        selectCity(nextCity.id)
+        return nextCity
     }
 
     fun searchPlacesAsync(query: String, onResults: (List<PlaceSearchResult>) -> Unit) {
