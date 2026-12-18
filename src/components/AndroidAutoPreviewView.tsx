@@ -1740,8 +1740,11 @@ function clamp(v: number, minVal: number, maxVal: number): number {
 }
 
 function createCarMetrics(w: number, h: number): CarMetrics {
-  const geomScale = clamp(Math.min(w / 780, h / 470), 0.72, 2.2);
-  const textScale = clamp((geomScale * 0.62 + 0.38) * 1.08, 1.08, 2.35);
+  const widthScale = clamp(w / 780, 0.72, 2.2);
+  const heightScale = clamp(h / 470, 0.72, 2.35);
+  const geomScale = clamp(Math.min(widthScale, heightScale), 0.72, 2.2);
+  const textViewportScale = geomScale * 0.55 + heightScale * 0.45;
+  const textScale = clamp((textViewportScale * 0.62 + 0.38) * 1.18, 1.16, 2.65);
   const aspectRatio = w / Math.max(1, h);
   const u = (v: number) => v * geomScale;
   const sp = (v: number, minPx = 14) => Math.max(minPx, v * textScale);
@@ -1752,7 +1755,10 @@ function createCarMetrics(w: number, h: number): CarMetrics {
     isCompact: w < 760 || h < 490,
     isUltraCompact: w < 560 || h < 420,
     isUltraWide: w >= 900 && aspectRatio >= 2.15,
-    contentTop: h <= 490 ? clamp(u(42), 36, 50) : clamp(u(48), 42, 64),
+    contentTop:
+      h <= 490
+        ? clamp(Math.max(u(42), sp(26, 36)), 36, 52)
+        : clamp(Math.max(u(48), sp(30, 42)), 42, Math.max(64, h * 0.095)),
     actionStripWidth: Math.min(Math.max(210, u(275)), w * 0.52),
     u,
     sp,
@@ -3170,7 +3176,7 @@ function drawRainOutlookCanvas(
 
   const titleSize = m.sp(16, 13.5);
   const subSize = m.sp(12, 11);
-  const headerY = top - clamp(m.u(15), 12, 18);
+  const headerY = top * 0.5 + titleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
   const title = m.isUltraCompact
     ? `${city.name} · ${tr('7-Day', '7 dni')}`
@@ -3628,7 +3634,7 @@ function drawDayRainCanvas(
 
   const headerTitleSize = m.sp(16, 13.5);
   const headerSubSize = m.sp(12.5, 11);
-  const headerY = top - clamp(m.u(15), 12, 18);
+  const headerY = top * 0.5 + headerTitleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
   const locDayName = translateDayName(day.day);
   const title = m.isUltraCompact
@@ -3647,7 +3653,7 @@ function drawDayRainCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip
-  const stripH = clamp(m.u(53), 42, totalH * 0.17);
+  const stripH = clamp(m.u(58), 45, totalH * 0.175);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);
@@ -3963,7 +3969,7 @@ function drawDayTempCanvas(
 
   const headerTitleSize = m.sp(16, 13.5);
   const headerSubSize = m.sp(12.5, 11);
-  const headerY = top - clamp(m.u(15), 12, 18);
+  const headerY = top * 0.5 + headerTitleSize * 0.34;
   const availHeaderW = Math.max(110, totalW - m.actionStripWidth - 10);
   const locDayName = translateDayName(day.day);
   const title = m.isUltraCompact
@@ -3982,7 +3988,7 @@ function drawDayTempCanvas(
   }
 
   // 1) Compact 7-Day Selector Strip with High / Low
-  const stripH = clamp(m.u(53), 42, totalH * 0.17);
+  const stripH = clamp(m.u(58), 45, totalH * 0.175);
   const chipGap = clamp(m.u(5.5), 4, 8);
   const chipW = Math.max(32, (totalW - chipGap * (days.length - 1)) / days.length);
   const chipR = clamp(m.u(11), 8, stripH * 0.35);

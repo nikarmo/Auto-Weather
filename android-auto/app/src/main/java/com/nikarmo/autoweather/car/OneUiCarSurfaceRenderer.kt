@@ -706,10 +706,15 @@ class OneUiCarSurfaceRenderer(
      * native Android Auto system cards and media apps like Spotify.
      */
     private class CarMetrics(safe: RectF, dpi: Int) {
-        val geomScale: Float = min(safe.width() / 780f, safe.height() / 470f).coerceIn(0.72f, 2.80f)
-        val dpiFactor: Float = (dpi / 160f).coerceIn(0.95f, 2.80f)
-        val baseTextScale: Float = geomScale * 0.58f + dpiFactor * 0.42f
-        val textScale: Float = (baseTextScale * 1.08f).coerceIn(1.10f, 2.65f)
+        val widthScale: Float = (safe.width() / 780f).coerceIn(0.72f, 2.85f)
+        val heightScale: Float = (safe.height() / 470f).coerceIn(0.72f, 2.95f)
+        val geomScale: Float = min(widthScale, heightScale).coerceIn(0.72f, 2.80f)
+        val dpiFactor: Float = (dpi / 160f).coerceIn(0.95f, 3.00f)
+        // Blend vertical viewport scale with geomScale & DPI so Coolwalk split-screen next to
+        // Spotify keeps native Android Auto text scale instead of shrinking when Spotify takes 35% width.
+        val textViewportScale: Float = geomScale * 0.55f + heightScale * 0.45f
+        val baseTextScale: Float = textViewportScale * 0.62f + dpiFactor * 0.38f
+        val textScale: Float = (baseTextScale * 1.20f).coerceIn(1.20f, 3.15f)
         val aspectRatio: Float = safe.width() / safe.height().coerceAtLeast(1f)
         val isCompact: Boolean = (safe.width() / dpiFactor) < 720f || (safe.height() / dpiFactor) < 470f
         val isUltraCompact: Boolean = (safe.width() / dpiFactor) < 520f || (safe.height() / dpiFactor) < 400f
@@ -720,9 +725,10 @@ class OneUiCarSurfaceRenderer(
 
         fun contentTop(safe: RectF, pad: Float): Float {
             val headerBand = if (safe.height() <= 490f) {
-                u(38f).coerceIn(32f, 46f)
+                max(u(38f), sp(27f, 34f)).coerceIn(34f, 52f)
             } else {
-                u(44f).coerceIn(36f, 54f)
+                val maxBand = (safe.height() * 0.095f).coerceAtLeast(56f)
+                max(u(46f), sp(31f, 38f)).coerceIn(38f, maxBand)
             }
             return safe.top + max(pad, headerBand)
         }
@@ -2712,7 +2718,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip
-        val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
+        val stripH = m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
@@ -3056,7 +3062,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip with High / Low
-        val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
+        val stripH = m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
