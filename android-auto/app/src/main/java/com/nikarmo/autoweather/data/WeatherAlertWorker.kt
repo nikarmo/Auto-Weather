@@ -397,7 +397,7 @@ object WeatherAlertNotifier {
         if (sp.getString(KEY_LAST_EVENING_FROST_DATE, null) == todayKey) return
 
         val tomorrow = city.daily.getOrNull(1) ?: city.daily.firstOrNull() ?: return
-        val morningSlot = tomorrow.dayTempSlots.firstOrNull { it.hourLabel == "06:00" }?.tempC
+        val morningSlot = tomorrow.dayTempSlots?.firstOrNull { it.hourLabel == "06:00" }?.tempC
         val overnightLow = listOfNotNull(morningSlot, tomorrow.lowC, city.lowC).minOrNull() ?: return
         val dampAir = city.humidity >= 80 || tomorrow.rainChance >= 35 || (city.tempC - city.dewPointC) <= 2
 
