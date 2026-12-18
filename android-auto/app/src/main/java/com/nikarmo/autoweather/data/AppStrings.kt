@@ -737,4 +737,93 @@ object AppStrings {
             )
         }
     }
+
+    data class CabinAirAdvice(
+        val shortTag: String,
+        val detailText: String,
+        val isSmogRecirculate: Boolean,
+        val isDefogAc: Boolean,
+        val highPriority: Boolean,
+    )
+
+    fun isSmogRecirculationRecommended(aq: AirQualityInfo?): Boolean {
+        if (aq == null) return false
+        return aq.level >= 3 || (aq.pm25 ?: 0.0) >= 35.0 || (aq.pm10 ?: 0.0) >= 55.0
+    }
+
+    /**
+     * Combines GIOŚ / AQI particulate readings with dew-point fogging risk to recommend
+     * cabin recirculation (during smog) and/or windshield A/C dehumidifying.
+     */
+    fun computeCabinAirAdvice(city: WeatherCityData): CabinAirAdvice {
+        val isSmog = isSmogRecirculationRecommended(city.airQuality)
+        val spread = city.tempC - city.dewPointC
+        val highFog = (city.tempC <= 1 && (city.humidity >= 85 || spread <= 2)) ||
+            spread <= 2 ||
+            (city.humidity >= 88 && city.tempC <= 14)
+        val mildFog = !highFog && spread <= 4 && city.humidity >= 78
+
+        return when {
+            isSmog && highFog -> CabinAirAdvice(
+                shortTag = tr("Recirculate + A/C", "Obieg zamk. + A/C"),
+                detailText = tr(
+                    "Smog & fogging — turn on cabin recirculation with A/C on windshield",
+                    "Smog i parowanie — włącz obieg zamknięty z A/C na szybę",
+                ),
+                isSmogRecirculate = true,
+                isDefogAc = true,
+                highPriority = true,
+            )
+            isSmog -> CabinAirAdvice(
+                shortTag = tr("Recirculate air", "Obieg zamknięty"),
+                detailText = tr(
+                    "Poor air quality (smog) — switch cabin to recirculation mode",
+                    "Słabe powietrze (smog) — włącz obieg zamknięty w kabinie",
+                ),
+                isSmogRecirculate = true,
+                isDefogAc = false,
+                highPriority = true,
+            )
+            highFog && city.tempC <= 1 -> CabinAirAdvice(
+                shortTag = tr("Defrost + A/C", "Nawiew szyb + A/C"),
+                detailText = tr(
+                    "Frost & fogging risk — turn on windshield defrost with A/C",
+                    "Ryzyko szronu i parowania — włącz nawiew na szybę z A/C",
+                ),
+                isSmogRecirculate = false,
+                isDefogAc = true,
+                highPriority = true,
+            )
+            highFog -> CabinAirAdvice(
+                shortTag = tr("Defog + A/C", "Nawiew szyb + A/C"),
+                detailText = tr(
+                    "High fogging risk — turn on windshield vent with A/C to dehumidify",
+                    "Parowanie szyb — włącz nawiew na szybę z A/C (osuszanie)",
+                ),
+                isSmogRecirculate = false,
+                isDefogAc = true,
+                highPriority = true,
+            )
+            mildFog -> CabinAirAdvice(
+                shortTag = tr("Light vent + A/C", "Lekki nawiew + A/C"),
+                detailText = tr(
+                    "Mild fogging possible — keep light airflow on windshield",
+                    "Możliwe parowanie — ustaw lekki nawiew na szybę",
+                ),
+                isSmogRecirculate = false,
+                isDefogAc = true,
+                highPriority = false,
+            )
+            else -> CabinAirAdvice(
+                shortTag = tr("Fresh air OK", "Świeży nawiew OK"),
+                detailText = tr(
+                    "Clean air & clear glass — outside fresh air intake recommended",
+                    "Czyste powietrze i szyby — śmiało korzystaj ze świeżego nawiewu",
+                ),
+                isSmogRecirculate = false,
+                isDefogAc = false,
+                highPriority = false,
+            )
+        }
+    }
 }

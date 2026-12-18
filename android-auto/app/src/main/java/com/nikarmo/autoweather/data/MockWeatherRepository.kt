@@ -735,6 +735,30 @@ object MockWeatherRepository {
             }
         }
 
+        // 6. High smog / poor air quality (GIOŚ / AQI) -> recommend cabin recirculation
+        val aq = city.airQuality
+        val severeSmog = aq != null && (aq.level >= 3 || (aq.pm25 ?: 0.0) >= 50.0 || (aq.pm10 ?: 0.0) >= 80.0)
+        if (severeSmog && aq != null) {
+            val key = "smog:${city.id}"
+            if (canFire(key)) {
+                markFired(key)
+                val pmPart = aq.pm25?.let { "PM2.5 ${Math.round(it)} µg/m³" } ?: AppStrings.tr(aq.labelEn, aq.labelPl)
+                val title = AppStrings.tr(
+                    "Smog · Recirculate Air",
+                    "Smog · Włącz obieg zamknięty",
+                )
+                val detail = AppStrings.tr(
+                    "${city.name} · $pmPart — close outside cabin intake",
+                    "${city.name} · $pmPart — zamknij dopływ powietrza z zewnątrz",
+                )
+                val spoken = AppStrings.tr(
+                    "Poor air quality near ${city.name}. Switch cabin air to recirculation mode.",
+                    "Uwaga, słaba jakość powietrza w okolicy ${city.name}. Włącz obieg zamknięty w kabinie.",
+                )
+                return InDriveSafetyAlert(key, 1, title, detail, spoken, now)
+            }
+        }
+
         return null
     }
 

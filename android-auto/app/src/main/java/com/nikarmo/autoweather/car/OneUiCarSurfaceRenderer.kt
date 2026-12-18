@@ -1714,7 +1714,12 @@ class OneUiCarSurfaceRenderer(
     ) {
         val totalW = (rightX - leftX).coerceAtLeast(60f)
         val dotColor = airQualityDotColor(aq.level)
-        val labelText = "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
+        val recirculate = AppStrings.isSmogRecirculationRecommended(aq)
+        val labelText = if (recirculate) {
+            "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)} · ${AppStrings.tr("Recirculate", "Obieg zamk.")}"
+        } else {
+            "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
+        }
         val pmVal = aq.pm25
         val pmPart = if (pmVal != null) "PM2.5 ${Math.round(pmVal)}" else null
         val metaText = when {
@@ -1727,7 +1732,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = if (recirculate) Color.parseColor("#FDE68A") else Color.WHITE
             textSize = baseSize.coerceAtLeast(m.sp(12.5f, 11.5f))
             typeface = mediumTypeface
             textAlign = Paint.Align.LEFT
@@ -1910,10 +1915,10 @@ class OneUiCarSurfaceRenderer(
             else -> "$windDirDisplay · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
         }
 
-        val windshieldDetail = if (windshield != null) {
-            windshield.first
-        } else {
-            AppStrings.tr("Clear glass", "Szyby czyste")
+        val windshieldDetail = when {
+            windshield != null && windshield.second -> "${windshield.first} · A/C"
+            windshield != null -> windshield.first
+            else -> AppStrings.tr("Clear glass", "Szyby czyste")
         }
         val windshieldDetailColor = when {
             windshield == null -> theme.textDetail

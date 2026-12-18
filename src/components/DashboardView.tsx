@@ -315,6 +315,50 @@ export function DashboardView({
                 </div>
               </div>
             )}
+
+            {(() => {
+              const aq = city.airQuality;
+              const isSmog =
+                aq != null && (aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55);
+              const spread = current.tempC - current.dewPointC;
+              const highFog =
+                (current.tempC <= 1 && (current.humidity >= 85 || spread <= 2)) ||
+                spread <= 2 ||
+                (current.humidity >= 88 && current.tempC <= 14);
+              if (!isSmog && !highFog) return null;
+
+              const cabinText =
+                isSmog && highFog
+                  ? tr(
+                      'Recirculate + A/C · Smog & fogging — turn on cabin recirculation with A/C on windshield',
+                      'Obieg zamk. + A/C · Smog i parowanie — włącz obieg zamknięty z A/C na szybę'
+                    )
+                  : isSmog
+                  ? tr(
+                      'Recirculate air · Poor air quality (smog) — switch cabin to recirculation mode',
+                      'Obieg zamknięty · Słabe powietrze (smog) — włącz obieg zamknięty w kabinie'
+                    )
+                  : current.tempC <= 1
+                  ? tr(
+                      'Defrost + A/C · Frost & fogging risk — turn on windshield defrost with A/C',
+                      'Nawiew szyb + A/C · Ryzyko szronu i parowania — włącz nawiew na szybę z A/C'
+                    )
+                  : tr(
+                      'Defog + A/C · High fogging risk — turn on windshield vent with A/C',
+                      'Nawiew szyb + A/C · Parowanie szyb — włącz nawiew na szybę z A/C (osuszanie)'
+                    );
+
+              return (
+                <div className="flex items-center gap-2 rounded-xl bg-slate-950/25 px-3 py-2 text-xs font-medium text-amber-200 leading-snug">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isSmog ? 'bg-orange-400' : 'bg-amber-300'
+                    }`}
+                  />
+                  <span>{cabinText}</span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Bottom Driving Road Advisory Line (with woven IMGW warning when active) */}

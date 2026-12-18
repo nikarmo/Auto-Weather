@@ -2449,7 +2449,10 @@ function drawHero(
     if (!aq) return;
     const dotColors = ['#4ADE80', '#4ADE80', '#FACC15', '#FB923C', '#F87171', '#C084FC'];
     const dotColor = dotColors[Math.max(0, Math.min(5, aq.level))] ?? '#4ADE80';
-    const labelText = `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
+    const recirculate = aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55;
+    const labelText = recirculate
+      ? `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)} · ${tr('Recirculate', 'Obieg zamk.')}`
+      : `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
     const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)}` : null;
     const metaText =
       aq.source === 'GIOŚ' && pmPart
@@ -2478,7 +2481,7 @@ function drawHero(
     const labelStartX = x + p + dotR * 2 + dotGap * 0.72;
     const labelMaxW = Math.max(40, innerW - metaW - 10 - (dotR * 2 + dotGap * 0.72));
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = recirculate ? '#FDE68A' : '#FFFFFF';
     const fittedL1 = fitCanvasFontSize(ctx, labelText, 500, labelSize, '"Plus Jakarta Sans", sans-serif', labelMaxW, m.sp(9.5, 9.5));
     const finalLabel = ellipsizeCanvasText(ctx, labelText, labelMaxW);
     ctx.fillText(finalLabel, labelStartX, baselineY);
@@ -2820,7 +2823,9 @@ function drawDrivingGrid(
       ? { label: tr('Mild fogging', 'Możliwe parowanie'), high: false }
       : null;
   const windshieldDetail = windshield
-    ? windshield.label
+    ? windshield.high
+      ? `${windshield.label} · A/C`
+      : windshield.label
     : tr('Clear glass', 'Szyby czyste');
   const windshieldDetailColor = windshield
     ? windshield.high

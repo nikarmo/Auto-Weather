@@ -394,15 +394,44 @@ fun MobileNowTab(
                             )
                         }
                     }
+
+                    val cabinAdvice = AppStrings.computeCabinAirAdvice(city)
+                    if (cabinAdvice.highPriority) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x380F172A))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (cabinAdvice.isSmogRecirculate) Color(0xFFFB923C) else Color(0xFFFCD34D)),
+                            )
+                            Text(
+                                text = "${cabinAdvice.shortTag} · ${cabinAdvice.detailText}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFDE68A),
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = Color(0x28FFFFFF))
 
                 val heroWindshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
-                val heroGlassLabel = if (heroWindshield != null) {
-                    heroWindshield.first
-                } else {
-                    AppStrings.tr("Clear glass", "Szyby czyste")
+                val heroGlassLabel = when {
+                    heroWindshield != null && heroWindshield.second -> "${heroWindshield.first} · A/C"
+                    heroWindshield != null -> heroWindshield.first
+                    else -> AppStrings.tr("Clear glass", "Szyby czyste")
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
