@@ -1945,15 +1945,15 @@ function drawAdvisoryBlock(
     const line2Start = Math.max(minRoadSize, Math.min(baseSize * 0.9, availH * 0.39));
 
     let roadText = city.current.drivingAdvisory.trim();
-    const fittedProbe = fitCanvasFontSize(ctx, roadText, 500, line2Start, family, maxWidth, minRoadSize);
-    ctx.font = `500 ${fittedProbe}px ${family}`;
+    const fittedProbe = fitCanvasFontSize(ctx, roadText, 400, line2Start, family, maxWidth, minRoadSize);
+    ctx.font = `400 ${fittedProbe}px ${family}`;
     if (ctx.measureText(roadText).width > maxWidth && roadText.includes(';')) {
       const firstClause = roadText.split(';')[0].trim();
       if (firstClause) roadText = firstClause;
     }
 
     const size1 = fitCanvasFontSize(ctx, imgwLine, 600, line1Start, family, maxWidth, minImgwSize);
-    const size2 = fitCanvasFontSize(ctx, roadText, 500, line2Start, family, maxWidth, minRoadSize);
+    const size2 = fitCanvasFontSize(ctx, roadText, 400, line2Start, family, maxWidth, minRoadSize);
     const lineGap = Math.max(2, availH * 0.08);
     const totalBlockH = size1 + lineGap + size2;
     const startTop = topY + Math.max(0, (availH - totalBlockH) * 0.5);
@@ -1963,7 +1963,7 @@ function drawAdvisoryBlock(
     ctx.fillText(ellipsizeCanvasText(ctx, imgwLine, maxWidth), x, startTop + size1 * 0.85);
 
     ctx.fillStyle = roadColor;
-    ctx.font = `500 ${size2}px ${family}`;
+    ctx.font = `400 ${size2}px ${family}`;
     ctx.fillText(ellipsizeCanvasText(ctx, roadText, maxWidth), x, startTop + size1 + lineGap + size2 * 0.85);
   } else {
     ctx.fillStyle = advisoryOnlyColor;
@@ -1973,7 +1973,7 @@ function drawAdvisoryBlock(
       x,
       topY,
       bottomY,
-      600,
+      400,
       baseSize,
       family,
       maxWidth,
@@ -2239,7 +2239,7 @@ function drawHero(
   const tempSize = clamp(h * (isTallHero ? 0.2 : 0.34), m.sp(34, 30), m.sp(60, 48));
 
   const rateText = formatRainRate(current.rainRateMmH, units);
-  ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
+  ctx.font = `400 ${subSize}px "JetBrains Mono", monospace`;
   const rateW = Math.min(ctx.measureText(rateText).width, innerW * 0.36);
 
   ctx.fillStyle = '#FFFFFF';
@@ -2248,7 +2248,7 @@ function drawHero(
 
   ctx.fillStyle = '#BAE6FD';
   ctx.textAlign = 'right';
-  drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 600, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
+  drawFittedText(ctx, rateText, x + w - p, y + p + titleSize * 0.85, 400, subSize, '"JetBrains Mono", monospace', rateW + 4, m.sp(10.5, 10.5));
 
   const aq = city.airQuality ?? null;
   const iconSize = isTallHero
@@ -2306,7 +2306,7 @@ function drawHero(
 
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
-    fitCanvasFontSize(ctx, metaText, 500, metaSize, '"Plus Jakarta Sans", sans-serif', metaMaxW, m.sp(8.8, 8.8));
+    fitCanvasFontSize(ctx, metaText, 400, metaSize, '"Plus Jakarta Sans", sans-serif', metaMaxW, m.sp(8.8, 8.8));
     const finalMeta = ellipsizeCanvasText(ctx, metaText, metaMaxW);
     const metaW = ctx.measureText(finalMeta).width;
     ctx.fillText(finalMeta, x + w - p, baselineY);
@@ -2315,7 +2315,7 @@ function drawHero(
     const labelMaxW = Math.max(40, innerW - metaW - 10 - (dotR * 2 + dotGap * 0.72));
     ctx.textAlign = 'left';
     ctx.fillStyle = '#FFFFFF';
-    const fittedL1 = fitCanvasFontSize(ctx, labelText, 600, labelSize, '"Plus Jakarta Sans", sans-serif', labelMaxW, m.sp(9.5, 9.5));
+    const fittedL1 = fitCanvasFontSize(ctx, labelText, 500, labelSize, '"Plus Jakarta Sans", sans-serif', labelMaxW, m.sp(9.5, 9.5));
     const finalLabel = ellipsizeCanvasText(ctx, labelText, labelMaxW);
     ctx.fillText(finalLabel, labelStartX, baselineY);
 
@@ -2333,7 +2333,7 @@ function drawHero(
     const cy = by + bh * 0.5;
     const baseline = cy + labelSize * 0.34;
 
-    ctx.font = `600 ${labelSize}px "JetBrains Mono", monospace`;
+    ctx.font = `400 ${labelSize}px "JetBrains Mono", monospace`;
     ctx.fillStyle = isDay ? 'rgba(254, 243, 199, 0.92)' : 'rgba(199, 210, 254, 0.92)';
     ctx.textAlign = 'left';
     ctx.fillText(leftLbl, bx, baseline);
@@ -2412,9 +2412,9 @@ function drawHero(
 
     const rangeLine = `${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}`;
     ctx.fillStyle = '#FFFFFF';
-    drawFittedText(ctx, condLbl, x + p, condBaseline, 600, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    drawFittedText(ctx, condLbl, x + p, condBaseline, 500, m.sp(15, 13.5), '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
-    drawFittedText(ctx, rangeLine, x + p, infoBottomY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
+    drawFittedText(ctx, rangeLine, x + p, infoBottomY, 400, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
     if (aq) {
       drawHeroAqRow(aboveBarBottom);
@@ -2489,7 +2489,7 @@ function drawHero(
         ? `${condLbl} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}${compactSunTag}`
         : `${condLbl} · ${tr('Feels', 'Odczuw.')} ${formatTemp(current.feelsLikeC, units)} · ${tr('H', 'Maks.')} ${formatTemp(current.highC, units)} / ${tr('L', 'Min.')} ${formatTemp(current.lowC, units)}${compactSunTag}`;
     ctx.fillStyle = 'rgba(239, 246, 255, 0.92)';
-    drawFittedText(ctx, detailLine, x + p, bottomLineY, 500, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
+    drawFittedText(ctx, detailLine, x + p, bottomLineY, 400, subSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10.5, 10.5));
 
     if (aq) {
       drawHeroAqRow(aboveBarBottom);
@@ -2524,7 +2524,7 @@ function drawNowcast(
 
   const peak = Math.max(...city.nowcast60m.map((pt) => pt.mmPerHour), 0);
   const peakText = `${tr('Peak', 'Maks.')} ${formatRainRate(peak, units)}`;
-  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   const peakW = Math.min(ctx.measureText(peakText).width, innerW * 0.42);
 
   const headerY = y + p + titleSize * 0.85;
@@ -2534,7 +2534,7 @@ function drawNowcast(
 
   ctx.fillStyle = palette.rainAccent;
   ctx.textAlign = 'right';
-  drawFittedText(ctx, peakText, right, headerY, 600, metaSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10, 10));
+  drawFittedText(ctx, peakText, right, headerY, 500, metaSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10, 10));
 
   const showSub = h >= 150;
   const subY = headerY + metaSize * 1.25;
@@ -2583,7 +2583,7 @@ function drawNowcast(
   const nowLbl = tr('Now', 'Teraz');
   const labels = innerW < 230 ? [nowLbl, '+30m', '+60m'] : [nowLbl, '+15m', '+30m', '+45m', '+60m'];
   ctx.fillStyle = palette.textSecondary;
-  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
+  ctx.font = `400 ${metaSize}px "JetBrains Mono", monospace`;
   labels.forEach((lbl, idx) => {
     ctx.textAlign = idx === 0 ? 'left' : idx === labels.length - 1 ? 'right' : 'center';
     const lx = left + innerW * (idx / (labels.length - 1));
@@ -2716,27 +2716,27 @@ function drawDrivingGrid(
       const minTagSize = m.sp(9, 8.8);
       const fitTagSize = (txt: string) => {
         let s = tagSize;
-        ctx.font = `500 ${s}px "Plus Jakarta Sans", sans-serif`;
+        ctx.font = `400 ${s}px "Plus Jakarta Sans", sans-serif`;
         while (s > minTagSize && ctx.measureText(txt).width > tagMaxW) {
           s -= 0.5;
-          ctx.font = `500 ${s}px "Plus Jakarta Sans", sans-serif`;
+          ctx.font = `400 ${s}px "Plus Jakarta Sans", sans-serif`;
         }
         return s;
       };
       const unifiedTagSize = Math.min(fitTagSize(humidityTag), fitTagSize(trendDisplay));
 
-      ctx.font = `500 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.font = `400 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
       const humTagW = Math.min(ctx.measureText(humidityTag).width, tagMaxW) + 6;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
-      drawFittedText(ctx, tile.label, tx + compactPad, topHeaderY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - humTagW), m.sp(9.5, 9.5));
+      drawFittedText(ctx, tile.label, tx + compactPad, topHeaderY, 400, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - humTagW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = humidityTagColor;
-      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, 500, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
+      drawFittedText(ctx, humidityTag, tx + tileW - compactPad, topHeaderY, 400, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = tile.valueColor;
-      drawFittedText(ctx, tile.value, tx + compactPad, humValY, 600, humValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
+      drawFittedText(ctx, tile.value, tx + compactPad, humValY, 500, humValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
 
       ctx.strokeStyle = palette.divider;
       ctx.lineWidth = 1;
@@ -2747,19 +2747,19 @@ function drawDrivingGrid(
 
       const pressLblY = divY + Math.max(5, tileH * 0.055) + topLblSize * 0.85;
       const pressValY = ty + tileH - compactPad * 0.72;
-      ctx.font = `500 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.font = `400 ${unifiedTagSize}px "Plus Jakarta Sans", sans-serif`;
       const trendW = Math.min(ctx.measureText(trendDisplay).width, tagMaxW) + 6;
 
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
-      drawFittedText(ctx, pressTitle, tx + compactPad, pressLblY, 600, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - trendW), m.sp(9.5, 9.5));
+      drawFittedText(ctx, pressTitle, tx + compactPad, pressLblY, 400, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - trendW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = humidityTagColor;
-      drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 500, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
+      drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 400, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;
-      drawFittedText(ctx, `${current.pressureHpa ?? 1013} hPa`, tx + compactPad, pressValY, 600, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
+      drawFittedText(ctx, `${current.pressureHpa ?? 1013} hPa`, tx + compactPad, pressValY, 500, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
       return;
     }
 
@@ -2769,17 +2769,17 @@ function drawDrivingGrid(
       const pressVal = `${current.pressureHpa ?? 1013} hPa ${pressureArrow}`;
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textSecondary;
-      drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
+      drawFittedText(ctx, tile.label, tx + p, labelBaseline, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
-      drawFittedText(ctx, pressTitle, tx + tileW - p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
+      drawFittedText(ctx, pressTitle, tx + tileW - p, labelBaseline, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW * 0.48, m.sp(9.5, 9.5));
 
       const midY = ty + tileH * 0.58 + valSize * 0.14;
       ctx.textAlign = 'left';
       ctx.fillStyle = tile.valueColor;
-      drawFittedText(ctx, tile.value, tx + p, midY, 600, valSize * 0.9, '"Outfit", sans-serif', innerW * 0.44, m.sp(12, 11.5));
+      drawFittedText(ctx, tile.value, tx + p, midY, 500, valSize * 0.9, '"Outfit", sans-serif', innerW * 0.44, m.sp(12, 11.5));
       ctx.textAlign = 'right';
       ctx.fillStyle = pressureBadgeColor;
-      drawFittedText(ctx, pressVal, tx + tileW - p, midY, 600, valSize * 0.72, '"Outfit", sans-serif', innerW * 0.54, m.sp(11, 10.5));
+      drawFittedText(ctx, pressVal, tx + tileW - p, midY, 500, valSize * 0.72, '"Outfit", sans-serif', innerW * 0.54, m.sp(11, 10.5));
 
       ctx.textAlign = 'left';
       ctx.fillStyle = palette.textDetail;
@@ -2789,13 +2789,13 @@ function drawDrivingGrid(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, tile.label, tx + p, labelBaseline, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.label, tx + p, labelBaseline, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valueColor;
-    drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = idx === 0 && windshield ? windshieldDetailColor : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, idx === 0 && windshield ? 600 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.68, idx === 0 && windshield ? 500 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -2867,16 +2867,16 @@ function drawHourly(
     const cx = sx + slotW / 2;
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, timeY, 500, timeSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
+    drawFittedText(ctx, compactHourLabel(translateHourLabel(slot.time), narrowSlots), cx, timeY, 400, timeSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
 
     const glyphOffset = slot.condition === 'cloudy' ? gSize * 0.06 : 0;
     drawWeatherGlyph(ctx, cx, baseGlyphCy + glyphOffset, gSize, slot.condition, !palette.isDark);
 
     ctx.fillStyle = palette.textPrimary;
-    drawFittedText(ctx, formatTemp(slot.tempC, units), cx, tempY, 600, tempSlotSize, '"Outfit", sans-serif', slotW - 6, 13);
+    drawFittedText(ctx, formatTemp(slot.tempC, units), cx, tempY, 500, tempSlotSize, '"Outfit", sans-serif', slotW - 6, 13);
 
     ctx.fillStyle = palette.rainAccent;
-    drawFittedText(ctx, `${slot.rainChance}%`, cx, chanceY, 600, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
+    drawFittedText(ctx, `${slot.rainChance}%`, cx, chanceY, 400, rainSlotSize, '"JetBrains Mono", monospace', slotW - 6, 10.5);
   });
 
   if (showAdvisory) {
@@ -3073,7 +3073,7 @@ function drawRadarCanvas(
   const badgePad = clamp(m.u(12), 8, 16);
   const badgeH = clamp(m.u(32), 28, 38);
   const badgeSize = m.sp(12, 11);
-  ctx.font = `600 ${badgeSize}px "Outfit", sans-serif`;
+  ctx.font = `400 ${badgeSize}px "Outfit", sans-serif`;
   const badgeW = Math.min(w * 0.55, ctx.measureText(badgeText).width + 24);
   drawRoundRect(ctx, badgePad, badgePad, badgeW, badgeH, clamp(m.u(12), 10, 14));
   ctx.fillStyle = palette.hudBg;
@@ -3088,7 +3088,7 @@ function drawRadarCanvas(
     badgeText,
     badgePad + 12,
     badgePad + badgeH / 2 + badgeSize * 0.34,
-    600,
+    400,
     badgeSize,
     '"Outfit", sans-serif',
     badgeW - 24,
@@ -3130,18 +3130,18 @@ function drawRadarCanvas(
   const leftText = `${sourceTag} · ${city.name} (${translateRainHeadline(city.current.rainSummaryHeadline)})`;
   const rightText = `${offsetText} · ${formatRainRate(city.current.rainRateMmH, units)}`;
 
-  ctx.font = `600 ${subSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${subSize}px "JetBrains Mono", monospace`;
   const rightMaxW = Math.min(ctx.measureText(rightText).width, hudInnerW * 0.44);
   const leftMaxW = Math.max(60, hudInnerW - rightMaxW - 12);
   const textY = h - hudPad - hudH / 2 + titleSize * 0.34;
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  drawFittedText(ctx, leftText, hudLeft + hudInnerPad, textY, 600, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
+  drawFittedText(ctx, leftText, hudLeft + hudInnerPad, textY, 500, titleSize, '"Outfit", sans-serif', leftMaxW, m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  drawFittedText(ctx, rightText, hudLeft + hudW - hudInnerPad, textY, 600, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
+  drawFittedText(ctx, rightText, hudLeft + hudW - hudInnerPad, textY, 500, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawRainOutlookDashboard 1:1 on HTML5 Canvas */
@@ -3258,7 +3258,7 @@ function drawSevenDayTempCard(
 
   const headerY = y + p + titleSize * 0.86;
   const rangeText = `${formatTempValue(weekLow, units)}° – ${formatTempValue(weekHigh, units)}°`;
-  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
+  ctx.font = `400 ${metaSize}px "JetBrains Mono", monospace`;
   const rangeW = Math.min(ctx.measureText(rangeText).width, innerW * 0.36);
 
   ctx.textAlign = 'left';
@@ -3267,7 +3267,7 @@ function drawSevenDayTempCard(
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.textSecondary;
-  drawFittedText(ctx, rangeText, right, headerY, 500, metaSize, '"JetBrains Mono", monospace', rangeW + 4, m.sp(10, 10));
+  drawFittedText(ctx, rangeText, right, headerY, 400, metaSize, '"JetBrains Mono", monospace', rangeW + 4, m.sp(10, 10));
 
   const rowsTop = headerY + m.u(8);
   const rowsBottom = y + h - p * 0.65;
@@ -3281,11 +3281,11 @@ function drawSevenDayTempCard(
   const highSize = clamp(rowH * 0.39, m.sp(12.5, 12), m.sp(15, 13.5));
 
   const gSize = clamp(rowH * 0.64, 16, m.u(26));
-  ctx.font = `600 ${highSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${highSize}px "JetBrains Mono", monospace`;
   const highColW = ctx.measureText('-20°').width + 4;
-  ctx.font = `500 ${lowSize}px "JetBrains Mono", monospace`;
+  ctx.font = `400 ${lowSize}px "JetBrains Mono", monospace`;
   const lowColW = ctx.measureText('-20°').width + 4;
-  ctx.font = `600 ${rainSize}px "JetBrains Mono", monospace`;
+  ctx.font = `400 ${rainSize}px "JetBrains Mono", monospace`;
   const rainColW = ctx.measureText('100%').width + 4;
 
   const dayColW = clamp(innerW * 0.24, m.u(58), m.u(106));
@@ -3315,23 +3315,23 @@ function drawSevenDayTempCard(
     ctx.fillStyle = palette.textPrimary;
     const locDay = translateDayName(day.day);
     if (showDateSecondLine) {
-      drawFittedText(ctx, locDay, left, cy - 1.5, 600, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
+      drawFittedText(ctx, locDay, left, cy - 1.5, 500, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
       ctx.fillStyle = palette.textSecondary;
       drawFittedText(ctx, day.date, left, cy + subSize * 1.08, 400, subSize, '"Plus Jakarta Sans", sans-serif', dayColW, m.sp(9.5, 9.5));
     } else {
       const shortDay = day.day === 'Today' ? tr('Today', 'Dziś') : locDay.slice(0, 3);
-      drawFittedText(ctx, shortDay, left, cy + daySize * 0.35, 600, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
+      drawFittedText(ctx, shortDay, left, cy + daySize * 0.35, 500, daySize, '"Outfit", sans-serif', dayColW, m.sp(11, 10.5));
     }
 
     drawWeatherGlyph(ctx, iconColX, cy, gSize, day.condition, !palette.isDark);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = day.rainChance >= 60 ? palette.rainAccent : palette.rainMuted;
-    ctx.font = `600 ${rainSize}px "JetBrains Mono", monospace`;
+    ctx.font = `400 ${rainSize}px "JetBrains Mono", monospace`;
     ctx.fillText(`${day.rainChance}%`, rainColRight, cy + rainSize * 0.35);
 
     ctx.fillStyle = palette.textSecondary;
-    ctx.font = `500 ${lowSize}px "JetBrains Mono", monospace`;
+    ctx.font = `400 ${lowSize}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(day.lowC, units)}°`, lowColRight, cy + lowSize * 0.35);
 
     drawRoundRect(ctx, barLeft, cy - barH / 2, barTrackW, barH, barH / 2);
@@ -3353,7 +3353,7 @@ function drawSevenDayTempCard(
 
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${highSize}px "JetBrains Mono", monospace`;
+    ctx.font = `500 ${highSize}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(day.highC, units)}°`, highColRight, cy + highSize * 0.35);
   });
 }
@@ -3387,7 +3387,7 @@ function drawRainfallVolumeCard(
 
   const headerY = y + p + titleSize * 0.86;
   const totalText = `${formatRainAmount(totalMm, units)} ${tr('wk', 'tydz.')}`;
-  ctx.font = `600 ${metaSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   const totalW = Math.min(ctx.measureText(totalText).width, innerW * 0.4);
 
   ctx.textAlign = 'left';
@@ -3396,7 +3396,7 @@ function drawRainfallVolumeCard(
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  drawFittedText(ctx, totalText, right, headerY, 600, metaSize, '"JetBrains Mono", monospace', totalW + 4, m.sp(10, 10));
+  drawFittedText(ctx, totalText, right, headerY, 500, metaSize, '"JetBrains Mono", monospace', totalW + 4, m.sp(10, 10));
 
   const chartTop = headerY + Math.max(14, m.u(18));
   const chartBottom = Math.max(chartTop + 22, y + h - p - metaSize * 1.45);
@@ -3441,7 +3441,7 @@ function drawRainfallVolumeCard(
           : `${Math.round(day.rainTotalMm)}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = palette.textDetail;
-      ctx.font = `500 ${valSize}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${valSize}px "JetBrains Mono", monospace`;
       ctx.fillText(shortVol, bx + bw / 2, barTop - 4);
     }
 
@@ -3449,7 +3449,7 @@ function drawRainfallVolumeCard(
     const shortDay = day.day === 'Today' ? tr('Tod', 'Dziś') : locDay.slice(0, 3);
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, shortDay, bx + bw / 2, y + h - p * 0.6, 500, metaSize, '"JetBrains Mono", monospace', bw + gap * 0.8, 9.5);
+    drawFittedText(ctx, shortDay, bx + bw / 2, y + h - p * 0.6, 400, metaSize, '"JetBrains Mono", monospace', bw + gap * 0.8, 9.5);
   });
 }
 
@@ -3504,7 +3504,7 @@ function drawOutlookHighlightTiles(
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#BFDBFE';
-  drawFittedText(ctx, tr('Wettest Day', 'Najbardziej deszczowo'), x + p, y + p + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  drawFittedText(ctx, tr('Wettest Day', 'Najbardziej deszczowo'), x + p, y + p + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = '#FFFFFF';
   drawFittedText(ctx, `${wetShortDay} · ${formatRainAmount(wettest.rainTotalMm, units)}`, x + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
@@ -3513,7 +3513,7 @@ function drawOutlookHighlightTiles(
   drawFittedText(ctx, `${wettest.rainChance}% · ${translateRainWindow(wettest.rainWindow)}`, x + p, y + h - p * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.dryStatus;
-  drawFittedText(ctx, tr('Best Dry Day', 'Najbardziej sucho'), rx + p, y + p + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+  drawFittedText(ctx, tr('Best Dry Day', 'Najbardziej sucho'), rx + p, y + p + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
   ctx.fillStyle = palette.textPrimary;
   drawFittedText(ctx, `${dryShortDay} · ${driest.rainChance}%`, rx + p, y + h * 0.55 + bigSize * 0.16, 600, bigSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
@@ -3643,7 +3643,7 @@ function drawDayRainCanvas(
   const subAvailW = availHeaderW - titleW - 14;
   if (subAvailW > 78) {
     ctx.fillStyle = palette.rainAccent;
-    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 600, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
+    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 400, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
   }
 
   // 1) Compact 7-Day Selector Strip
@@ -3670,10 +3670,10 @@ function drawDayRainCanvas(
     ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
     const locChip = translateDayName(d.day);
     const shortName = d.day === 'Today' ? (chipW < 62 ? tr('Tod', 'Dziś') : tr('Today', 'Dziś')) : locChip.slice(0, 3);
-    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 600, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
+    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 500, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
 
     ctx.fillStyle = isSelected ? '#DBEAFE' : d.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
-    drawFittedText(ctx, `${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.15, 600, chipRainSize, '"JetBrains Mono", monospace', chipW - 6, 9.5);
+    drawFittedText(ctx, `${d.rainChance}%`, cx + chipW / 2, top + stripH - stripH * 0.15, 400, chipRainSize, '"JetBrains Mono", monospace', chipW - 6, 9.5);
   });
 
   // 2) Full-Width or Ultrawide Side-by-Side Hourly Rain Bar Chart Card
@@ -3713,7 +3713,7 @@ function drawDayRainCanvas(
       ? tr('No Significant Rain Expected', 'Brak istotnych opadów')
       : `${translateCondition(day.condition, day.conditionLabel)} · ${translateRainWindow(day.rainWindow)}`;
   const peakText = `${tr('Peak', 'Maks.')} ${formatRainRate(peakRate, units)} · ${formatRainAmount(day.rainTotalMm, units)}`;
-  ctx.font = `600 ${peakSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${peakSize}px "JetBrains Mono", monospace`;
   const peakW = Math.min(ctx.measureText(peakText).width, chartInnerW * 0.44);
 
   ctx.textAlign = 'left';
@@ -3722,7 +3722,7 @@ function drawDayRainCanvas(
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
-  drawFittedText(ctx, peakText, cRight, headerY2, 600, peakSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10.5, 10));
+  drawFittedText(ctx, peakText, cRight, headerY2, 500, peakSize, '"JetBrains Mono", monospace', peakW + 4, m.sp(10.5, 10));
 
   const subY = headerY2 + metaSize * 1.28;
   const showChartSub = chartHCard >= 170;
@@ -3776,16 +3776,16 @@ function drawDayRainCanvas(
         units === 'imperial' ? (slot.mmPerHour / 25.4).toFixed(2) : slot.mmPerHour.toFixed(1);
       ctx.textAlign = 'center';
       ctx.fillStyle = palette.textPrimary;
-      ctx.font = `600 ${rateTopSize}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${rateTopSize}px "JetBrains Mono", monospace`;
       ctx.fillText(shortRate, bx + bw / 2, barTop - 4);
     }
 
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowBars), bx + bw / 2, barsBottom + metaSize * 1.15, 500, metaSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
+    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowBars), bx + bw / 2, barsBottom + metaSize * 1.15, 400, metaSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
 
     ctx.fillStyle = slot.rainChance >= 50 ? palette.rainAccent : palette.rainMuted;
-    drawFittedText(ctx, `${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.28, 600, rateTopSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
+    drawFittedText(ctx, `${slot.rainChance}%`, bx + bw / 2, barsBottom + metaSize * 2.28, 400, rateTopSize, '"JetBrains Mono", monospace', bw + barGap * 0.7, 9.5);
   });
 
   // 3) 4 Dedicated Rain Metric Tiles (2x2 on ultrawide right column or 4x1 bottom row)
@@ -3891,10 +3891,10 @@ function drawDayRainCanvas(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#BFDBFE' : palette.textSecondary;
-    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
+    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
 
     ctx.fillStyle = tile.valColor;
-    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(9.5, 9.5));
+    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(9.5, 9.5));
 
     ctx.fillStyle = tile.hero ? '#E0F2FE' : palette.textDetail;
     drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(9.5, 9.5));
@@ -3978,7 +3978,7 @@ function drawDayTempCanvas(
   const subAvailW = availHeaderW - titleW - 14;
   if (subAvailW > 78) {
     ctx.fillStyle = palette.warmAccent;
-    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 600, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
+    drawFittedText(ctx, `${tr('Day', 'Dzień')} ${safeIdx + 1}/${days.length}`, left + 4 + titleW + 10, headerY, 400, headerSubSize, '"JetBrains Mono", monospace', subAvailW, m.sp(10.5, 10));
   }
 
   // 1) Compact 7-Day Selector Strip with High / Low
@@ -4005,7 +4005,7 @@ function drawDayTempCanvas(
     ctx.fillStyle = isSelected ? '#FFFFFF' : palette.textPrimary;
     const locChip = translateDayName(d.day);
     const shortName = d.day === 'Today' ? (chipW < 62 ? tr('Tod', 'Dziś') : tr('Today', 'Dziś')) : locChip.slice(0, 3);
-    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 600, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
+    drawFittedText(ctx, shortName, cx + chipW / 2, top + stripH * 0.45, 500, chipLabelSize, '"Outfit", sans-serif', chipW - 6, 10);
 
     ctx.fillStyle = isSelected ? '#FEF3C7' : palette.warmAccent;
     drawFittedText(
@@ -4013,7 +4013,7 @@ function drawDayTempCanvas(
       `${formatTempValue(d.highC, units)}°/${formatTempValue(d.lowC, units)}°`,
       cx + chipW / 2,
       top + stripH - stripH * 0.15,
-      600,
+      400,
       chipTempSize,
       '"JetBrains Mono", monospace',
       chipW - 6,
@@ -4054,7 +4054,7 @@ function drawDayTempCanvas(
 
   const leftHeader = `${tr('Temp · H', 'Temp. · Maks.')} ${formatTempValue(day.highC, units)}° / ${tr('L', 'Min.')} ${formatTempValue(day.lowC, units)}°`;
   const rightHeader = `${tr('Feels', 'Odcz.')} ${formatTempValue(feelsMin, units)}°–${formatTempValue(feelsMax, units)}° · Δ${swingDisplay}°`;
-  ctx.font = `600 ${rangeSize}px "JetBrains Mono", monospace`;
+  ctx.font = `500 ${rangeSize}px "JetBrains Mono", monospace`;
   const rightHeaderW = Math.min(ctx.measureText(rightHeader).width, chartInnerW * 0.45);
 
   ctx.textAlign = 'left';
@@ -4063,7 +4063,7 @@ function drawDayTempCanvas(
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.warmAccent;
-  drawFittedText(ctx, rightHeader, cRight, headerY2, 600, rangeSize, '"JetBrains Mono", monospace', rightHeaderW + 4, m.sp(10.5, 10));
+  drawFittedText(ctx, rightHeader, cRight, headerY2, 500, rangeSize, '"JetBrains Mono", monospace', rightHeaderW + 4, m.sp(10.5, 10));
 
   const subY = headerY2 + metaSize * 1.28;
   const showChartSub = chartHCard >= 170;
@@ -4156,17 +4156,17 @@ function drawDayTempCanvas(
 
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.textPrimary;
-    ctx.font = `600 ${tempValSize}px "JetBrains Mono", monospace`;
+    ctx.font = `500 ${tempValSize}px "JetBrains Mono", monospace`;
     ctx.fillText(`${formatTempValue(slot.tempC, units)}°`, px, py - Math.max(6, m.u(7.5)));
 
     ctx.fillStyle = palette.textSecondary;
-    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowSteps), px, plotBottom + metaSize * 1.18, 500, metaSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
+    drawFittedText(ctx, compactHourLabel(slot.hourLabel, narrowSteps), px, plotBottom + metaSize * 1.18, 400, metaSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
 
     ctx.fillStyle = palette.feelsAccent;
     const flText = veryNarrowSteps
       ? `${formatTempValue(slot.feelsLikeC, units)}°`
       : `FL ${formatTempValue(slot.feelsLikeC, units)}°`;
-    drawFittedText(ctx, flText, px, plotBottom + metaSize * 2.28, 500, feelsValSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
+    drawFittedText(ctx, flText, px, plotBottom + metaSize * 2.28, 400, feelsValSize, '"JetBrains Mono", monospace', stepX * 0.94, 9.5);
   });
 
   // 3) 4 Dedicated Temperature Metric Tiles (2x2 on ultrawide right column or 4x1 bottom row)
@@ -4242,10 +4242,10 @@ function drawDayTempCanvas(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textSecondary;
-    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 600, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.label, tx + tp, ty + tp + lblSize * 0.85, 400, lblSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
 
     ctx.fillStyle = tile.valColor;
-    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 600, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
+    drawFittedText(ctx, tile.value, tx + tp, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = tile.hero ? '#FEF3C7' : palette.textDetail;
     drawFittedText(ctx, tile.detail, tx + tp, ty + tileH - tp * 0.68, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
