@@ -2697,7 +2697,7 @@ function drawNowcast(
   const headerY = y + p + titleSize * 0.85;
   ctx.fillStyle = palette.textPrimary;
   ctx.textAlign = 'left';
-  drawFittedText(ctx, translateRainHeadline(city.current.rainSummaryHeadline), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(60, innerW - peakW - 10), m.sp(12, 11.5));
+  drawFittedText(ctx, translateRainHeadline(city.current.rainSummaryHeadline), left, headerY, 400, titleSize, '"Outfit", sans-serif', Math.max(60, innerW - peakW - 10), m.sp(12, 11.5));
 
   ctx.fillStyle = palette.rainAccent;
   ctx.textAlign = 'right';
@@ -2868,9 +2868,9 @@ function drawDrivingGrid(
 
     const p = clamp(m.u(11), 8, Math.min(tileW, tileH) * 0.12);
     const innerW = Math.max(40, tileW - p * 2);
-    const lblSize = clamp(tileH * 0.16, m.sp(11, 10.5), m.sp(14, 12));
-    const valSize = clamp(tileH * 0.27, m.sp(15, 14), m.sp(25, 20));
-    const detSize = clamp(tileH * 0.15, m.sp(10.5, 10), m.sp(13.5, 11.5));
+    const lblSize = clamp(tileH * 0.155, m.sp(11, 10.5), m.sp(13.8, 12));
+    const valSize = clamp(tileH * 0.255, m.sp(15, 14), m.sp(22.5, 19));
+    const detSize = clamp(tileH * 0.145, m.sp(10.5, 10), m.sp(13, 11.5));
 
     const labelBaseline = ty + p + lblSize * 0.85;
     if (idx === 3 && tileH >= 86) {
@@ -2984,7 +2984,7 @@ function drawDrivingGrid(
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
     ctx.fillStyle = idx === 0 && windshield ? windshieldDetailColor : palette.textDetail;
-    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.92, idx === 0 && windshield ? 500 : 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
+    drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.92, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
 
@@ -3016,7 +3016,7 @@ function drawHourly(
 
   ctx.fillStyle = palette.textPrimary;
   ctx.textAlign = 'left';
-  drawFittedText(ctx, tr(`Next ${slots.length} Hours`, `Kolejne ${slots.length} godz.`), left, headerY, 600, titleSize, '"Outfit", sans-serif', innerW * 0.6, m.sp(12, 11.5));
+  drawFittedText(ctx, tr(`Next ${slots.length} Hours`, `Kolejne ${slots.length} godz.`), left, headerY, 400, titleSize, '"Outfit", sans-serif', innerW * 0.6, m.sp(12, 11.5));
 
   ctx.fillStyle = palette.textSecondary;
   ctx.textAlign = 'right';

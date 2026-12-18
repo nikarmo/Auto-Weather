@@ -1793,7 +1793,7 @@ class OneUiCarSurfaceRenderer(
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
             textSize = (h * 0.135f).coerceIn(m.sp(16.5f, 15f), m.sp(19.5f, 16.5f))
-            typeface = semiBoldTypeface
+            typeface = regularTypeface
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
@@ -1969,17 +1969,18 @@ class OneUiCarSurfaceRenderer(
             val availW = (tileW - pad * 2f).coerceAtLeast(32f)
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textSecondary
-                textSize = (tileH * 0.205f).coerceIn(m.sp(14f, 13f), m.sp(19f, 15.5f))
+                textSize = (tileH * 0.18f).coerceIn(m.sp(13.5f, 12.5f), m.sp(18f, 15f))
                 typeface = regularTypeface
             }
             val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accent
-                textSize = (tileH * 0.365f).coerceIn(m.sp(21.5f, 18f), m.sp(33.5f, 26f))
+                textSize = (tileH * 0.295f).coerceIn(m.sp(19f, 16.5f), m.sp(28f, 22.5f))
                 typeface = mediumTypeface
             }
             val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textDetail
-                textSize = (tileH * 0.188f).coerceIn(m.sp(13.5f, 12.5f), m.sp(17.5f, 14.5f))
+                textSize = (tileH * 0.168f).coerceIn(m.sp(13f, 12f), m.sp(17f, 14f))
+                typeface = regularTypeface
             }
 
             val valMinSize = m.sp(11f, 10.5f)
@@ -2078,7 +2079,6 @@ class OneUiCarSurfaceRenderer(
 
             if (idx == 0 && windshield != null) {
                 detailPaint.color = windshieldDetailColor
-                detailPaint.typeface = mediumTypeface
             }
             val labelMaxW = if (idx == 2 && relativeWind != null) {
                 (availW - m.u(28f).coerceIn(22f, 40f)).coerceAtLeast(36f)
@@ -2219,7 +2219,7 @@ class OneUiCarSurfaceRenderer(
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
             textSize = (h * 0.135f).coerceIn(m.sp(16.5f, 15f), m.sp(19.5f, 16.5f))
-            typeface = semiBoldTypeface
+            typeface = regularTypeface
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textSecondary
