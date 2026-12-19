@@ -1,8 +1,17 @@
 package com.nikarmo.autoweather.data
 
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Automatic English / Polish localization driven by the phone's system language (Locale.getDefault()).
@@ -825,5 +834,267 @@ object AppStrings {
                 highPriority = false,
             )
         }
+    }
+
+    data class SunGlareAdvice(
+        val isActiveGlare: Boolean,
+        val isLowSun: Boolean,
+        val elevationDeg: Double,
+        val azimuthDeg: Double,
+        val compassLabel: String,
+        val shortTag: String,
+        val detail: String,
+        val spokenText: String,
+    )
+
+    /**
+     * Pure astronomical solar altitude & azimuth calculation (no external API needed).
+     * Flags active windshield sun glare when the sun is low (2°..19°), skies are clear/partly cloudy,
+     * and the vehicle's live GPS heading points within ±36° of the sun's azimuth.
+     */
+    fun computeSunGlareAdvice(
+        city: WeatherCityData,
+        vehicleBearingDeg: Float?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): SunGlareAdvice? {
+        if (!city.isDay) return null
+        val brightSky = city.condition == WeatherCondition.CLEAR ||
+            city.condition == WeatherCondition.PARTLY_CLOUDY
+        if (!brightSky) return null
+
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = nowMs }
+        val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        val utcHours = cal.get(Calendar.HOUR_OF_DAY) +
+            cal.get(Calendar.MINUTE) / 60.0 +
+            cal.get(Calendar.SECOND) / 3600.0
+
+        val gamma = 2.0 * PI / 365.0 * (dayOfYear - 1 + (utcHours - 12.0) / 24.0)
+        val eqTimeMin = 229.18 * (
+            0.000075 +
+                0.001868 * cos(gamma) -
+                0.032077 * sin(gamma) -
+                0.014615 * cos(2.0 * gamma) -
+                0.040849 * sin(2.0 * gamma)
+            )
+        val declRad = 0.006918 -
+            0.399912 * cos(gamma) +
+            0.070257 * sin(gamma) -
+            0.006758 * cos(2.0 * gamma) +
+            0.000907 * sin(2.0 * gamma) -
+            0.002697 * cos(3.0 * gamma) +
+            0.00148 * sin(3.0 * gamma)
+
+        val trueSolarMin = (utcHours * 60.0 + eqTimeMin + 4.0 * city.lng + 1440.0) % 1440.0
+        val hourAngleDeg = trueSolarMin / 4.0 - 180.0
+        val hourAngleRad = Math.toRadians(hourAngleDeg)
+        val latRad = Math.toRadians(city.lat)
+
+        val sinElev = (sin(latRad) * sin(declRad) + cos(latRad) * cos(declRad) * cos(hourAngleRad))
+            .coerceIn(-1.0, 1.0)
+        val elevRad = asin(sinElev)
+        val elevDeg = Math.toDegrees(elevRad)
+        if (elevDeg < 1.5 || elevDeg > 19.5) return null
+
+        val cosElev = cos(elevRad).coerceAtLeast(0.001)
+        val cosAz = ((sin(declRad) - sin(latRad) * sinElev) / (cos(latRad) * cosElev))
+            .coerceIn(-1.0, 1.0)
+        var azDeg = Math.toDegrees(acos(cosAz))
+        if (hourAngleDeg > 0.0) {
+            azDeg = 360.0 - azDeg
+        }
+        val compass = bearingToCompass(azDeg.toFloat())
+        val elevInt = elevDeg.roundToInt()
+
+        val hasBearing = vehicleBearingDeg != null && vehicleBearingDeg.isFinite()
+        val angleDiff = if (hasBearing) {
+            val raw = abs(((vehicleBearingDeg!! - azDeg.toFloat() + 540f) % 360f) - 180f)
+            raw.toDouble()
+        } else {
+            999.0
+        }
+        val activeAhead = hasBearing && angleDiff <= 36.0
+
+        return if (activeAhead) {
+            SunGlareAdvice(
+                isActiveGlare = true,
+                isLowSun = true,
+                elevationDeg = elevDeg,
+                azimuthDeg = azDeg,
+                compassLabel = compass,
+                shortTag = tr("Sun glare ahead", "Oślepiające słońce"),
+                detail = tr(
+                    "Low sun ($elevInt°) straight ahead ($compass) — lower visor",
+                    "Niskie słońce ($elevInt°) prosto przed maską ($compass) — opuść osłonę",
+                ),
+                spokenText = tr(
+                    "Low sun glare straight ahead from the $compass. Lower your sun visor.",
+                    "Uwaga, niskie oślepiające słońce prosto przed maską. Opuść osłonę przeciwsłoneczną.",
+                ),
+            )
+        } else {
+            SunGlareAdvice(
+                isActiveGlare = false,
+                isLowSun = true,
+                elevationDeg = elevDeg,
+                azimuthDeg = azDeg,
+                compassLabel = compass,
+                shortTag = tr("Low sun ($compass)", "Niskie słońce ($compass)"),
+                detail = tr(
+                    "Low sun ($elevInt°) to $compass — possible glare on $compass-bound roads",
+                    "Niskie słońce ($elevInt°) od $compass — możliwe oślepianie jadąc na $compass",
+                ),
+                spokenText = "",
+            )
+        }
+    }
+
+    data class SeasonalTireAdvice(
+        val mode: Int, // 2 = winter tires + -20C fluid, 1 = shoulder/transition, 0 = summer OK
+        val headline: String,
+        val detail: String,
+        val washerFluidNote: String,
+    )
+
+    /**
+     * Analyzes the 7-day forecast against the classic 7°C tire compound threshold and 0°C
+     * washer fluid freezing point to guide winter/summer tire swaps & winter fluid top-ups.
+     */
+    fun computeSeasonalTireAdvice(city: WeatherCityData, units: UnitSystem): SeasonalTireAdvice {
+        val days = city.daily
+        if (days.isEmpty()) {
+            return SeasonalTireAdvice(
+                mode = 1,
+                headline = tr("Check 7-day trend", "Sprawdź trend 7-dniowy"),
+                detail = tr("Waiting for 7-day forecast", "Brak danych 7-dniowych"),
+                washerFluidNote = tr("Check washer fluid rating", "Sprawdź płyn do spryskiwaczy"),
+            )
+        }
+        val coldMorningDays = days.count { it.lowC <= 7 }
+        val freezingDays = days.count { it.lowC <= 0 }
+        val weekMin = days.minOf { it.lowC }
+        val minStr = WeatherFormatters.formatTempShort(weekMin, units)
+
+        return when {
+            freezingDays >= 1 || coldMorningDays >= 4 -> SeasonalTireAdvice(
+                mode = 2,
+                headline = tr("Winter tires & -20°C fluid", "Opony zimowe i płyn -20°C"),
+                detail = if (freezingDays >= 1) {
+                    tr(
+                        "Freezing lows to $minStr ($coldMorningDays/7 days ≤7°C) — winter setup required",
+                        "Nocami mróz do $minStr ($coldMorningDays/7 dni ≤7°C) — wymagane zimówki",
+                    )
+                } else {
+                    tr(
+                        "$coldMorningDays of 7 mornings ≤7°C (min $minStr) — keep winter tires",
+                        "$coldMorningDays z 7 poranków ≤7°C (min $minStr) — jeździj na zimówkach",
+                    )
+                },
+                washerFluidNote = if (freezingDays >= 1) {
+                    tr("Use winter washer fluid (-20°C)", "Wlej zimowy płyn do spryskiwaczy (-20°C)")
+                } else {
+                    tr("Prepare winter washer fluid before frost", "Przygotuj zimowy płyn przed przymrozkiem")
+                },
+            )
+            coldMorningDays >= 1 || weekMin <= 6 -> SeasonalTireAdvice(
+                mode = 1,
+                headline = tr("7°C transition window", "Okres przejściowy (próg 7°C)"),
+                detail = tr(
+                    "Coolest nights near $minStr ($coldMorningDays/7 days ≤7°C) — watch morning temps",
+                    "Najchłodniej ok. $minStr ($coldMorningDays/7 dni ≤7°C) — obserwuj poranki",
+                ),
+                washerFluidNote = tr("Top up with frost-safe washer fluid", "Dolej płynu odpornego na przymrozki"),
+            )
+            else -> SeasonalTireAdvice(
+                mode = 0,
+                headline = tr("Safe for summer tires", "Bezpiecznie na opony letnie"),
+                detail = tr(
+                    "All 7 nights stably above 7°C (min $minStr) — summer compound optimal",
+                    "Wszystkie 7 nocy powyżej 7°C (min $minStr) — opony letnie optymalne",
+                ),
+                washerFluidNote = tr("Summer bug-remover fluid OK", "Letni płyn przeciw owadom OK"),
+            )
+        }
+    }
+
+    data class StormHailAdvice(
+        val level: Int, // 2 = severe storm / hail risk, 1 = thunderstorm watch
+        val headline: String,
+        val detail: String,
+        val radarTag: String,
+        val spokenText: String,
+    )
+
+    /**
+     * Detects thunderstorm and hail risk using live CAPE (J/kg), WMO thunderstorm conditions,
+     * heavy rain + gusts, and active IMGW storm/hail warnings.
+     */
+    fun computeStormHailAdvice(city: WeatherCityData): StormHailAdvice? {
+        val imgwStormOrHail = city.imgwWarnings.any { w ->
+            val t = "${w.event} ${w.description}".lowercase(Locale.US)
+            t.contains("burz") || t.contains("grad") || t.contains("thunder") || t.contains("hail")
+        }
+        val imgwHailExplicit = city.imgwWarnings.any { w ->
+            val t = "${w.event} ${w.description}".lowercase(Locale.US)
+            t.contains("grad") || t.contains("hail")
+        }
+        val activeStorm = city.condition == WeatherCondition.THUNDERSTORM
+        val upcomingStormHour = city.hourly.take(4).firstOrNull { it.condition == WeatherCondition.THUNDERSTORM }
+        val peakRainChance4h = city.hourly.take(4).maxOfOrNull { it.rainChance } ?: 0
+        val cape = city.capeJkg
+
+        val severeHailRisk = imgwHailExplicit ||
+            (activeStorm && (cape >= 1200 || city.rainRateMmH >= 8.0 || city.windGustKmh >= 55)) ||
+            (cape >= 1800 && (activeStorm || upcomingStormHour != null || peakRainChance4h >= 50))
+
+        if (severeHailRisk) {
+            val capePart = if (cape >= 500) " · CAPE $cape J/kg" else ""
+            return StormHailAdvice(
+                level = 2,
+                headline = tr("Hail & Severe Storm Risk", "Ryzyko gradu · silna burza"),
+                detail = tr(
+                    "Seek covered parking if possible · heavy squalls$capePart",
+                    "Rozważ zadaszenie · silna komórka burzowa$capePart",
+                ),
+                radarTag = tr("HAIL RISK · STORM", "RYZYKO GRADU · BURZA"),
+                spokenText = tr(
+                    "Severe thunderstorm and hail risk near ${city.name}. Consider seeking covered shelter.",
+                    "Uwaga, silna burza i ryzyko gradu w okolicy ${city.name}. Rozważ postój pod zadaszeniem.",
+                ),
+            )
+        }
+
+        val moderateStormWatch = activeStorm ||
+            imgwStormOrHail ||
+            upcomingStormHour != null ||
+            (cape >= 800 && peakRainChance4h >= 45)
+
+        if (moderateStormWatch) {
+            val whenHint = when {
+                activeStorm -> tr("Active thunderstorm nearby", "Aktywna burza w okolicy")
+                upcomingStormHour != null -> tr(
+                    "Storm cell possible around ${upcomingStormHour.time}",
+                    "Komórka burzowa możliwa ok. ${upcomingStormHour.time}",
+                )
+                else -> tr(
+                    "High storm instability (CAPE $cape J/kg)",
+                    "Duża niestabilność burzowa (CAPE $cape J/kg)",
+                )
+            }
+            return StormHailAdvice(
+                level = 1,
+                headline = tr("Thunderstorm Alert", "Alert burzowy"),
+                detail = tr(
+                    "$whenHint — watch for sudden downpours & gusts",
+                    "$whenHint — uwaga na nagłe ulewy i szkwały",
+                ),
+                radarTag = tr("STORM ZONE", "STREFA BURZOWA"),
+                spokenText = tr(
+                    "Thunderstorm activity detected near ${city.name}. Watch for sudden heavy rain and wind gusts.",
+                    "Uwaga, wykryto aktywność burzową w okolicy ${city.name}. Uważaj na nagłe ulewy i szkwały.",
+                ),
+            )
+        }
+
+        return null
     }
 }

@@ -105,6 +105,7 @@ object WeatherSnapshotCache {
         obj.put("sunsetTime", city.sunsetTime)
         if (city.daylightMinutesLeft != null) obj.put("daylightMinutesLeft", city.daylightMinutesLeft)
         if (city.daylightProgress != null) obj.put("daylightProgress", city.daylightProgress.toDouble())
+        obj.put("capeJkg", city.capeJkg)
         obj.put("lastUpdatedMs", city.lastUpdatedMs)
 
         val nowcastArr = JSONArray()
@@ -397,6 +398,7 @@ object WeatherSnapshotCache {
                 sunsetTime = obj.optString("sunsetTime", fallback.sunsetTime),
                 daylightMinutesLeft = dlMin,
                 daylightProgress = dlProg,
+                capeJkg = obj.optInt("capeJkg", fallback.capeJkg),
                 lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L),
             )
         }.getOrNull()

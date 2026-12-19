@@ -65,6 +65,7 @@ import {
   translateWiper,
 } from '../i18n/translations';
 import { bearingToCompass } from '../utils/weatherFormatters';
+import { computeStormHailAdvice, computeSunGlareAdvice } from '../utils/driverInsights';
 
 interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
@@ -90,7 +91,7 @@ interface AndroidAutoPreviewViewProps {
 }
 
 type AAScreen = 'canvas' | 'locations';
-type AACanvasMode = 'oneui' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
+type AACanvasMode = 'oneui' | 'highway-hud' | 'day-rain' | 'day-temp' | 'outlook' | 'radar';
 type AALayoutMode = 'fullscreen' | 'coolwalk-split' | 'cielo-widgets';
 type AAScreenPreset = '1280x480' | '1024x600' | '800x480' | 'auto';
 type CieloWallpaperPreset = 'off' | 'sky' | 'sage' | 'amber' | 'violet';
@@ -609,6 +610,8 @@ export function AndroidAutoPreviewView({
             ctx.scale(dpr, dpr);
             if (canvasMode === 'oneui') {
               drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current, palette, 35, bentoHitboxesRef.current);
+            } else if (canvasMode === 'highway-hud') {
+              drawHighwayHudCanvas(ctx, w, h, activeCity, units, 35);
             } else if (canvasMode === 'day-rain') {
               drawDayRainCanvas(ctx, w, h, activeCity, units, safeDayIdx, palette);
             } else if (canvasMode === 'day-temp') {
@@ -669,7 +672,7 @@ export function AndroidAutoPreviewView({
   };
 
   const cycleCanvasMode = (delta: number) => {
-    const order: AACanvasMode[] = ['oneui', 'day-rain', 'day-temp', 'outlook', 'radar'];
+    const order: AACanvasMode[] = ['oneui', 'highway-hud', 'day-rain', 'day-temp', 'outlook', 'radar'];
     const idx = order.indexOf(canvasMode);
     const nextIdx = (idx + delta + order.length) % order.length;
     setCanvasMode(order[nextIdx]);
@@ -679,6 +682,11 @@ export function AndroidAutoPreviewView({
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
+
+    if (canvasMode === 'highway-hud') {
+      setCanvasMode('oneui');
+      return;
+    }
 
     if (canvasMode === 'oneui') {
       const hit = (box: BentoRect | null) =>
@@ -707,7 +715,7 @@ export function AndroidAutoPreviewView({
         return;
       }
       if (hit(boxes.driving)) {
-        setCanvasMode('outlook');
+        setCanvasMode('highway-hud');
         return;
       }
       return;
@@ -740,6 +748,8 @@ export function AndroidAutoPreviewView({
     aaScreen === 'canvas'
       ? canvasMode === 'oneui'
         ? `NavigationTemplate · ${tr('Forecast', 'Prognoza')} (${themeLabel})`
+        : canvasMode === 'highway-hud'
+        ? `NavigationTemplate · ${tr('Highway HUD (Low-Glare Night)', 'Tryb Autostrada · Noc')}`
         : canvasMode === 'day-rain'
         ? `NavigationTemplate · ${selectedDayLabel} ${tr('Rain', 'Deszcz')} (${themeLabel})`
         : canvasMode === 'day-temp'
@@ -785,6 +795,7 @@ export function AndroidAutoPreviewView({
             {(
               [
                 { id: 'oneui', label: tr('Forecast', 'Prognoza') },
+                { id: 'highway-hud', label: tr('Highway HUD', 'Autostrada') },
                 { id: 'day-rain', label: tr('Day Rain', 'Deszcz') },
                 { id: 'day-temp', label: tr('Day Temp', 'Temp.') },
                 { id: 'outlook', label: tr('7-Day Outlook', '7 dni') },
@@ -1179,7 +1190,10 @@ export function AndroidAutoPreviewView({
                     ref={canvasRef}
                     onClick={handleCanvasClick}
                     className={`w-full h-full block ${
-                      canvasMode === 'oneui' || canvasMode === 'day-rain' || canvasMode === 'day-temp'
+                      canvasMode === 'oneui' ||
+                      canvasMode === 'highway-hud' ||
+                      canvasMode === 'day-rain' ||
+                      canvasMode === 'day-temp'
                         ? 'cursor-pointer'
                         : ''
                     }`}
@@ -1278,6 +1292,43 @@ export function AndroidAutoPreviewView({
                           onClick={() => setAaScreen('locations')}
                           title={tr('Current Location & Saved Places', 'Bieżąca lokalizacja i zapisane miejsca')}
                           aria-label={tr('Open Current Location & Saved Places', 'Otwórz zapisane miejsca')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                        >
+                          <MapPin className="w-4 h-4" />
+                        </button>
+                      </>
+                    ) : canvasMode === 'highway-hud' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setCanvasMode('oneui')}
+                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                        >
+                          {tr('Forecast', 'Prognoza')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCanvasMode('radar')}
+                          title={tr('Live Doppler Radar', 'Radar opadów')}
+                          aria-label={tr('Open Live Doppler Radar', 'Otwórz radar opadów')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripRainIconBtn}`}
+                        >
+                          <Droplets className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCanvasMode('outlook')}
+                          title={tr('7-Day Visual Rain Outlook', 'Prognoza 7-dniowa')}
+                          aria-label={tr('Open 7-Day Visual Rain Outlook', 'Otwórz prognozę 7-dniową')}
+                          className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                        >
+                          <Calendar className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAaScreen('locations')}
+                          title={tr('Current Location & Saved Places', 'Bieżąca lokalizacja i zapisane miejsca')}
+                          aria-label={tr('Open Saved Places', 'Otwórz zapisane miejsca')}
                           className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
                         >
                           <MapPin className="w-4 h-4" />
@@ -2787,13 +2838,20 @@ function drawDrivingGrid(
         current.roadCondition === 'Damp'
       ? palette.rainAccent
       : palette.dryStatus;
+  const sunGlare = computeSunGlareAdvice(city, headingDeg);
   const visColor =
-    current.visibilityKm < 1.5 || (current.condition === 'fog' && current.visibilityKm < 4.0)
+    current.visibilityKm < 1.5 ||
+    (current.condition === 'fog' && current.visibilityKm < 4.0) ||
+    Boolean(sunGlare?.isActiveGlare)
       ? palette.warnStatus
       : current.visibilityKm < 4.0 || current.condition === 'fog'
       ? palette.rainAccent
       : palette.textPrimary;
-  const visStatus = translateVisibilityStatus(current.visibilityKm);
+  const visStatus = sunGlare?.isActiveGlare
+    ? sunGlare.shortTag
+    : sunGlare?.isLowSun && current.visibilityKm >= 6
+    ? sunGlare.shortTag
+    : translateVisibilityStatus(current.visibilityKm);
   const wDir = translateWindDir(current.windDirection);
   const relWind = computeRelativeWind(current.windDirection, headingDeg);
   const windDirDisplay = relWind?.shortTag ?? wDir;
@@ -3345,6 +3403,54 @@ function drawRadarCanvas(
       Math.max(40, badgePad + frontW - 10 - fTextX),
       10
     );
+
+    // Storm & Hail Zone warning pill + dashed storm ring when active
+    const stormHail = computeStormHailAdvice(city);
+    if (stormHail) {
+      const isSevere = stormHail.level >= 2;
+      const pulse = 0.72 + 0.28 * Math.sin(tick * 2.4);
+      const zoneRadius = clamp(Math.min(w, h) * 0.24, 58, 125);
+      ctx.save();
+      ctx.setLineDash([12, 8]);
+      ctx.strokeStyle = isSevere
+        ? `rgba(248, 113, 113, ${(0.7 * pulse).toFixed(2)})`
+        : `rgba(251, 191, 36, ${(0.65 * pulse).toFixed(2)})`;
+      ctx.lineWidth = isSevere ? 2.6 : 2.0;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, h * 0.5, zoneRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const stormY = frontY + frontH + 6;
+      const stormH = clamp(m.u(28), 24, 32);
+      ctx.font = `600 ${badgeSize}px "Outfit", sans-serif`;
+      const stormW = Math.min(w * 0.52, ctx.measureText(stormHail.radarTag).width + 32);
+      drawRoundRect(ctx, badgePad, stormY, stormW, stormH, stormH * 0.5);
+      ctx.fillStyle = isSevere ? 'rgba(127, 29, 29, 0.90)' : 'rgba(120, 53, 15, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = isSevere ? '#F87171' : '#FBBF24';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(badgePad + 13, stormY + stormH * 0.5, 4, 0, Math.PI * 2);
+      ctx.fillStyle = isSevere ? '#FCA5A5' : '#FDE68A';
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFFFFF';
+      drawFittedText(
+        ctx,
+        stormHail.radarTag,
+        badgePad + 23,
+        stormY + stormH * 0.5 + badgeSize * 0.34,
+        600,
+        badgeSize,
+        '"Outfit", sans-serif',
+        Math.max(40, stormW - 30),
+        10
+      );
+    }
   }
 
   // Floating One UI Radar HUD (centered compact pill on ultrawide 1280x480)
@@ -3394,6 +3500,258 @@ function drawRadarCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
   drawFittedText(ctx, rightText, hudLeft + hudW - hudInnerPad, textY, 500, subSize, '"JetBrains Mono", monospace', rightMaxW + 4, m.sp(10.5, 10.5));
+}
+
+/** Mirrors OneUiCarSurfaceRenderer.drawHighwayNightHud 1:1 on HTML5 Canvas */
+function drawHighwayHudCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  city: WeatherCityData,
+  units: UnitSystem,
+  headingDeg: number | null
+) {
+  const hudBg = '#05070B';
+  const hudCard = '#0D121B';
+  const hudStroke = 'rgba(255, 255, 255, 0.12)';
+  const hudPrimary = '#E2E8F0';
+  const hudSecondary = '#94A3B8';
+  const hudAccent = '#38BDF8';
+  const hudWarn = '#FBBF24';
+  const hudDanger = '#F87171';
+  const hudGood = '#34D399';
+
+  ctx.fillStyle = hudBg;
+  ctx.fillRect(0, 0, w, h);
+
+  const m = createCarMetrics(w, h);
+  const pad = clamp(m.u(12), 8, Math.min(w, h) * 0.035);
+  const gap = clamp(m.u(10), 8, Math.min(w, h) * 0.03);
+  const left = pad;
+  const top = m.contentTop;
+  const totalW = Math.max(180, w - pad * 2);
+  const totalH = Math.max(150, h - pad - top);
+  const corner = clamp(m.u(22), 14, 24);
+
+  const current = city.current;
+  const sunGlare = computeSunGlareAdvice(city, headingDeg);
+  const stormHail = computeStormHailAdvice(city);
+  const relWind = computeRelativeWind(current.windDirection, headingDeg);
+
+  // Dimmed header row
+  const headerSize = m.sp(15.5, 13.5);
+  const headerY = top * 0.5 + headerSize * 0.34;
+  const availHeaderW = Math.max(120, totalW - m.actionStripWidth - 10);
+  const modeLabel = `${tr('Highway HUD', 'Tryb Autostrada · Noc')} · ${city.name}`;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = hudSecondary;
+  drawFittedText(ctx, modeLabel, left + 4, headerY, 500, headerSize, '"Outfit", sans-serif', availHeaderW, m.sp(11.5, 11));
+
+  // Optional bottom critical hazard bar
+  const hazardText = stormHail
+    ? `${stormHail.headline} · ${stormHail.detail}`
+    : sunGlare?.isActiveGlare
+    ? `${sunGlare.shortTag} · ${sunGlare.detail}`
+    : current.roadCondition === 'Icy' ||
+      current.roadCondition === 'Standing Water' ||
+      current.roadCondition === 'Slushy'
+    ? `${tr('Road', 'Droga')}: ${translateRoadCondition(current.roadCondition)} · ${current.drivingAdvisory}`
+    : current.visibilityKm < 2.0
+    ? `${tr('Low visibility', 'Słaba widoczność')} ${formatDistance(current.visibilityKm, units)}`
+    : null;
+  const hasHazard = hazardText !== null;
+  const hazardH = hasHazard ? clamp(m.u(42), 34, 48) : 0;
+  const mainBottom = hasHazard ? h - pad - hazardH - gap : h - pad;
+  const mainH = Math.max(120, mainBottom - top);
+
+  const leftHeroW = clamp(totalW * 0.38, 180, 380);
+  const rightX = left + leftHeroW + gap;
+  const rightW = Math.max(140, totalW - leftHeroW - gap);
+
+  // Left giant Hero card (Temp + Condition + 60m Rain Countdown)
+  drawRoundRect(ctx, left, top, leftHeroW, mainH, corner);
+  ctx.fillStyle = hudCard;
+  ctx.fill();
+  ctx.strokeStyle = hudStroke;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const heroPad = clamp(m.u(16), 12, 24);
+  const heroInnerW = Math.max(80, leftHeroW - heroPad * 2);
+  const tempSize = clamp(mainH * 0.34, 34, 72);
+  const condSize = clamp(mainH * 0.095, 13, 21);
+  const rainSize = clamp(mainH * 0.11, 14, 24);
+  const subSize = clamp(mainH * 0.078, 11, 16);
+
+  const tempStr = formatTemp(current.tempC, units);
+  const tempY = top + heroPad + tempSize * 0.92;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = hudPrimary;
+  drawFittedText(ctx, tempStr, left + heroPad, tempY, 500, tempSize, '"Outfit", sans-serif', heroInnerW, 28);
+
+  const condY = tempY + condSize * 1.25;
+  ctx.fillStyle = hudSecondary;
+  drawFittedText(
+    ctx,
+    `${translateCondition(current.condition, current.conditionLabel)} · ${tr('Feels', 'Odcz.')} ${formatTemp(current.feelsLikeC, units)}`,
+    left + heroPad,
+    condY,
+    400,
+    condSize,
+    '"Plus Jakarta Sans", sans-serif',
+    heroInnerW,
+    11
+  );
+
+  // 60m rain countdown block at bottom of hero card
+  const incoming = city.nowcast60m.find((pt) => pt.minuteOffset > 0 && pt.mmPerHour >= 0.3);
+  const isRainingNow = current.rainRateMmH >= 0.25;
+  const rainMain = isRainingNow
+    ? `${tr('Rain now', 'Opady teraz')} · ${formatRainRate(current.rainRateMmH, units)}`
+    : incoming
+    ? tr(`Rain in ~${incoming.minuteOffset} min`, `Opady za ~${incoming.minuteOffset} min`)
+    : tr('Dry next 60 min', 'Sucho przez 60 min');
+  const rainColor = isRainingNow || incoming ? hudAccent : hudGood;
+  const rainY = top + mainH - heroPad - subSize * 1.3;
+  ctx.fillStyle = rainColor;
+  drawFittedText(ctx, rainMain, left + heroPad, rainY, 500, rainSize, '"Outfit", sans-serif', heroInnerW, 12);
+
+  ctx.fillStyle = hudSecondary;
+  drawFittedText(
+    ctx,
+    tr('Tap anywhere to exit HUD', 'Dotknij ekran, aby wrócić'),
+    left + heroPad,
+    top + mainH - heroPad,
+    400,
+    subSize,
+    '"Plus Jakarta Sans", sans-serif',
+    heroInnerW,
+    10
+  );
+
+  // Right 3 oversized driver telemetry cards
+  const cardGap = clamp(m.u(9), 7, 14);
+  const cardH = (mainH - cardGap * 2) / 3;
+  const cardR = clamp(m.u(16), 12, 20);
+  const cardPad = clamp(m.u(14), 10, 20);
+  const cardInnerW = Math.max(80, rightW - cardPad * 2);
+
+  const roadAccent =
+    current.roadCondition === 'Icy' ||
+    current.roadCondition === 'Standing Water' ||
+    current.roadCondition === 'Slushy'
+      ? hudDanger
+      : current.roadCondition === 'Wet' ||
+        current.roadCondition === 'Damp' ||
+        current.roadCondition === 'Snowy'
+      ? hudAccent
+      : hudGood;
+
+  const visAccent =
+    current.visibilityKm < 1.5 || Boolean(sunGlare?.isActiveGlare)
+      ? hudWarn
+      : current.visibilityKm < 4.0
+      ? hudAccent
+      : hudPrimary;
+  const visDetail = sunGlare
+    ? sunGlare.shortTag
+    : translateVisibilityStatus(current.visibilityKm);
+
+  const windAccent = current.windGustKmh >= 50 ? hudWarn : hudPrimary;
+  const windValue = `${formatSpeed(current.windKmh, units)} · ${relWind?.shortTag ?? translateWindDir(current.windDirection)}`;
+  const windDetail = `${tr('Gusts', 'Porywy')} ${formatSpeed(current.windGustKmh, units)}`;
+
+  const cards = [
+    {
+      label: tr('Road Surface', 'Nawierzchnia'),
+      value: translateRoadCondition(current.roadCondition),
+      detail: `${tr('Wipers', 'Wycieraczki')}: ${translateWiper(current.wiperRecommendation)}`,
+      valueColor: roadAccent,
+      showArrow: false,
+    },
+    {
+      label: sunGlare?.isActiveGlare ? tr('Sun Glare · Visibility', 'Oślepianie · Widoczność') : tr('Visibility', 'Widoczność'),
+      value: formatDistance(current.visibilityKm, units),
+      detail: visDetail,
+      valueColor: visAccent,
+      showArrow: false,
+    },
+    {
+      label: tr('Wind & Crosswind', 'Wiatr i porywy'),
+      value: windValue,
+      detail: windDetail,
+      valueColor: windAccent,
+      showArrow: true,
+    },
+  ];
+
+  cards.forEach((card, idx) => {
+    const cy = top + idx * (cardH + cardGap);
+    drawRoundRect(ctx, rightX, cy, rightW, cardH, cardR);
+    ctx.fillStyle = hudCard;
+    ctx.fill();
+    ctx.strokeStyle = hudStroke;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const lblSz = clamp(cardH * 0.18, 11, 15);
+    const valSz = clamp(cardH * 0.34, 17, 30);
+    const detSz = clamp(cardH * 0.17, 10.5, 14.5);
+
+    const arrowSpace = card.showArrow ? clamp(cardH * 0.44, 24, 38) + 12 : 0;
+    const textW = Math.max(60, cardInnerW - arrowSpace);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hudSecondary;
+    drawFittedText(ctx, card.label, rightX + cardPad, cy + cardPad + lblSz * 0.85, 400, lblSz, '"Plus Jakarta Sans", sans-serif', textW, 10);
+
+    ctx.fillStyle = card.valueColor;
+    drawFittedText(ctx, card.value, rightX + cardPad, cy + cardH * 0.62, 500, valSz, '"Outfit", sans-serif', textW, 13);
+
+    ctx.fillStyle = hudSecondary;
+    drawFittedText(ctx, card.detail, rightX + cardPad, cy + cardH - cardPad * 0.65, 400, detSz, '"Plus Jakarta Sans", sans-serif', textW, 10);
+
+    if (card.showArrow) {
+      const arrowR = clamp(cardH * 0.24, 13, 21);
+      const ax = rightX + rightW - cardPad - arrowR;
+      const ay = cy + cardH * 0.5;
+      const windBlowTo = (current.windDeg + 180) % 360;
+      const relDeg = headingDeg != null ? (windBlowTo - headingDeg + 360) % 360 : windBlowTo;
+      drawDirectionalArrowBadge(ctx, ax, ay, arrowR, relDeg, '#141B29', windAccent);
+    }
+  });
+
+  // Optional bottom critical hazard strip
+  if (hasHazard && hazardText) {
+    const hy = h - pad - hazardH;
+    const isCritical = (stormHail?.level ?? 0) >= 2 || current.roadCondition === 'Icy';
+    drawRoundRect(ctx, left, hy, totalW, hazardH, clamp(hazardH * 0.38, 10, 16));
+    ctx.fillStyle = isCritical ? 'rgba(127, 29, 29, 0.78)' : 'rgba(120, 53, 15, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = isCritical ? hudDanger : hudWarn;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(left + 16, hy + hazardH * 0.5, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = isCritical ? hudDanger : hudWarn;
+    ctx.fill();
+
+    const hSz = clamp(hazardH * 0.36, 12, 16);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    drawFittedText(
+      ctx,
+      hazardText,
+      left + 29,
+      hy + hazardH * 0.5 + hSz * 0.34,
+      500,
+      hSz,
+      '"Plus Jakarta Sans", sans-serif',
+      Math.max(80, totalW - 42),
+      11
+    );
+  }
 }
 
 /** Mirrors OneUiCarSurfaceRenderer.drawRainOutlookDashboard 1:1 on HTML5 Canvas */

@@ -49,6 +49,7 @@ enum class WeatherProvider(
 
 enum class CarCanvasMode {
     ONE_UI_DASHBOARD,
+    HIGHWAY_HUD,
     DAY_RAIN,
     DAY_TEMP,
     RAIN_OUTLOOK,
@@ -182,6 +183,7 @@ data class WeatherCityData(
     val sunsetTime: String = "",
     val daylightMinutesLeft: Int? = null,
     val daylightProgress: Float? = null,
+    val capeJkg: Int = 0,
     val lastUpdatedMs: Long = 0L,
 )
 

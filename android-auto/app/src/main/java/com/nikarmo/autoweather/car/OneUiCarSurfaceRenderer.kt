@@ -297,6 +297,7 @@ class OneUiCarSurfaceRenderer(
             val delayMs = when (MockWeatherRepository.canvasMode.value) {
                 CarCanvasMode.RAIN_RADAR -> 90L
                 CarCanvasMode.ONE_UI_DASHBOARD -> 110L
+                CarCanvasMode.HIGHWAY_HUD,
                 CarCanvasMode.RAIN_OUTLOOK,
                 CarCanvasMode.DAY_RAIN,
                 CarCanvasMode.DAY_TEMP -> 300L
@@ -575,9 +576,22 @@ class OneUiCarSurfaceRenderer(
                     }
                     !bentoDrivingRect.isEmpty && bentoDrivingRect.contains(x, y) -> {
                         lastGestureActionMs = now
-                        MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_OUTLOOK)
+                        MockWeatherRepository.setCanvasMode(CarCanvasMode.HIGHWAY_HUD)
                     }
                 }
+                return
+            }
+            if (mode == CarCanvasMode.HIGHWAY_HUD) {
+                val now = System.currentTimeMillis()
+                if (now - lastGestureActionMs < 320L) return
+                val layoutRect = resolveLayoutRect()
+                val m = CarMetrics(layoutRect, dpi)
+                val menuGuard = m.u(86f).coerceIn(68f, 130f)
+                if (x >= layoutRect.right - menuGuard && y <= layoutRect.top + menuGuard) {
+                    return
+                }
+                lastGestureActionMs = now
+                MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD)
                 return
             }
             if (mode == CarCanvasMode.RAIN_RADAR) {
@@ -1086,6 +1100,7 @@ class OneUiCarSurfaceRenderer(
 
                 when (mode) {
                     CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
+                    CarCanvasMode.HIGHWAY_HUD -> drawHighwayNightHud(canvas, layoutRect, city, units, theme)
                     CarCanvasMode.DAY_RAIN -> drawDayRainDashboard(
                         canvas,
                         layoutRect,
@@ -1127,6 +1142,280 @@ class OneUiCarSurfaceRenderer(
                 }
             }
             isRendering = false
+        }
+    }
+
+    /**
+     * Minimalist, low-glare Highway / Night HUD mode for Android Auto.
+     * Displays oversized high-contrast telemetry (temp, rain countdown, road surface, visibility /
+     * sun glare, crosswind + directional arrow) on a dimmed night palette for effortless scanning.
+     */
+    private fun drawHighwayNightHud(
+        canvas: Canvas,
+        safe: RectF,
+        city: WeatherCityData,
+        units: UnitSystem,
+        theme: CarUiTheme,
+    ) {
+        val m = CarMetrics(safe, dpi)
+        val pad = m.u(6f).safeCoerceIn(4f, 12f)
+        val gap = m.u(10f).safeCoerceIn(7f, 16f)
+
+        val hudBgColor = Color.parseColor("#05070B")
+        val hudCardBg = Color.parseColor("#0D121B")
+        val hudStroke = Color.argb(30, 148, 163, 184)
+        val hudTextPrimary = Color.parseColor("#F1F5F9")
+        val hudTextSecondary = Color.parseColor("#94A3B8")
+        val hudTextDetail = Color.parseColor("#CBD5E1")
+        val hudRainAccent = Color.parseColor("#38BDF8")
+        val hudWarnAccent = Color.parseColor("#F59E0B")
+        val hudDangerAccent = Color.parseColor("#F87171")
+
+        canvas.drawColor(hudBgColor)
+
+        val left = safe.left + pad
+        val right = safe.right - pad
+        val top = safe.top + pad
+        val bottom = safe.bottom - pad
+        val totalW = (right - left).coerceAtLeast(200f)
+        val totalH = (bottom - top).coerceAtLeast(160f)
+        val corner = m.u(22f).safeCoerceIn(16f, min(totalW, totalH) * 0.08f)
+
+        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hudCardBg }
+        val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hudStroke
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+        }
+
+        val bearingDeg = MockWeatherRepository.getEffectiveRadarBearingDeg()
+        val sunGlare = AppStrings.computeSunGlareAdvice(city, bearingDeg)
+        val stormHail = AppStrings.computeStormHailAdvice(city)
+        val relWind = AppStrings.relativeWindInfo(city.windDirection, bearingDeg)
+        val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
+        val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+
+        val topHazard: Pair<String, Int>? = when {
+            stormHail != null -> "${stormHail.headline} · ${stormHail.detail}" to (if (stormHail.level >= 2) hudDangerAccent else hudWarnAccent)
+            sunGlare != null && sunGlare.isActiveGlare -> sunGlare.detail to hudWarnAccent
+            city.tempC <= 1 && (city.roadCondition == "Icy" || city.roadCondition == "Wet" || city.roadCondition == "Damp" || city.roadCondition == "Slushy") ->
+                AppStrings.tr(
+                    "Near-freezing ${AppStrings.roadCondition(city.roadCondition)} road — watch bridges",
+                    "Blisko 0°C · ${AppStrings.roadCondition(city.roadCondition)} nawierzchnia — uwaga na mosty",
+                ) to hudWarnAccent
+            city.visibilityKm < 1.5 -> AppStrings.tr(
+                "Low visibility (${WeatherFormatters.formatDistance(city.visibilityKm, units)}) — use fog lights",
+                "Słaba widoczność (${WeatherFormatters.formatDistance(city.visibilityKm, units)}) — światła przeciwmgłowe",
+            ) to hudWarnAccent
+            else -> null
+        }
+
+        val hazardH = if (topHazard != null) m.u(40f).safeCoerceIn(32f, totalH * 0.13f) else 0f
+        val availH = totalH - (if (hazardH > 0f) hazardH + gap else 0f)
+        val topH = (availH - gap) * 0.45f
+        val heroRect = RectF(left, top, right, top + topH)
+        val cardsTop = heroRect.bottom + gap
+        val cardsBottom = top + availH
+
+        // 1. Top Hero Card: City + Mode badge + Giant Temp + Rain Countdown
+        canvas.drawRoundRect(heroRect, corner, corner, cardFill)
+        canvas.drawRoundRect(heroRect, corner, corner, cardBorder)
+
+        val hp = m.u(16f).safeCoerceIn(10f, topH * 0.14f)
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hudTextSecondary
+            textSize = (topH * 0.145f).coerceIn(m.sp(14f, 13f), m.sp(19f, 15.5f))
+            typeface = regularTypeface
+        }
+        val modeTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hudRainAccent
+            textSize = headerPaint.textSize * 0.92f
+            typeface = regularTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val headerY = heroRect.top + hp + headerPaint.textSize * 0.85f
+        val menuClearance = m.u(58f).coerceIn(44f, 92f)
+        val hudTag = AppStrings.tr("Highway · Night HUD", "Tryb Autostrada · Noc")
+        val cityHeader = if (city.isCurrentLocation) "GPS · ${city.name}" else city.name
+        drawFittedText(canvas, cityHeader, heroRect.left + hp, headerY, headerPaint, (heroRect.width() * 0.48f).coerceAtLeast(80f), m.sp(12.5f, 11.5f))
+        drawFittedText(canvas, hudTag, heroRect.right - hp - menuClearance, headerY, modeTagPaint, (heroRect.width() * 0.40f).coerceAtLeast(70f), m.sp(11.5f, 11f))
+
+        val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hudTextPrimary
+            textSize = (topH * 0.56f).coerceIn(m.sp(42f, 34f), m.sp(68f, 52f))
+            typeface = regularTypeface
+        }
+        val tempStr = WeatherFormatters.formatTempShort(city.tempC, units)
+        val tempY = heroRect.bottom - hp * 0.95f
+        canvas.drawText(tempStr, heroRect.left + hp, tempY, tempPaint)
+        val tempW = tempPaint.measureText(tempStr)
+
+        val glyphSize = (topH * 0.38f).safeCoerceIn(32f, 76f)
+        val glyphCx = heroRect.left + hp + tempW + m.u(16f) + glyphSize * 0.5f
+        val glyphCy = tempY - tempPaint.textSize * 0.36f
+        drawOneUiWeatherGlyph(canvas, glyphCx, glyphCy, glyphSize, city.condition, onLightSurface = false, isDay = city.isDay)
+
+        // Right-side giant Rain Countdown / Status
+        val incomingRain = city.nowcast60m.firstOrNull { it.minuteOffset > 0 && it.mmPerHour >= 0.3 }
+        val (rainBig, rainSub, rainBigColor) = when {
+            city.rainRateMmH >= 0.3 -> Triple(
+                WeatherFormatters.formatRainRate(city.rainRateMmH, units),
+                AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+                hudRainAccent,
+            )
+            incomingRain != null -> Triple(
+                AppStrings.tr("Rain in ${incomingRain.minuteOffset}m", "Deszcz za ${incomingRain.minuteOffset} min"),
+                AppStrings.tr(
+                    "Up to ${WeatherFormatters.formatRainRate(incomingRain.mmPerHour, units)}",
+                    "Do ${WeatherFormatters.formatRainRate(incomingRain.mmPerHour, units)}",
+                ),
+                hudRainAccent,
+            )
+            else -> Triple(
+                AppStrings.tr("No rain 60m", "Brak opadów 60 min"),
+                AppStrings.conditionLabel(city.condition, city.conditionLabel),
+                hudTextPrimary,
+            )
+        }
+        val rightBlockLeft = glyphCx + glyphSize * 0.55f + m.u(14f)
+        val rightBlockW = (heroRect.right - hp - rightBlockLeft).coerceAtLeast(80f)
+        val rainBigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = rainBigColor
+            textSize = (topH * 0.255f).coerceIn(m.sp(20f, 17f), m.sp(32f, 25f))
+            typeface = mediumTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val rainSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hudTextSecondary
+            textSize = (topH * 0.145f).coerceIn(m.sp(13.5f, 12.5f), m.sp(18.5f, 15f))
+            typeface = regularTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+        val rainBigY = tempY - rainSubPaint.textSize * 1.45f
+        drawFittedText(canvas, rainBig, heroRect.right - hp, rainBigY, rainBigPaint, rightBlockW, m.sp(15f, 13.5f))
+        drawFittedText(canvas, rainSub, heroRect.right - hp, tempY - hp * 0.12f, rainSubPaint, rightBlockW, m.sp(11.5f, 11f))
+
+        // 2. Bottom 3 Oversized High-Contrast Highway Telemetry Cards
+        val cardW = ((totalW - gap * 2f) / 3f).coerceAtLeast(80f)
+        val cardH = (cardsBottom - cardsTop).coerceAtLeast(70f)
+        val subCorner = (corner * 0.85f).safeCoerceIn(14f, min(cardW, cardH) * 0.26f)
+
+        val roadColor = when (city.roadCondition) {
+            "Icy", "Standing Water", "Slushy" -> hudWarnAccent
+            "Snowy", "Wet", "Damp" -> hudRainAccent
+            else -> hudTextPrimary
+        }
+        val roadDetail = when {
+            windshield != null && windshield.second -> "${windshield.first} · A/C"
+            windshield != null -> windshield.first
+            else -> AppStrings.tr("Clear glass", "Szyby czyste")
+        }
+        val visColor = when {
+            city.visibilityKm < 1.5 -> hudWarnAccent
+            sunGlare != null && sunGlare.isActiveGlare -> hudWarnAccent
+            city.visibilityKm < 4.0 -> hudRainAccent
+            else -> hudTextPrimary
+        }
+        val visDetail = when {
+            sunGlare != null && sunGlare.isActiveGlare -> sunGlare.shortTag
+            else -> AppStrings.visibilityStatus(city.visibilityKm)
+        }
+        val windColor = if (crosswind != null) hudWarnAccent else hudTextPrimary
+        val windDirTag = relWind?.shortTag ?: AppStrings.windDir(city.windDirection)
+        val windDetail = "$windDirTag · ${AppStrings.tr("Gusts", "Porywy")} ${WeatherFormatters.formatSpeed(city.windGustKmh, units)}"
+
+        val hudTiles = listOf(
+            Triple(AppStrings.tr("Road Surface", "Nawierzchnia"), AppStrings.roadCondition(city.roadCondition), roadDetail) to roadColor,
+            Triple(AppStrings.tr("Visibility", "Widoczność"), WeatherFormatters.formatDistance(city.visibilityKm, units), visDetail) to visColor,
+            Triple(AppStrings.tr("Wind", "Wiatr"), WeatherFormatters.formatSpeed(city.windKmh, units), windDetail) to windColor,
+        )
+
+        hudTiles.forEachIndexed { idx, (info, valColor) ->
+            val tx = left + idx * (cardW + gap)
+            val tr = RectF(tx, cardsTop, tx + cardW, cardsBottom)
+            canvas.drawRoundRect(tr, subCorner, subCorner, cardFill)
+            canvas.drawRoundRect(tr, subCorner, subCorner, cardBorder)
+
+            val tp = m.u(14f).safeCoerceIn(9f, min(cardW, cardH) * 0.12f)
+            val innerW = (cardW - tp * 2f).coerceAtLeast(48f)
+
+            val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = hudTextSecondary
+                textSize = (cardH * 0.165f).coerceIn(m.sp(14f, 13f), m.sp(19f, 15.5f))
+                typeface = regularTypeface
+            }
+            val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = valColor
+                textSize = (cardH * 0.34f).coerceIn(m.sp(24f, 20f), m.sp(38f, 29f))
+                typeface = mediumTypeface
+            }
+            val detPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (idx == 1 && sunGlare != null && sunGlare.isActiveGlare) hudWarnAccent else hudTextDetail
+                textSize = (cardH * 0.155f).coerceIn(m.sp(13.5f, 12.5f), m.sp(18f, 14.5f))
+                typeface = regularTypeface
+            }
+
+            val labelMaxW = if (idx == 2 && relWind != null) {
+                (innerW - m.u(32f).coerceIn(24f, 44f)).coerceAtLeast(40f)
+            } else {
+                innerW
+            }
+            val lblY = tr.top + tp + lblPaint.textSize * 0.85f
+            drawFittedText(canvas, info.first, tr.left + tp, lblY, lblPaint, labelMaxW, m.sp(11f, 10.5f))
+
+            if (idx == 2 && relWind != null) {
+                val badgeR = (lblPaint.textSize * 0.78f).coerceIn(m.u(11f), m.u(19f))
+                val arrowColor = when {
+                    crosswind != null || (relWind.isCrosswind && city.windGustKmh >= 40) -> hudWarnAccent
+                    relWind.isRelativeToCar -> hudRainAccent
+                    else -> hudTextSecondary
+                }
+                drawDirectionalArrowBadge(
+                    canvas = canvas,
+                    cx = tr.right - tp - badgeR,
+                    cy = tr.top + tp + badgeR * 0.92f,
+                    radius = badgeR,
+                    angleDeg = relWind.arrowDeg,
+                    bgColor = Color.parseColor("#18202E"),
+                    arrowColor = arrowColor,
+                )
+            }
+
+            fitTextSize(info.second, valPaint, innerW, m.sp(15f, 13.5f))
+            drawFittedText(canvas, info.second, tr.left + tp, tr.centerY() + valPaint.textSize * 0.34f, valPaint, innerW, m.sp(15f, 13.5f))
+            drawFittedText(canvas, info.third, tr.left + tp, tr.bottom - tp * 0.95f, detPaint, innerW, m.sp(11f, 10.5f))
+        }
+
+        // 3. Optional Bottom Critical Safety Strip (Storm/Hail, Sun Glare, Black Ice, Dense Fog)
+        if (topHazard != null && hazardH > 0f) {
+            val stripRect = RectF(left, bottom - hazardH, right, bottom)
+            val stripBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(topHazard.second, 36)
+            }
+            val stripStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ColorUtils.setAlphaComponent(topHazard.second, 135)
+                style = Paint.Style.STROKE
+                strokeWidth = 1.4f
+            }
+            val stripR = hazardH * 0.35f
+            canvas.drawRoundRect(stripRect, stripR, stripR, stripBg)
+            canvas.drawRoundRect(stripRect, stripR, stripR, stripStroke)
+
+            val stripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = topHazard.second
+                textSize = (hazardH * 0.46f).coerceIn(m.sp(13.5f, 12.5f), m.sp(18f, 15f))
+                typeface = mediumTypeface
+            }
+            val spPad = m.u(14f).coerceIn(10f, 22f)
+            drawFittedText(
+                canvas,
+                topHazard.first,
+                stripRect.left + spPad,
+                stripRect.centerY() + stripPaint.textSize * 0.35f,
+                stripPaint,
+                (stripRect.width() - spPad * 2f).coerceAtLeast(80f),
+                m.sp(11.5f, 11f),
+            )
         }
     }
 
@@ -1893,12 +2182,18 @@ class OneUiCarSurfaceRenderer(
             "Snowy", "Wet", "Damp" -> theme.rainAccent
             else -> theme.dryStatus
         }
+        val sunGlare = AppStrings.computeSunGlareAdvice(city, MockWeatherRepository.getEffectiveRadarBearingDeg())
         val visAccent = when {
             city.visibilityKm < 1.5 || (city.condition == WeatherCondition.FOG && city.visibilityKm < 4.0) -> theme.warnStatus
+            sunGlare != null && sunGlare.isActiveGlare -> theme.warnStatus
             city.visibilityKm < 4.0 || city.condition == WeatherCondition.FOG -> theme.rainAccent
             else -> theme.textPrimary
         }
-        val visStatus = AppStrings.visibilityStatus(city.visibilityKm)
+        val visStatus = if (sunGlare != null && sunGlare.isActiveGlare) {
+            sunGlare.shortTag
+        } else {
+            AppStrings.visibilityStatus(city.visibilityKm)
+        }
         val windDir = AppStrings.windDir(city.windDirection)
         val relativeWind = AppStrings.relativeWindInfo(city.windDirection, MockWeatherRepository.getEffectiveRadarBearingDeg())
         val windDirDisplay = relativeWind?.shortTag ?: windDir
@@ -3897,6 +4192,47 @@ class OneUiCarSurfaceRenderer(
                 (fRect.right - fPadX - fTextX).coerceAtLeast(40f),
                 m.sp(11.5f, 11f),
             )
+
+            // Storm / Hail risk zone badge directly under the rain-front pill when thunderstorm/CAPE is active
+            val stormHail = AppStrings.computeStormHailAdvice(city)
+            if (stormHail != null) {
+                val stormAccent = if (stormHail.level >= 2) {
+                    Color.parseColor("#EF4444")
+                } else {
+                    Color.parseColor("#F59E0B")
+                }
+                val sRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ColorUtils.setAlphaComponent(stormAccent, 125)
+                    style = Paint.Style.STROKE
+                    strokeWidth = m.u(2.2f).coerceIn(1.8f, 4f)
+                    pathEffect = DashPathEffect(floatArrayOf(m.u(10f), m.u(7f)), animTick * 4f)
+                }
+                canvas.drawCircle(cx, cy, radius * 0.62f, sRingPaint)
+
+                val sPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ColorUtils.setAlphaComponent(stormAccent, if (theme.isDark) 215 else 230)
+                }
+                val sTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = m.sp(13.5f, 12f)
+                    typeface = mediumTypeface
+                }
+                val sPadX = m.u(10f).coerceIn(7f, 16f)
+                val sH = m.u(28f).coerceIn(24f, 40f)
+                val sTop = fRect.bottom + m.u(6f).coerceIn(4f, 10f)
+                val sW = min(sTextPaint.measureText(stormHail.radarTag) + sPadX * 2f, maxFrontW)
+                val sRect = RectF(hudRect.left, sTop, hudRect.left + sW, sTop + sH)
+                canvas.drawRoundRect(sRect, sH * 0.5f, sH * 0.5f, sPillBg)
+                drawFittedText(
+                    canvas,
+                    stormHail.radarTag,
+                    sRect.left + sPadX,
+                    sRect.centerY() + sTextPaint.textSize * 0.35f,
+                    sTextPaint,
+                    (sW - sPadX * 2f).coerceAtLeast(40f),
+                    m.sp(11f, 10.5f),
+                )
+            }
         }
 
         // Touchable Play/Pause + +/- zoom buttons on the right when MapActionStrip is hidden

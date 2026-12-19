@@ -268,6 +268,22 @@ fun MobileForecastTab(
             )
         }
 
+        // 2c. Seasonal Tire & Washer Fluid Assistant (7°C threshold + 0°C freeze watch)
+        val tireAdvice = remember(city, units) { AppStrings.computeSeasonalTireAdvice(city, units) }
+        val tireAccent = when (tireAdvice.mode) {
+            2 -> Color(0xFF38BDF8)
+            1 -> Color(0xFFF59E0B)
+            else -> Color(0xFF10B981)
+        }
+        DriverInsightMiniCard(
+            modifier = Modifier.fillMaxWidth(),
+            eyebrow = AppStrings.tr("Tires & Washer Fluid", "Opony i płyn do spryskiwaczy"),
+            headline = tireAdvice.headline,
+            detail = "${tireAdvice.detail} · ${tireAdvice.washerFluidNote}",
+            accentColor = tireAccent,
+            palette = palette,
+        )
+
         // 3. 7-Day Forecast Expandable List
         Column(
             modifier = Modifier

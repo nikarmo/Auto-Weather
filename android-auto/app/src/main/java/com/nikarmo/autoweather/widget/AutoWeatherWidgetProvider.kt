@@ -7,7 +7,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.view.View
 import android.widget.RemoteViews
 import com.nikarmo.autoweather.MainActivity
@@ -174,10 +178,26 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 iconResForCondition(city.condition, city.isDay),
             )
 
+            // 60-minute rain segmented bar strip
+            renderRainStripBitmap(context, city)?.let { bmp ->
+                views.setImageViewBitmap(R.id.widget_rain_strip, bmp)
+                views.setViewVisibility(R.id.widget_rain_strip, View.VISIBLE)
+            } ?: views.setViewVisibility(R.id.widget_rain_strip, View.GONE)
+
             // Road + 60-min rain headline (or IMGW warning priority)
             val (roadRainText, roadColor) = resolveRoadRainStatus(context, city)
             views.setTextViewText(R.id.widget_road_rain, roadRainText)
             views.setTextColor(R.id.widget_road_rain, roadColor)
+
+            // Quick driver status pill (Storm/Hail -> Morning Frost -> Smog Recirculate -> Car Wash Window)
+            val (pillText, pillColor) = resolveQuickDriverPill(context, city, units)
+            if (pillText.isNotEmpty()) {
+                views.setTextViewText(R.id.widget_driver_pill, pillText)
+                views.setTextColor(R.id.widget_driver_pill, pillColor)
+                views.setViewVisibility(R.id.widget_driver_pill, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_driver_pill, View.GONE)
+            }
 
             // Air Quality + updated time
             val aq = city.airQuality
@@ -250,6 +270,88 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 3 -> Color.parseColor("#F97316")
                 4 -> Color.parseColor("#EF4444")
                 else -> Color.parseColor("#A855F7")
+            }
+        }
+
+        private fun renderRainStripBitmap(context: Context, city: WeatherCityData): Bitmap? {
+            return try {
+                val points = city.nowcast60m.take(12)
+                val count = if (points.isNotEmpty()) points.size else 12
+                val width = 360
+                val height = 22
+                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                val isDark = isSystemDark(context)
+                val dryColor = if (isDark) Color.parseColor("#2A3446") else Color.parseColor("#CBD5E1")
+                val lightRainColor = Color.parseColor("#38BDF8")
+                val modRainColor = Color.parseColor("#2563EB")
+                val heavyRainColor = Color.parseColor("#F59E0B")
+                val gap = 6f
+                val barW = ((width - gap * (count - 1)) / count).coerceAtLeast(8f)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val maxRate = maxOf(6.0, points.maxOfOrNull { it.mmPerHour } ?: 6.0)
+
+                for (i in 0 until count) {
+                    val mm = points.getOrNull(i)?.mmPerHour ?: 0.0
+                    paint.color = when {
+                        mm >= 5.0 -> heavyRainColor
+                        mm >= 1.5 -> modRainColor
+                        mm >= 0.08 -> lightRainColor
+                        else -> dryColor
+                    }
+                    val frac = if (mm < 0.08) {
+                        0.32f
+                    } else {
+                        ((mm / maxRate).toFloat()).coerceIn(0.45f, 1f)
+                    }
+                    val bh = height * frac
+                    val x = i * (barW + gap)
+                    val top = height - bh
+                    canvas.drawRoundRect(RectF(x, top, x + barW, height.toFloat()), 4f, 4f, paint)
+                }
+                bmp
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private fun resolveQuickDriverPill(
+            context: Context,
+            city: WeatherCityData,
+            units: UnitSystem,
+        ): Pair<String, Int> {
+            val isDark = isSystemDark(context)
+            val storm = AppStrings.computeStormHailAdvice(city)
+            if (storm != null) {
+                val label = if (storm.level >= 2) {
+                    AppStrings.tr("Hail risk", "Ryzyko gradu")
+                } else {
+                    AppStrings.tr("Storm alert", "Alert burzowy")
+                }
+                val col = if (storm.level >= 2) {
+                    Color.parseColor(if (isDark) "#FCA5A5" else "#DC2626")
+                } else {
+                    Color.parseColor(if (isDark) "#FCD34D" else "#D97706")
+                }
+                return label to col
+            }
+
+            val frost = AppStrings.computeMorningFrostAdvice(city, units)
+            if (frost.highRisk) {
+                val col = Color.parseColor(if (isDark) "#93C5FD" else "#1D4ED8")
+                return AppStrings.tr("Frost / scrape", "Skrobanie szyb") to col
+            }
+
+            if (AppStrings.isSmogRecirculationRecommended(city.airQuality)) {
+                val col = Color.parseColor(if (isDark) "#FCD34D" else "#B45309")
+                return AppStrings.tr("Recirculate", "Obieg zamk.") to col
+            }
+
+            val wash = AppStrings.computeCarWashWindow(city.daily)
+            return if (wash.qualityLevel >= 2) {
+                AppStrings.tr("Wash OK", "Myjnia OK") to Color.parseColor(if (isDark) "#34D399" else "#059669")
+            } else {
+                AppStrings.tr("Wait to wash", "Poczekaj z myjnią") to Color.parseColor(if (isDark) "#CBD5E1" else "#475569")
             }
         }
     }

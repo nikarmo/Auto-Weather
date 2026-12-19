@@ -1047,7 +1047,7 @@ object LiveWeatherApiClient {
             append("&timezone=auto&forecast_days=7&past_hours=12")
             append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,is_day")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
-            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day")
+            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day,cape")
             append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset")
         }
 
@@ -1115,6 +1115,7 @@ object LiveWeatherApiClient {
         val hrDewPoint = hr.optJSONArray("dew_point_2m") ?: JSONArray()
         val hrPressure = hr.optJSONArray("pressure_msl") ?: JSONArray()
         val hrIsDay = hr.optJSONArray("is_day") ?: JSONArray()
+        val hrCape = hr.optJSONArray("cape") ?: JSONArray()
 
         var startHrIdx = 0
         for (i in 0 until hrTimes.length()) {
@@ -1285,6 +1286,17 @@ object LiveWeatherApiClient {
         val curHhMm = cur.optString("time", "").drop(11).take(5)
         val (daylightLeft, daylightProg) = computeDaylightStats(curHhMm, sunriseStr, sunsetStr, isDay)
 
+        var peakNearCape = 0
+        for (cOff in 0 until 4) {
+            val cIdx = startHrIdx + cOff
+            if (cIdx < hrCape.length()) {
+                val cVal = hrCape.optDouble(cIdx, 0.0)
+                if (!cVal.isNaN() && cVal > peakNearCape) {
+                    peakNearCape = cVal.roundToInt()
+                }
+            }
+        }
+
         return baseCity.copy(
             tempC = tempC,
             feelsLikeC = feelsLikeC,
@@ -1315,6 +1327,7 @@ object LiveWeatherApiClient {
             sunsetTime = sunsetStr,
             daylightMinutesLeft = daylightLeft,
             daylightProgress = daylightProg,
+            capeJkg = peakNearCape,
         )
     }
 

@@ -735,6 +735,23 @@ object MockWeatherRepository {
             }
         }
 
+        // 1b. Severe storm & hail risk (CAPE / active storm / IMGW storm-hail)
+        val stormHail = AppStrings.computeStormHailAdvice(city)
+        if (stormHail != null) {
+            val key = "storm:${city.id}:${stormHail.level}"
+            if (canFire(key)) {
+                markFired(key)
+                return InDriveSafetyAlert(
+                    id = key,
+                    severity = if (stormHail.level >= 2) 3 else 2,
+                    title = stormHail.headline,
+                    detail = "${city.name} · ${stormHail.detail}",
+                    spokenText = stormHail.spokenText,
+                    createdAtMs = now,
+                )
+            }
+        }
+
         // 6. High smog / poor air quality (GIOŚ / AQI) -> recommend cabin recirculation
         val aq = city.airQuality
         val severeSmog = aq != null && (aq.level >= 3 || (aq.pm25 ?: 0.0) >= 50.0 || (aq.pm10 ?: 0.0) >= 80.0)
@@ -756,6 +773,23 @@ object MockWeatherRepository {
                     "Uwaga, słaba jakość powietrza w okolicy ${city.name}. Włącz obieg zamknięty w kabinie.",
                 )
                 return InDriveSafetyAlert(key, 1, title, detail, spoken, now)
+            }
+        }
+
+        // 7. Low sun glare directly ahead of vehicle GPS heading
+        val sunGlare = AppStrings.computeSunGlareAdvice(city, _vehicleBearingDeg.value, now)
+        if (sunGlare != null && sunGlare.isActiveGlare) {
+            val key = "sunglare:${city.id}"
+            if (canFire(key)) {
+                markFired(key)
+                return InDriveSafetyAlert(
+                    id = key,
+                    severity = 1,
+                    title = sunGlare.shortTag,
+                    detail = sunGlare.detail,
+                    spokenText = sunGlare.spokenText,
+                    createdAtMs = now,
+                )
             }
         }
 
@@ -819,7 +853,9 @@ object MockWeatherRepository {
             val now = System.currentTimeMillis()
             val mode = _canvasMode.value
             if (headingChanged &&
-                (mode == CarCanvasMode.RAIN_RADAR || mode == CarCanvasMode.ONE_UI_DASHBOARD) &&
+                (mode == CarCanvasMode.RAIN_RADAR ||
+                    mode == CarCanvasMode.ONE_UI_DASHBOARD ||
+                    mode == CarCanvasMode.HIGHWAY_HUD) &&
                 (now - lastHeadingNotifyMs) >= 3_500L
             ) {
                 lastHeadingNotifyMs = now

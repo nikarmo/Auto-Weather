@@ -194,6 +194,7 @@ export interface WeatherCityData {
     sunsetTime?: string;
     daylightMinutesLeft?: number | null;
     daylightProgress?: number | null;
+    capeJkg?: number;
   };
   nowcast60m: RainMinutePoint[];
   hourly: HourlyForecastItem[];

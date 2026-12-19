@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CloudRain, Wind, ChevronDown, Sparkles, Snowflake } from 'lucide-react';
+import { CloudRain, Wind, ChevronDown, Sparkles, Snowflake, Thermometer } from 'lucide-react';
 import type { DailyForecastItem, UnitSystem, WeatherCityData } from '../types/weather';
 import {
   formatRainAmount,
@@ -15,6 +15,7 @@ import {
   translateHourLabel,
   translateRainWindow,
 } from '../i18n/translations';
+import { computeSeasonalTireAdvice } from '../utils/driverInsights';
 
 interface ForecastViewProps {
   city: WeatherCityData;
@@ -125,6 +126,8 @@ export function ForecastView({ city, units }: ForecastViewProps) {
     };
   })();
 
+  const tireAdvice = computeSeasonalTireAdvice(city, units);
+
   return (
     <div className="flex flex-col gap-5">
       {/* Section 1: Hourly Rain & Temperature Timeline */}
@@ -213,10 +216,10 @@ export function ForecastView({ city, units }: ForecastViewProps) {
         </div>
       </section>
 
-      {/* Section 1b: Driver Care Insights (Car Wash Window & Morning Frost) */}
+      {/* Section 1b: Driver Care Insights (Car Wash, Morning Frost, Seasonal Tires & Washer Fluid) */}
       <section
         aria-label={tr('Driver Care Insights', 'Wskazówki dla kierowcy')}
-        className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
       >
         <div className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex items-start gap-4">
           <div
@@ -262,6 +265,31 @@ export function ForecastView({ city, units }: ForecastViewProps) {
             </div>
             <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
               {morningFrost.detail}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#151A23] rounded-[24px] p-5 border border-slate-200/80 dark:border-white/[0.06] flex items-start gap-4 sm:col-span-2 lg:col-span-1">
+          <div
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+              tireAdvice.mode === 2
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : tireAdvice.mode === 1
+                ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            <Thermometer className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {tr('Tires & Washer Fluid', 'Opony i płyn do spryskiwaczy')}
+            </div>
+            <div className="font-display text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+              {tireAdvice.headline}
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              {tireAdvice.detail} · {tireAdvice.washerFluidNote}
             </div>
           </div>
         </div>

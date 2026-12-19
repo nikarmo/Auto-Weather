@@ -842,7 +842,7 @@ async function startServer() {
         url.searchParams.set('forecast_minutely_15', '8');
         url.searchParams.set(
           'hourly',
-          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day'
+          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day,cape'
         );
         url.searchParams.set(
           'daily',

@@ -39,6 +39,7 @@ import {
   translateWiper,
 } from '../i18n/translations';
 import { formatUpdatedAgo } from '../utils/weatherFormatters';
+import { computeStormHailAdvice, computeSunGlareAdvice } from '../utils/driverInsights';
 
 interface DashboardViewProps {
   city: WeatherCityData;
@@ -357,6 +358,46 @@ export function DashboardView({
                   />
                   <span>{cabinText}</span>
                 </div>
+              );
+            })()}
+
+            {(() => {
+              const storm = computeStormHailAdvice(city);
+              const glare = computeSunGlareAdvice(city, null);
+              if (!storm && !glare) return null;
+              return (
+                <>
+                  {storm && (
+                    <div
+                      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium leading-snug ${
+                        storm.level >= 2
+                          ? 'bg-red-950/45 text-red-100'
+                          : 'bg-amber-950/40 text-amber-100'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          storm.level >= 2 ? 'bg-red-400' : 'bg-amber-400'
+                        }`}
+                      />
+                      <span>
+                        {storm.headline} · {storm.detail}
+                      </span>
+                    </div>
+                  )}
+                  {glare && (
+                    <div className="flex items-center gap-2 rounded-xl bg-amber-950/35 px-3 py-2 text-xs font-medium text-amber-100 leading-snug">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          glare.isActiveGlare ? 'bg-orange-400' : 'bg-amber-300'
+                        }`}
+                      />
+                      <span>
+                        {glare.shortTag} · {glare.detail}
+                      </span>
+                    </div>
+                  )}
+                </>
               );
             })()}
           </div>

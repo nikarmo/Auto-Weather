@@ -423,6 +423,68 @@ fun MobileNowTab(
                             )
                         }
                     }
+
+                    val stormHail = AppStrings.computeStormHailAdvice(city)
+                    if (stormHail != null) {
+                        val isSevere = stormHail.level >= 2
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSevere) Color(0x4D7F1D1D) else Color(0x4078350F))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSevere) Color(0xFFF87171) else Color(0xFFFBBF24)),
+                            )
+                            Text(
+                                text = "${stormHail.headline} · ${stormHail.detail}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isSevere) Color(0xFFFECACA) else Color(0xFFFDE68A),
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    val sunGlare = AppStrings.computeSunGlareAdvice(
+                        city,
+                        MockWeatherRepository.getEffectiveRadarBearingDeg(),
+                    )
+                    if (sunGlare != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x3878350F))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sunGlare.isActiveGlare) Color(0xFFFB923C) else Color(0xFFFCD34D)),
+                            )
+                            Text(
+                                text = "${sunGlare.shortTag} · ${sunGlare.detail}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFEF3C7),
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = Color(0x28FFFFFF))

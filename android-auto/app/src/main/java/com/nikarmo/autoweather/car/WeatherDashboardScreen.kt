@@ -32,6 +32,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private enum class ActionStripGroup {
         ONE_UI,
+        HIGHWAY_HUD,
         DAY_RAIN,
         DAY_TEMP,
         RAIN_OUTLOOK,
@@ -94,7 +95,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val city = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
-        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}"
+        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}"
         if (sig == lastAlertSignature) return
         lastAlertSignature = sig
 
@@ -208,6 +209,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun stripGroupFor(mode: CarCanvasMode): ActionStripGroup = when (mode) {
         CarCanvasMode.ONE_UI_DASHBOARD -> ActionStripGroup.ONE_UI
+        CarCanvasMode.HIGHWAY_HUD -> ActionStripGroup.HIGHWAY_HUD
         CarCanvasMode.DAY_RAIN -> ActionStripGroup.DAY_RAIN
         CarCanvasMode.DAY_TEMP -> ActionStripGroup.DAY_TEMP
         CarCanvasMode.RAIN_OUTLOOK -> ActionStripGroup.RAIN_OUTLOOK
@@ -419,6 +421,33 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                     Action.Builder()
                         .setIcon(tintedIcon(R.drawable.ic_rain_drop))
                         .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.DAY_RAIN) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_calendar))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.RAIN_OUTLOOK) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build()
+                )
+                .build()
+
+            CarCanvasMode.HIGHWAY_HUD -> ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setTitle(AppStrings.tr("Forecast", "Prognoza"))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD) })
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_rain_drop))
+                        .setOnClickListener(safeClick { switchCanvasMode(CarCanvasMode.RAIN_RADAR) })
                         .build()
                 )
                 .addAction(

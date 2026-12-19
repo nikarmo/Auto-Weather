@@ -610,6 +610,15 @@ function normalizeOpenMeteo(
   const sunriseTime = typeof dy.sunrise?.[0] === 'string' && dy.sunrise[0].length >= 16 ? dy.sunrise[0].slice(11, 16) : '';
   const sunsetTime = typeof dy.sunset?.[0] === 'string' && dy.sunset[0].length >= 16 ? dy.sunset[0].slice(11, 16) : '';
   const { daylightMinutesLeft, daylightProgress } = computeDaylightStats(localTime, sunriseTime, sunsetTime, isDay);
+  const hrCape = (hr as { cape?: number[] }).cape;
+  let capeJkg = 0;
+  if (Array.isArray(hrCape)) {
+    const capeEnd = Math.min(hrCape.length, startHrIdx + 4);
+    for (let cIdx = startHrIdx; cIdx < capeEnd; cIdx++) {
+      const val = Math.round(Number(hrCape[cIdx] ?? 0));
+      if (Number.isFinite(val) && val > capeJkg) capeJkg = val;
+    }
+  }
 
   return {
     ...baseCity,
@@ -645,6 +654,7 @@ function normalizeOpenMeteo(
       sunsetTime,
       daylightMinutesLeft,
       daylightProgress,
+      capeJkg,
     },
     nowcast60m,
     hourly: hourly.length > 0 ? hourly : baseCity.hourly,
