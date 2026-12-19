@@ -304,6 +304,12 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private val activeHighwayIcon: CarIcon by lazy {
+        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_highway_hud))
+            .setTint(CarColor.BLUE)
+            .build()
+    }
+
     private fun tintedIcon(resId: Int): CarIcon {
         return iconCache.getOrPut(resId) {
             CarIcon.Builder(IconCompat.createWithResource(carContext, resId))
@@ -526,11 +532,20 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
                             .build()
                     )
             } else {
+                val isHighwayActive = mode == CarCanvasMode.HIGHWAY_HUD
                 mapStripBuilder
                     .addAction(
                         Action.Builder()
-                            .setIcon(tintedIcon(R.drawable.ic_chevron_left))
-                            .setOnClickListener(safeClick { MockWeatherRepository.cycleCanvasMode(-1) })
+                            .setIcon(if (isHighwayActive) activeHighwayIcon else tintedIcon(R.drawable.ic_highway_hud))
+                            .setOnClickListener(safeClick {
+                                switchCanvasMode(
+                                    if (isHighwayActive) {
+                                        CarCanvasMode.ONE_UI_DASHBOARD
+                                    } else {
+                                        CarCanvasMode.HIGHWAY_HUD
+                                    }
+                                )
+                            })
                             .build()
                     )
                     .addAction(

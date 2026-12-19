@@ -26,6 +26,7 @@ import {
   Grid2x2,
   Play,
   Pause,
+  Route,
 } from 'lucide-react';
 import {
   CieloCompactStripWidget,
@@ -1406,12 +1407,22 @@ export function AndroidAutoPreviewView({
                     </div>
                     <button
                       type="button"
-                      onClick={() => cycleCanvasMode(-1)}
-                      title={tr('Previous View', 'Poprzedni ekran')}
-                      aria-label={tr('Previous View', 'Poprzedni ekran')}
-                      className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${stripIconBtn}`}
+                      onClick={() =>
+                        setCanvasMode(canvasMode === 'highway-hud' ? 'oneui' : 'highway-hud')
+                      }
+                      title={
+                        canvasMode === 'highway-hud'
+                          ? tr('Exit Highway HUD', 'Wyłącz tryb Autostrada')
+                          : tr('Highway HUD · Night Mode', 'Tryb Autostrada · Noc')
+                      }
+                      aria-label={tr('Toggle Highway HUD Mode', 'Przełącz tryb Autostrada')}
+                      className={`w-9 h-9 rounded-[12px] flex items-center justify-center transition-colors cursor-pointer ${
+                        canvasMode === 'highway-hud'
+                          ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-400/50'
+                          : stripIconBtn
+                      }`}
                     >
-                      <ChevronLeft className="w-4 h-4" />
+                      <Route className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
@@ -1575,6 +1586,49 @@ export function AndroidAutoPreviewView({
                           )}
                         </div>
                       </div>
+                    </button>
+
+                    {/* Highway / Night HUD Mode Toggle Row */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanvasMode(canvasMode === 'highway-hud' ? 'oneui' : 'highway-hud');
+                        setAaScreen('canvas');
+                      }}
+                      className={`w-full py-3.5 px-2 text-left rounded-xl transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                        isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold flex items-center gap-2">
+                          <Route className="w-4 h-4 shrink-0 text-sky-400" />
+                          <span>
+                            {canvasMode === 'highway-hud'
+                              ? tr('Highway HUD · Night (On)', 'Tryb Autostrada · Noc (Włączony)')
+                              : tr('Highway HUD · Night', 'Tryb Autostrada · Noc')}
+                          </span>
+                        </div>
+                        <div
+                          className={`text-xs mt-0.5 ${
+                            isDark ? 'text-slate-400' : 'text-slate-600'
+                          }`}
+                        >
+                          {canvasMode === 'highway-hud'
+                            ? tr('Tap to return to full forecast', 'Dotknij, aby wrócić do pełnej prognozy')
+                            : tr('Dimmed minimalist night driving view', 'Przyciemniony minimalistyczny widok nocny')}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${
+                          canvasMode === 'highway-hud'
+                            ? 'bg-sky-500/20 text-sky-300'
+                            : isDark
+                            ? 'bg-white/10 text-slate-300'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {canvasMode === 'highway-hud' ? tr('ON', 'WŁ') : tr('OFF', 'WYŁ')}
+                      </span>
                     </button>
 
                     {cities.slice(0, 5).map((c) => {

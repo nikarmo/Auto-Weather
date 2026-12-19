@@ -21,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.nikarmo.autoweather.R
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherFormatters
@@ -190,6 +191,36 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
                             return@setOnClickListener
                         }
                         triggerGpsRefresh()
+                    }
+                    .build()
+            )
+            addedCount++
+        }
+
+        // Row 2: Explicit Highway / Night HUD Mode Toggle inside Android Auto
+        if (addedCount < maxItems && maxItems >= 3) {
+            val isHighwayActive = MockWeatherRepository.canvasMode.value == CarCanvasMode.HIGHWAY_HUD
+            val hudTitle = if (isHighwayActive) {
+                AppStrings.tr("Highway HUD · Night (On)", "Tryb Autostrada · Noc (Włączony)")
+            } else {
+                AppStrings.tr("Highway HUD · Night", "Tryb Autostrada · Noc")
+            }
+            val hudSubtitle = if (isHighwayActive) {
+                AppStrings.tr("Tap to return to full forecast", "Dotknij, aby wrócić do pełnej prognozy")
+            } else {
+                AppStrings.tr("Dimmed minimalist night driving view", "Przyciemniony minimalistyczny widok nocny")
+            }
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle(hudTitle)
+                    .addText(hudSubtitle)
+                    .setOnClickListener {
+                        if (isPopping) return@setOnClickListener
+                        isPopping = true
+                        MockWeatherRepository.setCanvasMode(
+                            if (isHighwayActive) CarCanvasMode.ONE_UI_DASHBOARD else CarCanvasMode.HIGHWAY_HUD
+                        )
+                        popSafely()
                     }
                     .build()
             )
