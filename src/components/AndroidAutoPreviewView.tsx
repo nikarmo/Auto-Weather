@@ -2782,10 +2782,10 @@ function drawDrivingGrid(
     current.roadCondition === 'Standing Water' ||
     current.roadCondition === 'Slushy'
       ? palette.warnStatus
-      : current.roadCondition === 'Snowy' || current.roadCondition === 'Wet'
+      : current.roadCondition === 'Snowy' ||
+        current.roadCondition === 'Wet' ||
+        current.roadCondition === 'Damp'
       ? palette.rainAccent
-      : current.roadCondition === 'Damp'
-      ? '#2563EB'
       : palette.dryStatus;
   const visColor =
     current.visibilityKm < 1.5 || (current.condition === 'fog' && current.visibilityKm < 4.0)
@@ -2827,11 +2827,6 @@ function drawDrivingGrid(
       ? `${windshield.label} · A/C`
       : windshield.label
     : tr('Clear glass', 'Szyby czyste');
-  const windshieldDetailColor = windshield
-    ? windshield.high
-      ? palette.warnStatus
-      : palette.rainAccent
-    : palette.textDetail;
   const humidityColor = palette.textPrimary;
   const humidityDetail = `${tr('Dew pt', 'Punkt rosy')} ${formatTemp(current.dewPointC, units)}`;
 
@@ -2983,7 +2978,7 @@ function drawDrivingGrid(
     ctx.fillStyle = tile.valueColor;
     drawFittedText(ctx, tile.value, tx + p, ty + tileH * 0.56 + valSize * 0.16, 500, valSize, '"Outfit", sans-serif', innerW, m.sp(12.5, 12));
 
-    ctx.fillStyle = idx === 0 && windshield ? windshieldDetailColor : palette.textDetail;
+    ctx.fillStyle = palette.textDetail;
     drawFittedText(ctx, tile.detail, tx + p, ty + tileH - p * 0.92, 400, detSize, '"Plus Jakarta Sans", sans-serif', innerW, m.sp(10, 10));
   });
 }
@@ -4438,7 +4433,7 @@ function drawDayTempCanvas(
     day.lowC <= 1
       ? { title: tr('Freeze Risk', 'Ryzyko mrozu'), detail: tr('Watch for black ice', 'Uwaga na gołoledź'), color: palette.rainAccent }
       : day.lowC <= 4
-      ? { title: tr('Cold Bridges', 'Zimne mosty'), detail: tr('Near-frost at dawn', 'Przymrozki o świcie'), color: '#2563EB' }
+      ? { title: tr('Cold Bridges', 'Zimne mosty'), detail: tr('Near-frost at dawn', 'Przymrozki o świcie'), color: palette.rainAccent }
       : day.highC >= 26
       ? { title: tr('High Heat', 'Upał'), detail: tr('Heavy cabin AC load', 'Wysoka temp. kabiny'), color: palette.warnStatus }
       : { title: tr('No Frost Risk', 'Bez przymrozków'), detail: tr('Normal tire grip', 'Dobra przyczepność'), color: palette.dryStatus };

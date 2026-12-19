@@ -1890,8 +1890,7 @@ class OneUiCarSurfaceRenderer(
 
         val roadAccent = when (city.roadCondition) {
             "Icy", "Standing Water", "Slushy" -> theme.warnStatus
-            "Snowy", "Wet" -> theme.rainAccent
-            "Damp" -> Color.parseColor("#2563EB")
+            "Snowy", "Wet", "Damp" -> theme.rainAccent
             else -> theme.dryStatus
         }
         val visAccent = when {
@@ -1919,11 +1918,6 @@ class OneUiCarSurfaceRenderer(
             windshield != null && windshield.second -> "${windshield.first} · A/C"
             windshield != null -> windshield.first
             else -> AppStrings.tr("Clear glass", "Szyby czyste")
-        }
-        val windshieldDetailColor = when {
-            windshield == null -> theme.textDetail
-            windshield.second -> theme.warnStatus
-            else -> theme.rainAccent
         }
         val humidityAccent = theme.textPrimary
         val pressureArrow = when (city.pressureTrend) {
@@ -2077,9 +2071,6 @@ class OneUiCarSurfaceRenderer(
                 return@forEachIndexed
             }
 
-            if (idx == 0 && windshield != null) {
-                detailPaint.color = windshieldDetailColor
-            }
             val labelMaxW = if (idx == 2 && relativeWind != null) {
                 (availW - m.u(28f).coerceIn(22f, 40f)).coerceAtLeast(36f)
             } else {
@@ -3423,7 +3414,7 @@ class OneUiCarSurfaceRenderer(
 
         val (frostTitle, frostDetail, frostColor) = when {
             day.lowC <= 1 -> Triple(AppStrings.tr("Freeze Risk", "Ryzyko mrozu"), AppStrings.tr("Watch for black ice", "Uwaga na gołoledź"), theme.rainAccent)
-            day.lowC <= 4 -> Triple(AppStrings.tr("Cold Bridges", "Zimne mosty"), AppStrings.tr("Near-frost at dawn", "Przymrozek o świcie"), Color.parseColor("#2563EB"))
+            day.lowC <= 4 -> Triple(AppStrings.tr("Cold Bridges", "Zimne mosty"), AppStrings.tr("Near-frost at dawn", "Przymrozek o świcie"), theme.rainAccent)
             day.highC >= 26 -> Triple(AppStrings.tr("High Heat", "Upał"), AppStrings.tr("Heavy cabin AC load", "Mocna klimatyzacja"), theme.warnStatus)
             else -> Triple(AppStrings.tr("No Frost Risk", "Brak mrozu"), AppStrings.tr("Normal tire grip", "Dobra przyczepność"), theme.dryStatus)
         }
