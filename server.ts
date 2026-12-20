@@ -139,6 +139,12 @@ interface PublicAirQuality {
   pm10: number | null;
   source: 'GIOŚ' | 'Open-Meteo';
   stationName?: string;
+  pollenLevel?: 0 | 1 | 2 | 3 | 4 | null;
+  pollenLabelPl?: string;
+  pollenLabelEn?: string;
+  dominantPollenPl?: string;
+  dominantPollenEn?: string;
+  dominantPollenGrains?: number | null;
 }
 
 const POLAND_TERYT_ANCHORS: ReadonlyArray<{
@@ -622,7 +628,10 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
   const aqUrl = new URL(OPEN_METEO_AIR_QUALITY_BASE);
   aqUrl.searchParams.set('latitude', lat.toFixed(4));
   aqUrl.searchParams.set('longitude', lng.toFixed(4));
-  aqUrl.searchParams.set('current', 'european_aqi,pm2_5,pm10');
+  aqUrl.searchParams.set(
+    'current',
+    'european_aqi,pm2_5,pm10,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen'
+  );
 
   const openMeteoPromise = fetchJsonWithTimeout(aqUrl.toString(), 5000).catch(() => null);
 
@@ -660,6 +669,13 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
   let eaqi: number | null = null;
   let pm25: number | null = null;
   let pm10: number | null = null;
+  let pollenLevel: 0 | 1 | 2 | 3 | 4 | null = null;
+  let pollenLabelPl = '';
+  let pollenLabelEn = '';
+  let dominantPollenPl = '';
+  let dominantPollenEn = '';
+  let dominantPollenGrains: number | null = null;
+
   if (omRes && omRes.status >= 200 && omRes.status < 300 && omRes.data && typeof omRes.data === 'object') {
     const cur = (omRes.data as Record<string, unknown>).current as Record<string, unknown> | undefined;
     if (cur && typeof cur === 'object') {
@@ -669,8 +685,63 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
       if (Number.isFinite(rawEaqi) && rawEaqi >= 0) eaqi = Math.round(rawEaqi);
       if (Number.isFinite(rawPm25) && rawPm25 >= 0) pm25 = Math.round(rawPm25 * 10) / 10;
       if (Number.isFinite(rawPm10) && rawPm10 >= 0) pm10 = Math.round(rawPm10 * 10) / 10;
+
+      const pollenSpecs = [
+        { key: 'birch_pollen', pl: 'Brzoza', en: 'Birch', low: 5, mod: 20, high: 60, veryHigh: 150 },
+        { key: 'grass_pollen', pl: 'Trawy', en: 'Grass', low: 2, mod: 8, high: 20, veryHigh: 50 },
+        { key: 'alder_pollen', pl: 'Olcha', en: 'Alder', low: 5, mod: 20, high: 60, veryHigh: 150 },
+        { key: 'mugwort_pollen', pl: 'Bylica', en: 'Mugwort', low: 2, mod: 8, high: 20, veryHigh: 50 },
+        { key: 'ragweed_pollen', pl: 'Ambrozja', en: 'Ragweed', low: 2, mod: 8, high: 20, veryHigh: 50 },
+      ];
+      let anyPollen = false;
+      let bestLvl: 0 | 1 | 2 | 3 | 4 = 0;
+      let bestGrains = 0;
+      let bestPl = '';
+      let bestEn = '';
+      for (const spec of pollenSpecs) {
+        if (cur[spec.key] == null) continue;
+        const val = Number(cur[spec.key]);
+        if (!Number.isFinite(val) || val < 0) continue;
+        anyPollen = true;
+        const lvl: 0 | 1 | 2 | 3 | 4 =
+          val >= spec.veryHigh ? 4 : val >= spec.high ? 3 : val >= spec.mod ? 2 : val >= spec.low ? 1 : 0;
+        const rounded = Math.round(val);
+        if (lvl > bestLvl || (lvl === bestLvl && rounded > bestGrains)) {
+          bestLvl = lvl;
+          bestGrains = rounded;
+          bestPl = spec.pl;
+          bestEn = spec.en;
+        }
+      }
+      if (anyPollen) {
+        pollenLevel = bestLvl;
+        const labels: Record<0 | 1 | 2 | 3 | 4, { pl: string; en: string }> = {
+          0: { pl: 'Brak', en: 'None' },
+          1: { pl: 'Niskie', en: 'Low' },
+          2: { pl: 'Umiarkowane', en: 'Moderate' },
+          3: { pl: 'Wysokie', en: 'High' },
+          4: { pl: 'Bardzo wysokie', en: 'Very High' },
+        };
+        pollenLabelPl = labels[bestLvl].pl;
+        pollenLabelEn = labels[bestLvl].en;
+        dominantPollenPl = bestLvl > 0 ? bestPl : '';
+        dominantPollenEn = bestLvl > 0 ? bestEn : '';
+        dominantPollenGrains = bestGrains;
+      }
     }
   }
+
+  const pollenExtras =
+    pollenLevel !== null
+      ? {
+          pollenLevel,
+          pollenLabelPl,
+          pollenLabelEn,
+          dominantPollenPl,
+          dominantPollenEn,
+          dominantPollenGrains,
+        }
+      : {};
 
   if (gios) {
     const lbl = AIR_QUALITY_LABELS[gios.level];
@@ -683,6 +754,7 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
       pm10,
       source: 'GIOŚ',
       stationName: gios.stationName || undefined,
+      ...pollenExtras,
     };
   }
 
@@ -697,6 +769,7 @@ async function fetchAirQualityForLocation(lat: number, lng: number): Promise<Pub
       pm25,
       pm10,
       source: 'Open-Meteo',
+      ...pollenExtras,
     };
   }
 

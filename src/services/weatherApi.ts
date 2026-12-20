@@ -1835,17 +1835,20 @@ export async function fetchLiveWeatherForCity(
 async function fetchDirectOpenMeteoAirQuality(lat: number, lng: number): Promise<AirQualityInfo | null> {
   const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(
     4
-  )}&longitude=${lng.toFixed(4)}&current=european_aqi,pm2_5,pm10`;
+  )}&longitude=${lng.toFixed(
+    4
+  )}&current=european_aqi,pm2_5,pm10,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen`;
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) return null;
   const data = (await res.json()) as {
-    current?: { european_aqi?: number; pm2_5?: number; pm10?: number };
+    current?: Record<string, number | null | undefined>;
   };
-  const rawEaqi = Number(data.current?.european_aqi);
+  const cur = data.current;
+  const rawEaqi = Number(cur?.european_aqi);
   if (!Number.isFinite(rawEaqi) || rawEaqi < 0) return null;
   const eaqi = Math.round(rawEaqi);
-  const rawPm25 = Number(data.current?.pm2_5);
-  const rawPm10 = Number(data.current?.pm10);
+  const rawPm25 = Number(cur?.pm2_5);
+  const rawPm10 = Number(cur?.pm10);
   const level: 0 | 1 | 2 | 3 | 4 | 5 =
     eaqi <= 20 ? 0 : eaqi <= 40 ? 1 : eaqi <= 60 ? 2 : eaqi <= 80 ? 3 : eaqi <= 100 ? 4 : 5;
   const labels: ReadonlyArray<{ pl: string; en: string }> = [
@@ -1856,6 +1859,44 @@ async function fetchDirectOpenMeteoAirQuality(lat: number, lng: number): Promise
     { pl: 'Zły', en: 'Poor' },
     { pl: 'Bardzo zły', en: 'Very Poor' },
   ];
+
+  const pollenSpecs = [
+    { key: 'birch_pollen', pl: 'Brzoza', en: 'Birch', low: 5, mod: 20, high: 60, veryHigh: 150 },
+    { key: 'grass_pollen', pl: 'Trawy', en: 'Grass', low: 2, mod: 8, high: 20, veryHigh: 50 },
+    { key: 'alder_pollen', pl: 'Olcha', en: 'Alder', low: 5, mod: 20, high: 60, veryHigh: 150 },
+    { key: 'mugwort_pollen', pl: 'Bylica', en: 'Mugwort', low: 2, mod: 8, high: 20, veryHigh: 50 },
+    { key: 'ragweed_pollen', pl: 'Ambrozja', en: 'Ragweed', low: 2, mod: 8, high: 20, veryHigh: 50 },
+  ];
+  let anyPollen = false;
+  let bestLvl: 0 | 1 | 2 | 3 | 4 = 0;
+  let bestGrains = 0;
+  let bestPl = '';
+  let bestEn = '';
+  if (cur) {
+    for (const spec of pollenSpecs) {
+      if (cur[spec.key] == null) continue;
+      const val = Number(cur[spec.key]);
+      if (!Number.isFinite(val) || val < 0) continue;
+      anyPollen = true;
+      const lvl: 0 | 1 | 2 | 3 | 4 =
+        val >= spec.veryHigh ? 4 : val >= spec.high ? 3 : val >= spec.mod ? 2 : val >= spec.low ? 1 : 0;
+      const rounded = Math.round(val);
+      if (lvl > bestLvl || (lvl === bestLvl && rounded > bestGrains)) {
+        bestLvl = lvl;
+        bestGrains = rounded;
+        bestPl = spec.pl;
+        bestEn = spec.en;
+      }
+    }
+  }
+  const pollenLabels: Record<0 | 1 | 2 | 3 | 4, { pl: string; en: string }> = {
+    0: { pl: 'Brak', en: 'None' },
+    1: { pl: 'Niskie', en: 'Low' },
+    2: { pl: 'Umiarkowane', en: 'Moderate' },
+    3: { pl: 'Wysokie', en: 'High' },
+    4: { pl: 'Bardzo wysokie', en: 'Very High' },
+  };
+
   return {
     level,
     labelPl: labels[level].pl,
@@ -1864,6 +1905,16 @@ async function fetchDirectOpenMeteoAirQuality(lat: number, lng: number): Promise
     pm25: Number.isFinite(rawPm25) && rawPm25 >= 0 ? Math.round(rawPm25 * 10) / 10 : null,
     pm10: Number.isFinite(rawPm10) && rawPm10 >= 0 ? Math.round(rawPm10 * 10) / 10 : null,
     source: 'Open-Meteo',
+    ...(anyPollen
+      ? {
+          pollenLevel: bestLvl,
+          pollenLabelPl: pollenLabels[bestLvl].pl,
+          pollenLabelEn: pollenLabels[bestLvl].en,
+          dominantPollenPl: bestLvl > 0 ? bestPl : '',
+          dominantPollenEn: bestLvl > 0 ? bestEn : '',
+          dominantPollenGrains: bestGrains,
+        }
+      : {}),
   };
 }
 

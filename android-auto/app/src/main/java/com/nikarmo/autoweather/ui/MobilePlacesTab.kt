@@ -76,6 +76,9 @@ fun MobilePlacesTab(
     widgetOpacityPercent: Int,
     morningFrostAlertEnabled: Boolean,
     morningFrostAlertHour: Int,
+    autoHighwayHudEnabled: Boolean,
+    autoHighwaySpeedKmh: Int,
+    autoHighwayNightEnabled: Boolean,
     statusMessage: String?,
     placeFeedback: String?,
     palette: MobilePalette,
@@ -89,6 +92,9 @@ fun MobilePlacesTab(
     onSelectWidgetOpacityPercent: (Int) -> Unit,
     onToggleMorningFrostAlert: (Boolean) -> Unit,
     onSelectMorningFrostHour: (Int) -> Unit,
+    onToggleAutoHighwayHud: (Boolean) -> Unit,
+    onSelectAutoHighwaySpeedKmh: (Int) -> Unit,
+    onToggleAutoHighwayNight: (Boolean) -> Unit,
     onSaveOwmApiKey: (String) -> Unit,
     onSaveGoogleWeatherApiKey: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -859,6 +865,138 @@ fun MobilePlacesTab(
                         uncheckedTrackColor = palette.cardBg,
                     ),
                 )
+            }
+
+            // Auto Highway / Night HUD (Android Auto) with configurable GPS speed threshold
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.slotBg)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleAutoHighwayHud(!autoHighwayHudEnabled) },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = AppStrings.tr(
+                                "Auto Highway HUD (Android Auto)",
+                                "Auto-tryb Autostrada (Android Auto)",
+                            ),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = AppStrings.tr(
+                                "Automatically switch to dimmed minimalist HUD above your speed threshold (returns smoothly below -20 km/h)",
+                                "Automatycznie włączaj przyciemniony widok autostradowy powyżej ustawionego progu prędkości (powrót poniżej -20 km/h)",
+                            ),
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = autoHighwayHudEnabled,
+                        onCheckedChange = onToggleAutoHighwayHud,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = palette.accentBlue,
+                            uncheckedThumbColor = palette.textSecondary,
+                            uncheckedTrackColor = palette.cardBg,
+                        ),
+                    )
+                }
+
+                if (autoHighwayHudEnabled) {
+                    HorizontalDivider(color = palette.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = AppStrings.tr("Speed threshold", "Próg prędkości GPS"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary,
+                        )
+                        Text(
+                            text = "≥ ${WeatherFormatters.formatWind(autoHighwaySpeedKmh, units)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentSky,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        MockWeatherRepository.AUTO_HIGHWAY_SPEED_OPTIONS.forEach { spdKmh ->
+                            val selected = spdKmh == autoHighwaySpeedKmh
+                            val chipLabel = if (units == UnitSystem.IMPERIAL) {
+                                "${Math.round(spdKmh * 0.621371)}"
+                            } else {
+                                "$spdKmh"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) palette.accentBlue else palette.cardBg)
+                                    .clickable { onSelectAutoHighwaySpeedKmh(spdKmh) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = chipLabel,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) Color.White else palette.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleAutoHighwayNight(!autoHighwayNightEnabled) },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = AppStrings.tr(
+                                "Also activate automatically at night",
+                                "Włączaj też automatycznie po zmroku",
+                            ),
+                            fontSize = 12.sp,
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = autoHighwayNightEnabled,
+                            onCheckedChange = onToggleAutoHighwayNight,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = palette.accentBlue,
+                                uncheckedThumbColor = palette.textSecondary,
+                                uncheckedTrackColor = palette.cardBg,
+                            ),
+                        )
+                    }
+                }
             }
 
             // Android Auto Cielo Dynamic Wallpaper Colors (Material 3 / Android 12+)

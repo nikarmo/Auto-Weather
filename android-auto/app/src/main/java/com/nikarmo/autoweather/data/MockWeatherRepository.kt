@@ -46,10 +46,14 @@ object MockWeatherRepository {
     private const val KEY_WIDGET_OPACITY = "widget_opacity_percent"
     private const val KEY_MORNING_FROST_ALERT = "morning_frost_alert_enabled"
     private const val KEY_MORNING_FROST_HOUR = "morning_frost_alert_hour"
+    private const val KEY_AUTO_HIGHWAY_HUD = "auto_highway_hud_enabled"
+    private const val KEY_AUTO_HIGHWAY_SPEED_KMH = "auto_highway_speed_kmh"
+    private const val KEY_AUTO_HIGHWAY_NIGHT = "auto_highway_night_enabled"
     const val CURRENT_LOCATION_ID = "current-location"
     val GPS_REFRESH_INTERVAL_OPTIONS = listOf(0, 5, 10, 15, 30)
     val WIDGET_OPACITY_OPTIONS = listOf(100, 85, 65, 45, 25)
     val MORNING_FROST_HOUR_OPTIONS = listOf(5, 6, 7, 8)
+    val AUTO_HIGHWAY_SPEED_OPTIONS = listOf(70, 80, 90, 100, 110, 120)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var prefs: SharedPreferences? = null
@@ -435,6 +439,24 @@ object MockWeatherRepository {
     private val _morningFrostAlertHour = MutableStateFlow(6)
     val morningFrostAlertHour: StateFlow<Int> = _morningFrostAlertHour.asStateFlow()
 
+    private val _autoHighwayHudEnabled = MutableStateFlow(false)
+    val autoHighwayHudEnabled: StateFlow<Boolean> = _autoHighwayHudEnabled.asStateFlow()
+
+    private val _autoHighwaySpeedKmh = MutableStateFlow(90)
+    val autoHighwaySpeedKmh: StateFlow<Int> = _autoHighwaySpeedKmh.asStateFlow()
+
+    private val _autoHighwayNightEnabled = MutableStateFlow(true)
+    val autoHighwayNightEnabled: StateFlow<Boolean> = _autoHighwayNightEnabled.asStateFlow()
+
+    @Volatile
+    private var autoSwitchedToHighwayHud: Boolean = false
+
+    @Volatile
+    private var manualHudOverrideUntilMs: Long = 0L
+
+    @Volatile
+    private var lowSpeedSinceMs: Long = 0L
+
     private val lastInDriveAlertByKey = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val IN_DRIVE_ALERT_COOLDOWN_MS = 25L * 60L * 1000L
 
@@ -484,6 +506,10 @@ object MockWeatherRepository {
             _morningFrostAlertEnabled.value = sp.getBoolean(KEY_MORNING_FROST_ALERT, true)
             val savedFrostHour = sp.getInt(KEY_MORNING_FROST_HOUR, 6)
             _morningFrostAlertHour.value = if (savedFrostHour in MORNING_FROST_HOUR_OPTIONS) savedFrostHour else 6
+            _autoHighwayHudEnabled.value = sp.getBoolean(KEY_AUTO_HIGHWAY_HUD, false)
+            val savedHighwaySpeed = sp.getInt(KEY_AUTO_HIGHWAY_SPEED_KMH, 90)
+            _autoHighwaySpeedKmh.value = if (savedHighwaySpeed in AUTO_HIGHWAY_SPEED_OPTIONS) savedHighwaySpeed else 90
+            _autoHighwayNightEnabled.value = sp.getBoolean(KEY_AUTO_HIGHWAY_NIGHT, true)
 
             restoreSavedPlaces(sp)
             // Instant startup: hydrate saved cities from the local weather snapshot cache
@@ -552,6 +578,69 @@ object MockWeatherRepository {
             _morningFrostAlertHour.value = safe
             prefs?.edit()?.putInt(KEY_MORNING_FROST_HOUR, safe)?.apply()
             notifyListeners()
+        }
+    }
+
+    fun setAutoHighwayHudEnabled(enabled: Boolean) {
+        if (_autoHighwayHudEnabled.value != enabled) {
+            _autoHighwayHudEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_AUTO_HIGHWAY_HUD, enabled)?.apply()
+            if (!enabled) {
+                autoSwitchedToHighwayHud = false
+                lowSpeedSinceMs = 0L
+            }
+            notifyListeners()
+        }
+    }
+
+    fun setAutoHighwaySpeedKmh(speedKmh: Int) {
+        val safe = if (speedKmh in AUTO_HIGHWAY_SPEED_OPTIONS) speedKmh else 90
+        if (_autoHighwaySpeedKmh.value != safe) {
+            _autoHighwaySpeedKmh.value = safe
+            prefs?.edit()?.putInt(KEY_AUTO_HIGHWAY_SPEED_KMH, safe)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun setAutoHighwayNightEnabled(enabled: Boolean) {
+        if (_autoHighwayNightEnabled.value != enabled) {
+            _autoHighwayNightEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_AUTO_HIGHWAY_NIGHT, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    private fun evaluateAutoHighwayHud(speedKmh: Float?, nowMs: Long) {
+        if (!_autoHighwayHudEnabled.value) return
+        if (nowMs < manualHudOverrideUntilMs) return
+
+        val threshold = _autoHighwaySpeedKmh.value.toFloat()
+        val exitThreshold = (threshold - 20f).coerceAtLeast(35f)
+        val isNightActive = _autoHighwayNightEnabled.value && !_selectedCity.value.isDay
+        val curSpeed = speedKmh?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+
+        val shouldActivate = curSpeed >= threshold || (isNightActive && curSpeed >= 15f)
+        val currentMode = _canvasMode.value
+
+        if (shouldActivate) {
+            lowSpeedSinceMs = 0L
+            if (currentMode == CarCanvasMode.ONE_UI_DASHBOARD) {
+                autoSwitchedToHighwayHud = true
+                setCanvasModeInternal(CarCanvasMode.HIGHWAY_HUD, triggerRefresh = false, fromAuto = true)
+            }
+        } else if (autoSwitchedToHighwayHud && currentMode == CarCanvasMode.HIGHWAY_HUD) {
+            val belowExit = curSpeed < exitThreshold && !isNightActive
+            if (belowExit) {
+                if (lowSpeedSinceMs == 0L) {
+                    lowSpeedSinceMs = nowMs
+                } else if (nowMs - lowSpeedSinceMs >= 15_000L) {
+                    autoSwitchedToHighwayHud = false
+                    lowSpeedSinceMs = 0L
+                    setCanvasModeInternal(CarCanvasMode.ONE_UI_DASHBOARD, triggerRefresh = false, fromAuto = true)
+                }
+            } else {
+                lowSpeedSinceMs = 0L
+            }
         }
     }
 
@@ -851,6 +940,7 @@ object MockWeatherRepository {
                 _vehicleSpeedKmh.value = speedKmh
             }
             val now = System.currentTimeMillis()
+            evaluateAutoHighwayHud(speedKmh, now)
             val mode = _canvasMode.value
             if (headingChanged &&
                 (mode == CarCanvasMode.RAIN_RADAR ||
@@ -1774,7 +1864,25 @@ object MockWeatherRepository {
     }
 
     fun setCanvasMode(mode: CarCanvasMode, triggerRefresh: Boolean = true) {
-        val changed = _canvasMode.value != mode
+        setCanvasModeInternal(mode, triggerRefresh = triggerRefresh, fromAuto = false)
+    }
+
+    private fun setCanvasModeInternal(
+        mode: CarCanvasMode,
+        triggerRefresh: Boolean,
+        fromAuto: Boolean,
+    ) {
+        val prev = _canvasMode.value
+        val changed = prev != mode
+        if (!fromAuto && changed) {
+            if (prev == CarCanvasMode.HIGHWAY_HUD && mode != CarCanvasMode.HIGHWAY_HUD) {
+                autoSwitchedToHighwayHud = false
+                manualHudOverrideUntilMs = System.currentTimeMillis() + 5L * 60L * 1000L
+            } else if (mode == CarCanvasMode.HIGHWAY_HUD) {
+                autoSwitchedToHighwayHud = false
+                manualHudOverrideUntilMs = 0L
+            }
+        }
         if (changed) {
             _canvasMode.value = mode
             notifyListeners()

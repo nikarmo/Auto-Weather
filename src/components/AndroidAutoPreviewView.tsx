@@ -532,6 +532,51 @@ export function AndroidAutoPreviewView({
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
+  const [autoHighwayEnabled, setAutoHighwayEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aa_auto_highway_enabled') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [autoHighwaySpeedKmh, setAutoHighwaySpeedKmh] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('aa_auto_highway_speed_kmh'));
+      return [70, 80, 90, 100, 110, 120].includes(saved) ? saved : 90;
+    } catch {
+      return 90;
+    }
+  });
+  const [simSpeedKmh, setSimSpeedKmh] = useState<number>(60);
+  const autoHudTriggeredRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('aa_auto_highway_enabled', autoHighwayEnabled ? '1' : '0');
+      localStorage.setItem('aa_auto_highway_speed_kmh', String(autoHighwaySpeedKmh));
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoHighwayEnabled, autoHighwaySpeedKmh]);
+
+  useEffect(() => {
+    if (!autoHighwayEnabled) {
+      autoHudTriggeredRef.current = false;
+      return;
+    }
+    const exitThreshold = Math.max(35, autoHighwaySpeedKmh - 20);
+    if (simSpeedKmh >= autoHighwaySpeedKmh && canvasMode === 'oneui') {
+      autoHudTriggeredRef.current = true;
+      setCanvasMode('highway-hud');
+    } else if (
+      autoHudTriggeredRef.current &&
+      simSpeedKmh < exitThreshold &&
+      canvasMode === 'highway-hud'
+    ) {
+      autoHudTriggeredRef.current = false;
+      setCanvasMode('oneui');
+    }
+  }, [autoHighwayEnabled, autoHighwaySpeedKmh, simSpeedKmh, canvasMode]);
   const [layoutMode, setLayoutMode] = useState<AALayoutMode>('fullscreen');
   const [screenPreset, setScreenPreset] = useState<AAScreenPreset>('1024x600');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
@@ -962,6 +1007,78 @@ export function AndroidAutoPreviewView({
               );
             })}
           </div>
+        </div>
+
+        {/* Auto Highway HUD Speed Threshold Bar (mirrors Phone Settings) */}
+        <div className="w-full pt-3 mt-1 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAutoHighwayEnabled((v) => !v)}
+              className={`min-h-[36px] px-3 py-1.5 rounded-[12px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                autoHighwayEnabled
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.12]'
+              }`}
+            >
+              <Route className="w-3.5 h-3.5" />
+              <span>
+                {tr('Auto Highway HUD', 'Auto-tryb Autostrada')}:{' '}
+                {autoHighwayEnabled ? tr('ON', 'WŁ') : tr('OFF', 'WYŁ')}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+              <span className="px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {tr('Threshold', 'Próg')}:
+              </span>
+              {[70, 80, 90, 100, 110, 120].map((spd) => {
+                const active = autoHighwaySpeedKmh === spd;
+                const lbl =
+                  units === 'imperial' ? `${Math.round(spd * 0.621371)} mph` : `${spd}`;
+                return (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => setAutoHighwaySpeedKmh(spd)}
+                    className={`min-h-[30px] px-2.5 rounded-[8px] text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+              {units === 'metric' && (
+                <span className="pr-2 pl-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  km/h
+                </span>
+              )}
+            </div>
+          </div>
+
+          {autoHighwayEnabled && (
+            <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <span className="whitespace-nowrap">
+                {tr('Test GPS speed', 'Test prędkości')}:{' '}
+                <strong className="font-mono text-sky-600 dark:text-sky-400">
+                  {formatSpeed(simSpeedKmh, units)}
+                </strong>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={140}
+                step={5}
+                value={simSpeedKmh}
+                onChange={(e) => setSimSpeedKmh(Number(e.target.value))}
+                aria-label={tr('Simulated GPS speed', 'Symulowana prędkość GPS')}
+                className="w-28 accent-blue-600 cursor-pointer"
+              />
+            </div>
+          )}
         </div>
       </section>
 
@@ -2554,9 +2671,18 @@ function drawHero(
     if (!aq) return;
     const dotColors = ['#4ADE80', '#4ADE80', '#FACC15', '#FB923C', '#F87171', '#C084FC'];
     const dotColor = dotColors[Math.max(0, Math.min(5, aq.level))] ?? '#4ADE80';
-    const recirculate = aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55;
-    const labelText = recirculate
+    const smogRecirc = aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55;
+    const pollenRecirc = !smogRecirc && (aq.pollenLevel ?? 0) >= 3;
+    const recirculate = smogRecirc || pollenRecirc;
+    const dominantPollen = aq.dominantPollenPl
+      ? tr(aq.dominantPollenEn || '', aq.dominantPollenPl)
+      : '';
+    const labelText = smogRecirc
       ? `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)} · ${tr('Recirculate', 'Obieg zamk.')}`
+      : pollenRecirc
+      ? `${tr('Pollen', 'Pyłki')}: ${dominantPollen || tr('High', 'Wysokie')} · ${tr('Recirculate', 'Obieg zamk.')}`
+      : (aq.pollenLevel ?? 0) >= 2 && dominantPollen
+      ? `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)} · ${tr('Pollen', 'Pyłki')}: ${dominantPollen}`
       : `${tr('Air', 'Powietrze')}: ${tr(aq.labelEn, aq.labelPl)}`;
     const pmPart = aq.pm25 != null ? `PM2.5 ${Math.round(aq.pm25)}` : null;
     const metaText =

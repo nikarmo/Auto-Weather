@@ -133,6 +133,12 @@ data class AirQualityInfo(
     val pm10: Double? = null,
     val source: String = "Open-Meteo",
     val stationName: String = "",
+    val pollenLevel: Int? = null, // 0=None, 1=Low, 2=Moderate, 3=High, 4=Very High
+    val pollenLabelPl: String = "",
+    val pollenLabelEn: String = "",
+    val dominantPollenPl: String = "",
+    val dominantPollenEn: String = "",
+    val dominantPollenGrains: Int? = null,
 )
 
 data class InDriveSafetyAlert(

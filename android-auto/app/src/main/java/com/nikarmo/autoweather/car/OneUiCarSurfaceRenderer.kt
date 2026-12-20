@@ -2003,11 +2003,16 @@ class OneUiCarSurfaceRenderer(
     ) {
         val totalW = (rightX - leftX).coerceAtLeast(60f)
         val dotColor = airQualityDotColor(aq.level)
-        val recirculate = AppStrings.isSmogRecirculationRecommended(aq)
-        val labelText = if (recirculate) {
-            "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)} · ${AppStrings.tr("Recirculate", "Obieg zamk.")}"
-        } else {
-            "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
+        val smogRecirc = AppStrings.isSmogRecirculationRecommended(aq)
+        val pollenRecirc = !smogRecirc && AppStrings.isPollenRecirculationRecommended(aq)
+        val recirculate = smogRecirc || pollenRecirc
+        val pollenLvl = aq.pollenLevel ?: 0
+        val dominantPollen = AppStrings.tr(aq.dominantPollenEn, aq.dominantPollenPl)
+        val labelText = when {
+            smogRecirc -> "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)} · ${AppStrings.tr("Recirculate", "Obieg zamk.")}"
+            pollenRecirc -> "${AppStrings.tr("Pollen", "Pyłki")}: ${dominantPollen.ifEmpty { AppStrings.tr("High", "Wysokie") }} · ${AppStrings.tr("Recirculate", "Obieg zamk.")}"
+            pollenLvl >= 2 && dominantPollen.isNotEmpty() -> "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)} · ${AppStrings.tr("Pollen", "Pyłki")}: $dominantPollen"
+            else -> "${AppStrings.tr("Air", "Powietrze")}: ${AppStrings.tr(aq.labelEn, aq.labelPl)}"
         }
         val pmVal = aq.pm25
         val pmPart = if (pmVal != null) "PM2.5 ${Math.round(pmVal)}" else null

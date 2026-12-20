@@ -284,36 +284,78 @@ export function DashboardView({
             </div>
 
             {city.airQuality && (
-              <div className="flex items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      city.airQuality.level <= 1
-                        ? 'bg-emerald-400'
-                        : city.airQuality.level === 2
-                        ? 'bg-yellow-400'
-                        : city.airQuality.level === 3
-                        ? 'bg-orange-400'
-                        : city.airQuality.level === 4
-                        ? 'bg-red-400'
-                        : 'bg-purple-400'
-                    }`}
-                  />
-                  <span className="truncate">
-                    {tr('Air', 'Powietrze')}: {tr(city.airQuality.labelEn, city.airQuality.labelPl)}
-                  </span>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        city.airQuality.level <= 1
+                          ? 'bg-emerald-400'
+                          : city.airQuality.level === 2
+                          ? 'bg-yellow-400'
+                          : city.airQuality.level === 3
+                          ? 'bg-orange-400'
+                          : city.airQuality.level === 4
+                          ? 'bg-red-400'
+                          : 'bg-purple-400'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {tr('Air', 'Powietrze')}: {tr(city.airQuality.labelEn, city.airQuality.labelPl)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-sky-100/80 tabular-nums shrink-0">
+                    {city.airQuality.source === 'GIOŚ'
+                      ? city.airQuality.pm25 != null
+                        ? `GIOŚ · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                        : 'GIOŚ'
+                      : city.airQuality.eaqi != null && city.airQuality.pm25 != null
+                      ? `AQI ${city.airQuality.eaqi} · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
+                      : city.airQuality.eaqi != null
+                      ? `AQI ${city.airQuality.eaqi}`
+                      : city.airQuality.source}
+                  </div>
                 </div>
-                <div className="text-[11px] text-sky-100/80 tabular-nums shrink-0">
-                  {city.airQuality.source === 'GIOŚ'
-                    ? city.airQuality.pm25 != null
-                      ? `GIOŚ · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
-                      : 'GIOŚ'
-                    : city.airQuality.eaqi != null && city.airQuality.pm25 != null
-                    ? `AQI ${city.airQuality.eaqi} · PM2.5 ${Math.round(city.airQuality.pm25)} µg/m³`
-                    : city.airQuality.eaqi != null
-                    ? `AQI ${city.airQuality.eaqi}`
-                    : city.airQuality.source}
-                </div>
+
+                {city.airQuality.pollenLevel != null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <div
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium min-w-0 ${
+                        city.airQuality.pollenLevel >= 3 ? 'text-amber-200' : 'text-sky-50/90'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          city.airQuality.pollenLevel <= 1
+                            ? 'bg-emerald-400'
+                            : city.airQuality.pollenLevel === 2
+                            ? 'bg-yellow-400'
+                            : city.airQuality.pollenLevel === 3
+                            ? 'bg-orange-400'
+                            : 'bg-red-400'
+                        }`}
+                      />
+                      <span className="truncate">
+                        {tr('Pollen', 'Pyłki')}:{' '}
+                        {tr(
+                          city.airQuality.pollenLabelEn || 'Low',
+                          city.airQuality.pollenLabelPl || 'Niskie'
+                        )}
+                      </span>
+                    </div>
+                    {(city.airQuality.dominantPollenPl || city.airQuality.dominantPollenGrains != null) && (
+                      <div className="text-[11px] text-sky-100/80 tabular-nums shrink-0">
+                        {city.airQuality.dominantPollenPl
+                          ? `${tr(city.airQuality.dominantPollenEn || '', city.airQuality.dominantPollenPl)}${
+                              city.airQuality.dominantPollenGrains
+                                ? ` · ${city.airQuality.dominantPollenGrains}/m³`
+                                : ''
+                            }`
+                          : `${city.airQuality.dominantPollenGrains ?? 0}/m³`}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -321,12 +363,17 @@ export function DashboardView({
               const aq = city.airQuality;
               const isSmog =
                 aq != null && (aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55);
+              const isHighPollen = !isSmog && aq != null && (aq.pollenLevel ?? 0) >= 3;
+              const pollenName =
+                aq && aq.dominantPollenPl
+                  ? tr(aq.dominantPollenEn || 'pollen', aq.dominantPollenPl)
+                  : tr('pollen', 'pyłki');
               const spread = current.tempC - current.dewPointC;
               const highFog =
                 (current.tempC <= 1 && (current.humidity >= 85 || spread <= 2)) ||
                 spread <= 2 ||
                 (current.humidity >= 88 && current.tempC <= 14);
-              if (!isSmog && !highFog) return null;
+              if (!isSmog && !isHighPollen && !highFog) return null;
 
               const cabinText =
                 isSmog && highFog
@@ -338,6 +385,16 @@ export function DashboardView({
                   ? tr(
                       'Recirculate air · Poor air quality (smog) — switch cabin to recirculation mode',
                       'Obieg zamknięty · Słabe powietrze (smog) — włącz obieg zamknięty w kabinie'
+                    )
+                  : isHighPollen && highFog
+                  ? tr(
+                      `Recirculate + A/C · High pollen (${pollenName}) & fogging — use cabin filter with A/C`,
+                      `Obieg zamk. + A/C · Wysokie pylenie (${pollenName}) i parowanie — włącz obieg zamknięty z A/C`
+                    )
+                  : isHighPollen
+                  ? tr(
+                      `Recirculate · pollen · High ${pollenName} pollen — enable cabin recirculation / allergen filter`,
+                      `Obieg zamk. · pyłki · Wysokie pylenie (${pollenName}) — włącz obieg zamknięty i filtr kabinowy`
                     )
                   : current.tempC <= 1
                   ? tr(
@@ -353,7 +410,7 @@ export function DashboardView({
                 <div className="flex items-center gap-2 rounded-xl bg-slate-950/25 px-3 py-2 text-xs font-medium text-amber-200 leading-snug">
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      isSmog ? 'bg-orange-400' : 'bg-amber-300'
+                      isSmog || isHighPollen ? 'bg-orange-400' : 'bg-amber-300'
                     }`}
                   />
                   <span>{cabinText}</span>

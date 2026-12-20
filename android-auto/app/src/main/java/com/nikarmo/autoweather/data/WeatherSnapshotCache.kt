@@ -217,6 +217,12 @@ object WeatherSnapshotCache {
                     if (aq.pm10 != null) put("pm10", aq.pm10)
                     put("source", aq.source)
                     put("stationName", aq.stationName)
+                    if (aq.pollenLevel != null) put("pollenLevel", aq.pollenLevel)
+                    if (aq.pollenLabelPl.isNotEmpty()) put("pollenLabelPl", aq.pollenLabelPl)
+                    if (aq.pollenLabelEn.isNotEmpty()) put("pollenLabelEn", aq.pollenLabelEn)
+                    if (aq.dominantPollenPl.isNotEmpty()) put("dominantPollenPl", aq.dominantPollenPl)
+                    if (aq.dominantPollenEn.isNotEmpty()) put("dominantPollenEn", aq.dominantPollenEn)
+                    if (aq.dominantPollenGrains != null) put("dominantPollenGrains", aq.dominantPollenGrains)
                 }
             )
         }
@@ -352,6 +358,12 @@ object WeatherSnapshotCache {
                     pm10 = if (aqObj.has("pm10")) aqObj.optDouble("pm10") else null,
                     source = aqObj.optString("source", "Open-Meteo"),
                     stationName = aqObj.optString("stationName", ""),
+                    pollenLevel = if (aqObj.has("pollenLevel")) aqObj.optInt("pollenLevel") else null,
+                    pollenLabelPl = aqObj.optString("pollenLabelPl", ""),
+                    pollenLabelEn = aqObj.optString("pollenLabelEn", ""),
+                    dominantPollenPl = aqObj.optString("dominantPollenPl", ""),
+                    dominantPollenEn = aqObj.optString("dominantPollenEn", ""),
+                    dominantPollenGrains = if (aqObj.has("dominantPollenGrains")) aqObj.optInt("dominantPollenGrains") else null,
                 )
             } else {
                 null

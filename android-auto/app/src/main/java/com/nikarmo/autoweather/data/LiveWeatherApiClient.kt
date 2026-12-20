@@ -847,14 +847,84 @@ object LiveWeatherApiClient {
         return cachedGiosStations
     }
 
+    private data class PollenSummary(
+        val level: Int,
+        val labelPl: String,
+        val labelEn: String,
+        val dominantPl: String,
+        val dominantEn: String,
+        val grains: Int,
+    )
+
+    private fun evaluatePollenSummary(cur: JSONObject): PollenSummary? {
+        data class PollenSpec(
+            val key: String,
+            val pl: String,
+            val en: String,
+            val low: Double,
+            val mod: Double,
+            val high: Double,
+            val veryHigh: Double,
+        )
+        val specs = listOf(
+            PollenSpec("birch_pollen", "Brzoza", "Birch", 5.0, 20.0, 60.0, 150.0),
+            PollenSpec("grass_pollen", "Trawy", "Grass", 2.0, 8.0, 20.0, 50.0),
+            PollenSpec("alder_pollen", "Olcha", "Alder", 5.0, 20.0, 60.0, 150.0),
+            PollenSpec("mugwort_pollen", "Bylica", "Mugwort", 2.0, 8.0, 20.0, 50.0),
+            PollenSpec("ragweed_pollen", "Ambrozja", "Ragweed", 2.0, 8.0, 20.0, 50.0),
+        )
+        var anyValid = false
+        var bestLevel = 0
+        var bestGrains = 0
+        var bestPl = ""
+        var bestEn = ""
+        for (spec in specs) {
+            if (!cur.has(spec.key) || cur.isNull(spec.key)) continue
+            val v = cur.optDouble(spec.key, Double.NaN)
+            if (v.isNaN() || v < 0.0) continue
+            anyValid = true
+            val lvl = when {
+                v >= spec.veryHigh -> 4
+                v >= spec.high -> 3
+                v >= spec.mod -> 2
+                v >= spec.low -> 1
+                else -> 0
+            }
+            val rounded = v.roundToInt()
+            if (lvl > bestLevel || (lvl == bestLevel && rounded > bestGrains)) {
+                bestLevel = lvl
+                bestGrains = rounded
+                bestPl = spec.pl
+                bestEn = spec.en
+            }
+        }
+        if (!anyValid) return null
+        val (lblPl, lblEn) = when (bestLevel) {
+            0 -> "Brak" to "None"
+            1 -> "Niskie" to "Low"
+            2 -> "Umiarkowane" to "Moderate"
+            3 -> "Wysokie" to "High"
+            else -> "Bardzo wysokie" to "Very High"
+        }
+        return PollenSummary(
+            level = bestLevel,
+            labelPl = lblPl,
+            labelEn = lblEn,
+            dominantPl = if (bestLevel > 0) bestPl else "",
+            dominantEn = if (bestLevel > 0) bestEn else "",
+            grains = bestGrains,
+        )
+    }
+
     private fun fetchAirQualityForLocation(lat: Double, lng: Double): AirQualityInfo? {
         var eaqi: Int? = null
         var pm25: Double? = null
         var pm10: Double? = null
+        var pollen: PollenSummary? = null
 
         val omUrl = String.format(
             Locale.US,
-            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f&current=european_aqi,pm2_5,pm10",
+            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f&current=european_aqi,pm2_5,pm10,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen",
             lat,
             lng,
         )
@@ -869,6 +939,7 @@ object LiveWeatherApiClient {
                     if (!rawEaqi.isNaN() && rawEaqi >= 0.0) eaqi = rawEaqi.roundToInt()
                     if (!rawPm25.isNaN() && rawPm25 >= 0.0) pm25 = (rawPm25 * 10.0).roundToInt() / 10.0
                     if (!rawPm10.isNaN() && rawPm10 >= 0.0) pm10 = (rawPm10 * 10.0).roundToInt() / 10.0
+                    pollen = evaluatePollenSummary(cur)
                 }
             }
         }
@@ -908,6 +979,12 @@ object LiveWeatherApiClient {
                     pm10 = pm10,
                     source = "GIOŚ",
                     stationName = giosMatch.second,
+                    pollenLevel = pollen?.level,
+                    pollenLabelPl = pollen?.labelPl.orEmpty(),
+                    pollenLabelEn = pollen?.labelEn.orEmpty(),
+                    dominantPollenPl = pollen?.dominantPl.orEmpty(),
+                    dominantPollenEn = pollen?.dominantEn.orEmpty(),
+                    dominantPollenGrains = pollen?.grains,
                 )
             }
         }
@@ -923,6 +1000,12 @@ object LiveWeatherApiClient {
             pm25 = pm25,
             pm10 = pm10,
             source = "Open-Meteo",
+            pollenLevel = pollen?.level,
+            pollenLabelPl = pollen?.labelPl.orEmpty(),
+            pollenLabelEn = pollen?.labelEn.orEmpty(),
+            dominantPollenPl = pollen?.dominantPl.orEmpty(),
+            dominantPollenEn = pollen?.dominantEn.orEmpty(),
+            dominantPollenGrains = pollen?.grains,
         )
     }
 

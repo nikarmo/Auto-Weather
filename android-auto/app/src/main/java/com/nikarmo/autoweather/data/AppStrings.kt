@@ -760,12 +760,24 @@ object AppStrings {
         return aq.level >= 3 || (aq.pm25 ?: 0.0) >= 35.0 || (aq.pm10 ?: 0.0) >= 55.0
     }
 
+    fun isPollenRecirculationRecommended(aq: AirQualityInfo?): Boolean {
+        if (aq == null) return false
+        return (aq.pollenLevel ?: 0) >= 3
+    }
+
     /**
-     * Combines GIOŚ / AQI particulate readings with dew-point fogging risk to recommend
-     * cabin recirculation (during smog) and/or windshield A/C dehumidifying.
+     * Combines GIOŚ / AQI particulate readings, live pollen levels, and dew-point fogging risk
+     * to recommend cabin recirculation (during smog or high pollen) and/or windshield A/C dehumidifying.
      */
     fun computeCabinAirAdvice(city: WeatherCityData): CabinAirAdvice {
-        val isSmog = isSmogRecirculationRecommended(city.airQuality)
+        val aq = city.airQuality
+        val isSmog = isSmogRecirculationRecommended(aq)
+        val isHighPollen = !isSmog && isPollenRecirculationRecommended(aq)
+        val pollenName = if (aq != null && aq.dominantPollenPl.isNotEmpty()) {
+            tr(aq.dominantPollenEn, aq.dominantPollenPl)
+        } else {
+            tr("pollen", "pyłki")
+        }
         val spread = city.tempC - city.dewPointC
         val highFog = (city.tempC <= 1 && (city.humidity >= 85 || spread <= 2)) ||
             spread <= 2 ||
@@ -788,6 +800,26 @@ object AppStrings {
                 detailText = tr(
                     "Poor air quality (smog) — switch cabin to recirculation mode",
                     "Słabe powietrze (smog) — włącz obieg zamknięty w kabinie",
+                ),
+                isSmogRecirculate = true,
+                isDefogAc = false,
+                highPriority = true,
+            )
+            isHighPollen && highFog -> CabinAirAdvice(
+                shortTag = tr("Recirculate + A/C", "Obieg zamk. + A/C"),
+                detailText = tr(
+                    "High pollen ($pollenName) & fogging — use cabin filter recirculation with A/C",
+                    "Wysokie pylenie ($pollenName) i parowanie — włącz obieg zamknięty z A/C",
+                ),
+                isSmogRecirculate = true,
+                isDefogAc = true,
+                highPriority = true,
+            )
+            isHighPollen -> CabinAirAdvice(
+                shortTag = tr("Recirculate · pollen", "Obieg zamk. · pyłki"),
+                detailText = tr(
+                    "High $pollenName pollen — enable cabin recirculation / allergen filter",
+                    "Wysokie pylenie ($pollenName) — włącz obieg zamknięty i filtr kabinowy",
                 ),
                 isSmogRecirculate = true,
                 isDefogAc = false,

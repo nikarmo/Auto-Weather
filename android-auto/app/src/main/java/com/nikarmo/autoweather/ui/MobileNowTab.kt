@@ -393,6 +393,63 @@ fun MobileNowTab(
                                 maxLines = 1,
                             )
                         }
+
+                        val pollenLevel = aq.pollenLevel
+                        if (pollenLevel != null) {
+                            val pollenDot = when (pollenLevel) {
+                                0, 1 -> Color(0xFF4ADE80)
+                                2 -> Color(0xFFFACC15)
+                                3 -> Color(0xFFFB923C)
+                                else -> Color(0xFFF87171)
+                            }
+                            val pollenLabel = AppStrings.tr(
+                                aq.pollenLabelEn.ifEmpty { "Low" },
+                                aq.pollenLabelPl.ifEmpty { "Niskie" },
+                            )
+                            val dominant = AppStrings.tr(aq.dominantPollenEn, aq.dominantPollenPl)
+                            val grains = aq.dominantPollenGrains
+                            val pollenMeta = when {
+                                dominant.isNotEmpty() && grains != null && grains > 0 -> "$dominant · $grains/m³"
+                                dominant.isNotEmpty() -> dominant
+                                grains != null -> "$grains/m³"
+                                else -> ""
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(pollenDot),
+                                    )
+                                    Text(
+                                        text = "${AppStrings.tr("Pollen", "Pyłki")}: $pollenLabel",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (pollenLevel >= 3) Color(0xFFFDE68A) else Color(0xE6FFFFFF),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (pollenMeta.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = pollenMeta,
+                                        fontSize = 11.sp,
+                                        color = Color(0xCCE0F2FE),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     val cabinAdvice = AppStrings.computeCabinAirAdvice(city)

@@ -149,6 +149,12 @@ export interface AirQualityInfo {
   pm10?: number | null;
   source: 'GIOŚ' | 'Open-Meteo';
   stationName?: string;
+  pollenLevel?: 0 | 1 | 2 | 3 | 4 | null;
+  pollenLabelPl?: string;
+  pollenLabelEn?: string;
+  dominantPollenPl?: string;
+  dominantPollenEn?: string;
+  dominantPollenGrains?: number | null;
 }
 
 export interface WeatherCityData {
