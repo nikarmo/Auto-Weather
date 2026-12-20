@@ -932,7 +932,7 @@ fun MobilePlacesTab(
                             color = palette.textSecondary,
                         )
                         Text(
-                            text = "≥ ${WeatherFormatters.formatWind(autoHighwaySpeedKmh, units)}",
+                            text = "≥ ${WeatherFormatters.formatSpeed(autoHighwaySpeedKmh, units)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.accentSky,
