@@ -606,6 +606,9 @@ function normalizeOpenMeteo(
   const hrPressure = (hr as { pressure_msl?: number[] }).pressure_msl;
   const prevPIdx = Math.max(0, startHrIdx - 3);
   const prevPressure = Number(hrPressure?.[prevPIdx] ?? pressureHpa);
+  const pressureDelta3h = Number.isFinite(prevPressure)
+    ? Math.round((pressureHpa - prevPressure) * 10) / 10
+    : 0;
   const pressureTrend = derivePressureTrend(pressureHpa, prevPressure);
   const sunriseTime = typeof dy.sunrise?.[0] === 'string' && dy.sunrise[0].length >= 16 ? dy.sunrise[0].slice(11, 16) : '';
   const sunsetTime = typeof dy.sunset?.[0] === 'string' && dy.sunset[0].length >= 16 ? dy.sunset[0].slice(11, 16) : '';
@@ -642,6 +645,7 @@ function normalizeOpenMeteo(
       visibilityKm,
       pressureHpa,
       pressureTrend,
+      pressureDelta3h,
       uvIndex,
       rainRateMmH: currentRainMmH,
       rainSummaryHeadline: headline,

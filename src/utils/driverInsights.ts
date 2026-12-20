@@ -268,3 +268,193 @@ export function computeStormHailAdvice(city: WeatherCityData): StormHailAdvice |
 
   return null;
 }
+
+export interface DriverBiometAdvice {
+  /** 0 = Favorable / Korzystny, 1 = Moderate / Obojętny, 2 = Unfavorable / Niekorzystny (Fatigue Risk) */
+  level: 0 | 1 | 2;
+  /** 15..100 driver alertness & biomet comfort index */
+  score: number;
+  statusLabel: string;
+  headline: string;
+  shortTag: string;
+  factorsText: string;
+  advice: string;
+  spokenText: string;
+}
+
+/**
+ * Biomet & Driver Fatigue index combining barometric pressure drops, cabin heat stress,
+ * muggy dew point / humidity, foehn/strong wind gusts, and storm/night driving load.
+ */
+export function computeDriverBiometAdvice(
+  city: WeatherCityData,
+  units: UnitSystem
+): DriverBiometAdvice {
+  const c = city.current;
+  let penalty = 0;
+  const factors: string[] = [];
+
+  const delta3h = typeof c.pressureDelta3h === 'number' && Number.isFinite(c.pressureDelta3h)
+    ? c.pressureDelta3h
+    : c.pressureTrend === 'Falling'
+    ? -2.0
+    : c.pressureTrend === 'Rising'
+    ? 1.5
+    : 0;
+
+  if (delta3h <= -3.0) {
+    penalty += 34;
+    factors.push(
+      tr(
+        `Sharp drop ${delta3h.toFixed(1)} hPa/3h`,
+        `Gwałtowny spadek ${delta3h.toFixed(1)} hPa/3h`
+      )
+    );
+  } else if (delta3h <= -1.6 || c.pressureTrend === 'Falling') {
+    penalty += 18;
+    factors.push(
+      delta3h <= -1.0
+        ? tr(`Falling ${delta3h.toFixed(1)} hPa/3h`, `Spadek ${delta3h.toFixed(1)} hPa/3h`)
+        : tr('Falling pressure', 'Spadające ciśnienie')
+    );
+  } else if (delta3h >= 3.5) {
+    penalty += 12;
+    factors.push(tr(`Rapid rise +${delta3h.toFixed(1)} hPa/3h`, `Nagły wzrost +${delta3h.toFixed(1)} hPa/3h`));
+  }
+
+  if (c.pressureHpa < 996) {
+    penalty += 12;
+    factors.push(tr(`Low pressure ${c.pressureHpa} hPa`, `Niskie ciśnienie ${c.pressureHpa} hPa`));
+  }
+
+  const heatStress = c.tempC >= 30 || c.feelsLikeC >= 32;
+  const warmStress = !heatStress && (c.tempC >= 26 || c.feelsLikeC >= 28);
+  if (heatStress) {
+    penalty += 30;
+    factors.push(tr(`Heat ${formatTemp(c.tempC, units)}`, `Upał ${formatTemp(c.tempC, units)}`));
+  } else if (warmStress) {
+    penalty += 14;
+    factors.push(tr(`Warm cabin ${formatTemp(c.tempC, units)}`, `Ciepło ${formatTemp(c.tempC, units)}`));
+  } else if (c.tempC <= -10) {
+    penalty += 12;
+    factors.push(tr(`Bitter cold ${formatTemp(c.tempC, units)}`, `Silny mróz ${formatTemp(c.tempC, units)}`));
+  }
+
+  const muggy = c.dewPointC >= 18 || (c.tempC >= 23 && c.humidity >= 72);
+  const mildMuggy = !muggy && c.dewPointC >= 15 && c.tempC >= 21;
+  if (muggy) {
+    penalty += 22;
+    factors.push(tr(`Muggy · dew ${formatTemp(c.dewPointC, units)}`, `Duchota · rosa ${formatTemp(c.dewPointC, units)}`));
+  } else if (mildMuggy) {
+    penalty += 10;
+    factors.push(tr(`Humid ${c.humidity}%`, `Parno ${c.humidity}%`));
+  }
+
+  if (c.windGustKmh >= 55) {
+    penalty += 18;
+    factors.push(tr('Strong gusty wind', 'Silne porywy / wiatr fenowy'));
+  } else if (c.windGustKmh >= 42) {
+    penalty += 8;
+  }
+
+  if (c.condition === 'thunderstorm' || c.condition === 'fog' || c.condition === 'heavy-rain') {
+    penalty += 14;
+    factors.push(
+      c.condition === 'thunderstorm'
+        ? tr('Storm front', 'Front burzowy')
+        : c.condition === 'fog'
+        ? tr('Fatiguing fog', 'Męcząca mgła')
+        : tr('Heavy rain focus load', 'Ulewa · duże skupienie')
+    );
+  }
+
+  if (c.isDay === false && penalty >= 18) {
+    penalty += 8;
+    factors.push(tr('Night driving', 'Jazda nocą'));
+  }
+
+  const score = Math.max(15, Math.min(100, 100 - penalty));
+  const level: 0 | 1 | 2 = score < 50 ? 2 : score < 76 ? 1 : 0;
+
+  if (level === 2) {
+    const primaryFactor = factors[0] ?? tr('Weather stress', 'Obciążenie pogodowe');
+    const shortTag =
+      delta3h <= -3.0
+        ? tr('Biomet ⚠ · Pressure drop', 'Biomet ⚠ · Spadek ciśn.')
+        : heatStress || muggy
+        ? tr('Biomet ⚠ · Heat/Stuffy', 'Biomet ⚠ · Duchota/Upał')
+        : tr('Biomet ⚠ · Fatigue risk', 'Biomet ⚠ · Senność');
+
+    return {
+      level: 2,
+      score,
+      statusLabel: tr('Unfavorable', 'Niekorzystny'),
+      headline: tr(
+        'Unfavorable biomet · driver fatigue risk',
+        'Biomet niekorzystny · ryzyko zmęczenia'
+      ),
+      shortTag,
+      factorsText: factors.slice(0, 2).join(' · ') || primaryFactor,
+      advice:
+        heatStress || muggy
+          ? tr(
+              'Cool cabin to 20–21°C, hydrate, and plan a short break every 90 min.',
+              'Ustaw klimatyzację na 20–21°C, pij wodę i zaplanuj przerwę co 90 min.'
+            )
+          : tr(
+              'Reaction time may slow down — refresh cabin air and take a break on long drives.',
+              'Czas reakcji może być wolniejszy — przewietrz kabinę i zrób przerwę w trasie.'
+            ),
+      spokenText: tr(
+        `Unfavorable biomet conditions near ${city.name}: ${primaryFactor}. Keep cabin air cool and take a short break on longer drives.`,
+        `Uwaga, niekorzystny biomet w okolicy ${city.name}. ${primaryFactor} może obniżać koncentrację — zadbaj o chłodny nawiew i przerwę w trasie.`
+      ),
+    };
+  }
+
+  if (level === 1) {
+    const primaryFactor = factors[0] ?? tr('Mild pressure change', 'Wahania ciśnienia');
+    return {
+      level: 1,
+      score,
+      statusLabel: tr('Neutral', 'Obojętny'),
+      headline: tr(
+        'Moderate biomet · keep cabin fresh',
+        'Biomet obojętny · dbaj o koncentrację'
+      ),
+      shortTag:
+        delta3h <= -1.6 || c.pressureTrend === 'Falling'
+          ? tr('Biomet · Falling hPa', 'Biomet · Spadek hPa')
+          : muggy || warmStress
+          ? tr('Biomet · Warm/Humid', 'Biomet · Parno/Ciepło')
+          : tr('Biomet neutral', 'Biomet obojętny'),
+      factorsText: factors.slice(0, 2).join(' · ') || primaryFactor,
+      advice: tr(
+        'Keep fresh airflow at 20–21°C to prevent drowsiness on longer stretches.',
+        'Utrzymuj świeży nawiew 20–21°C, aby uniknąć znużenia na dłuższej trasie.'
+      ),
+      spokenText: '',
+    };
+  }
+
+  return {
+    level: 0,
+    score,
+    statusLabel: tr('Favorable', 'Korzystny'),
+    headline: tr(
+      'Favorable biomet · good driving focus',
+      'Biomet korzystny · dobra koncentracja'
+    ),
+    shortTag: tr('Biomet OK', 'Biomet OK'),
+    factorsText: tr(
+      `Stable ${c.pressureHpa} hPa · comfortable air`,
+      `Stabilne ${c.pressureHpa} hPa · komfortowe warunki`
+    ),
+    advice: tr(
+      'Good biometeorological conditions for focus and reaction time.',
+      'Dobre warunki biometeorologiczne — sprzyjają koncentracji i refleksowi.'
+    ),
+    spokenText: '',
+  };
+}
+

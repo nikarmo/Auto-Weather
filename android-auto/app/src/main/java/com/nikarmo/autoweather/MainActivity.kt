@@ -179,6 +179,9 @@ private fun OneUiMobileApp(
     val dynamicAppIconEnabled by MockWeatherRepository.dynamicAppIconEnabled.collectAsState()
     val backgroundAlertsEnabled by MockWeatherRepository.backgroundAlertsEnabled.collectAsState()
     val inDriveVoiceAlertsEnabled by MockWeatherRepository.inDriveVoiceAlertsEnabled.collectAsState()
+    val voiceAlertRainStormEnabled by MockWeatherRepository.voiceAlertRainStormEnabled.collectAsState()
+    val voiceAlertRoadWindEnabled by MockWeatherRepository.voiceAlertRoadWindEnabled.collectAsState()
+    val voiceAlertBiometSmogEnabled by MockWeatherRepository.voiceAlertBiometSmogEnabled.collectAsState()
     val dynamicCieloColorsEnabled by MockWeatherRepository.dynamicCieloColorsEnabled.collectAsState()
     val widgetOpacityPercent by MockWeatherRepository.widgetOpacityPercent.collectAsState()
     val morningFrostAlertEnabled by MockWeatherRepository.morningFrostAlertEnabled.collectAsState()
@@ -543,6 +546,9 @@ private fun OneUiMobileApp(
                     dynamicAppIconEnabled = dynamicAppIconEnabled,
                     backgroundAlertsEnabled = backgroundAlertsEnabled,
                     inDriveVoiceAlertsEnabled = inDriveVoiceAlertsEnabled,
+                    voiceAlertRainStormEnabled = voiceAlertRainStormEnabled,
+                    voiceAlertRoadWindEnabled = voiceAlertRoadWindEnabled,
+                    voiceAlertBiometSmogEnabled = voiceAlertBiometSmogEnabled,
                     dynamicCieloColorsEnabled = dynamicCieloColorsEnabled,
                     widgetOpacityPercent = widgetOpacityPercent,
                     morningFrostAlertEnabled = morningFrostAlertEnabled,
@@ -559,6 +565,13 @@ private fun OneUiMobileApp(
                     onToggleDynamicAppIcon = { MockWeatherRepository.setDynamicAppIconEnabled(it) },
                     onToggleBackgroundAlerts = { handleToggleBackgroundAlerts(it) },
                     onToggleInDriveVoiceAlerts = { MockWeatherRepository.setInDriveVoiceAlertsEnabled(it) },
+                    onToggleVoiceAlertRainStorm = { MockWeatherRepository.setVoiceAlertRainStormEnabled(it) },
+                    onToggleVoiceAlertRoadWind = { MockWeatherRepository.setVoiceAlertRoadWindEnabled(it) },
+                    onToggleVoiceAlertBiometSmog = { MockWeatherRepository.setVoiceAlertBiometSmogEnabled(it) },
+                    onTestVoiceAlert = {
+                        val sample = MockWeatherRepository.buildTestVoiceAlertText(activeCity, units)
+                        GeminiVoiceBriefingManager.speakShortAlert(context, sample, forceInterrupt = true)
+                    },
                     onToggleDynamicCieloColors = { MockWeatherRepository.setDynamicCieloColorsEnabled(it) },
                     onSelectWidgetOpacityPercent = { MockWeatherRepository.setWidgetOpacityPercent(it) },
                     onToggleMorningFrostAlert = { handleToggleMorningFrostAlert(it) },

@@ -188,6 +188,7 @@ export interface WeatherCityData {
     visibilityKm: number;
     pressureHpa: number;
     pressureTrend?: 'Rising' | 'Falling' | 'Steady';
+    pressureDelta3h?: number;
     uvIndex: number;
     rainRateMmH: number;
     rainSummaryHeadline: string;

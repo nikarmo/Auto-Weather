@@ -42,6 +42,9 @@ object MockWeatherRepository {
     private const val KEY_DYNAMIC_APP_ICON = "dynamic_app_icon_enabled"
     private const val KEY_BACKGROUND_ALERTS = "background_alerts_enabled"
     private const val KEY_IN_DRIVE_VOICE_ALERTS = "in_drive_voice_alerts"
+    private const val KEY_VOICE_ALERT_RAIN_STORM = "voice_alert_rain_storm"
+    private const val KEY_VOICE_ALERT_ROAD_WIND = "voice_alert_road_wind"
+    private const val KEY_VOICE_ALERT_BIOMET_SMOG = "voice_alert_biomet_smog"
     private const val KEY_CIELO_DYNAMIC_COLORS = "cielo_dynamic_colors_enabled"
     private const val KEY_WIDGET_OPACITY = "widget_opacity_percent"
     private const val KEY_MORNING_FROST_ALERT = "morning_frost_alert_enabled"
@@ -415,6 +418,15 @@ object MockWeatherRepository {
     private val _inDriveVoiceAlertsEnabled = MutableStateFlow(true)
     val inDriveVoiceAlertsEnabled: StateFlow<Boolean> = _inDriveVoiceAlertsEnabled.asStateFlow()
 
+    private val _voiceAlertRainStormEnabled = MutableStateFlow(true)
+    val voiceAlertRainStormEnabled: StateFlow<Boolean> = _voiceAlertRainStormEnabled.asStateFlow()
+
+    private val _voiceAlertRoadWindEnabled = MutableStateFlow(true)
+    val voiceAlertRoadWindEnabled: StateFlow<Boolean> = _voiceAlertRoadWindEnabled.asStateFlow()
+
+    private val _voiceAlertBiometSmogEnabled = MutableStateFlow(true)
+    val voiceAlertBiometSmogEnabled: StateFlow<Boolean> = _voiceAlertBiometSmogEnabled.asStateFlow()
+
     private val _dynamicCieloColorsEnabled = MutableStateFlow(true)
     val dynamicCieloColorsEnabled: StateFlow<Boolean> = _dynamicCieloColorsEnabled.asStateFlow()
 
@@ -499,6 +511,9 @@ object MockWeatherRepository {
             _dynamicAppIconEnabled.value = sp.getBoolean(KEY_DYNAMIC_APP_ICON, true)
             _backgroundAlertsEnabled.value = sp.getBoolean(KEY_BACKGROUND_ALERTS, false)
             _inDriveVoiceAlertsEnabled.value = sp.getBoolean(KEY_IN_DRIVE_VOICE_ALERTS, true)
+            _voiceAlertRainStormEnabled.value = sp.getBoolean(KEY_VOICE_ALERT_RAIN_STORM, true)
+            _voiceAlertRoadWindEnabled.value = sp.getBoolean(KEY_VOICE_ALERT_ROAD_WIND, true)
+            _voiceAlertBiometSmogEnabled.value = sp.getBoolean(KEY_VOICE_ALERT_BIOMET_SMOG, true)
             _dynamicCieloColorsEnabled.value = sp.getBoolean(KEY_CIELO_DYNAMIC_COLORS, true)
 
             val savedOpacity = sp.getInt(KEY_WIDGET_OPACITY, 100)
@@ -669,6 +684,43 @@ object MockWeatherRepository {
         }
     }
 
+    fun setVoiceAlertRainStormEnabled(enabled: Boolean) {
+        if (_voiceAlertRainStormEnabled.value != enabled) {
+            _voiceAlertRainStormEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_VOICE_ALERT_RAIN_STORM, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun setVoiceAlertRoadWindEnabled(enabled: Boolean) {
+        if (_voiceAlertRoadWindEnabled.value != enabled) {
+            _voiceAlertRoadWindEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_VOICE_ALERT_ROAD_WIND, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun setVoiceAlertBiometSmogEnabled(enabled: Boolean) {
+        if (_voiceAlertBiometSmogEnabled.value != enabled) {
+            _voiceAlertBiometSmogEnabled.value = enabled
+            prefs?.edit()?.putBoolean(KEY_VOICE_ALERT_BIOMET_SMOG, enabled)?.apply()
+            notifyListeners()
+        }
+    }
+
+    fun buildTestVoiceAlertText(city: WeatherCityData, units: UnitSystem): String {
+        val biomet = AppStrings.computeDriverBiometAdvice(city, units)
+        val storm = AppStrings.computeStormHailAdvice(city)
+        if (storm != null) return storm.spokenText
+        if (biomet.level >= 2 && biomet.spokenText.isNotEmpty()) return biomet.spokenText
+        val tempTxt = WeatherFormatters.formatTemp(city.tempC, units)
+        val roadTxt = AppStrings.roadCondition(city.roadCondition)
+        return AppStrings.tr(
+            "Auto Weather voice alert test for ${city.name}. $tempTxt, $roadTxt road, ${biomet.statusLabel} biomet. Drive safely.",
+            "Test alertów głosowych dla ${city.name}. Temperatura $tempTxt, nawierzchnia $roadTxt, biomet ${biomet.statusLabel.lowercase(Locale.getDefault())}. Szerokiej drogi.",
+        )
+    }
+
     fun setDynamicCieloColorsEnabled(enabled: Boolean) {
         if (_dynamicCieloColorsEnabled.value != enabled) {
             _dynamicCieloColorsEnabled.value = enabled
@@ -692,12 +744,16 @@ object MockWeatherRepository {
 
     /**
      * Evaluates live conditions for safe, driver-critical in-drive alerts (IMGW warning, near-0°C
-     * black-ice/slippery road, incoming rain in 5–15 min, or strong crosswinds >= 55 km/h).
-     * Rate-limited per hazard key (25 min cooldown) so it never spams the driver.
+     * black-ice/slippery road, incoming rain in 5–20 min, dense fog, strong crosswinds >= 55 km/h,
+     * storm/hail CAPE, severe smog, sun glare, or unfavorable driver biomet/fatigue).
+     * Rate-limited per hazard key (25 min cooldown) and filtered by user voice alert categories.
      */
     fun evaluateInDriveSafetyAlert(city: WeatherCityData, units: UnitSystem): InDriveSafetyAlert? {
         if (city.dataSourceLabel == "Cached" || city.dataSourceLabel == "Loading…") return null
         val now = System.currentTimeMillis()
+        val allowRainStorm = _voiceAlertRainStormEnabled.value
+        val allowRoadWind = _voiceAlertRoadWindEnabled.value
+        val allowBiometSmog = _voiceAlertBiometSmogEnabled.value
 
         fun canFire(key: String): Boolean {
             val prev = lastInDriveAlertByKey[key] ?: 0L
@@ -710,7 +766,7 @@ object MockWeatherRepository {
 
         // 1. Active IMGW warning
         val topImgw = city.imgwWarnings.maxByOrNull { it.level }
-        if (topImgw != null) {
+        if (allowRainStorm && topImgw != null) {
             val key = "imgw:${city.id}:${topImgw.id.ifBlank { topImgw.event }}"
             if (canFire(key)) {
                 markFired(key)
@@ -739,7 +795,7 @@ object MockWeatherRepository {
                 city.roadCondition == "Damp" ||
                 city.roadCondition == "Standing Water"
             )
-        if (slickNearZero) {
+        if (allowRoadWind && slickNearZero) {
             val key = "ice:${city.id}"
             if (canFire(key)) {
                 markFired(key)
@@ -758,7 +814,7 @@ object MockWeatherRepository {
         }
 
         // 3. Approaching rain in 5–20 min when currently dry/light
-        if (city.rainRateMmH < 0.4) {
+        if (allowRainStorm && city.rainRateMmH < 0.4) {
             val incomingSlot = city.nowcast60m.firstOrNull { slot ->
                 slot.minuteOffset in 5..20 && (slot.mmPerHour >= 1.2 || slot.probability >= 70)
             }
@@ -785,7 +841,7 @@ object MockWeatherRepository {
         }
 
         // 4. Dense fog / very low visibility (< 0.8 km)
-        if (city.visibilityKm < 0.8) {
+        if (allowRoadWind && city.visibilityKm < 0.8) {
             val key = "fog:${city.id}"
             if (canFire(key)) {
                 markFired(key)
@@ -804,7 +860,7 @@ object MockWeatherRepository {
         }
 
         // 5. Strong crosswind gusts >= 55 km/h
-        if (city.windGustKmh >= 55) {
+        if (allowRoadWind && city.windGustKmh >= 55) {
             val key = "wind:${city.id}"
             if (canFire(key)) {
                 markFired(key)
@@ -825,26 +881,28 @@ object MockWeatherRepository {
         }
 
         // 1b. Severe storm & hail risk (CAPE / active storm / IMGW storm-hail)
-        val stormHail = AppStrings.computeStormHailAdvice(city)
-        if (stormHail != null) {
-            val key = "storm:${city.id}:${stormHail.level}"
-            if (canFire(key)) {
-                markFired(key)
-                return InDriveSafetyAlert(
-                    id = key,
-                    severity = if (stormHail.level >= 2) 3 else 2,
-                    title = stormHail.headline,
-                    detail = "${city.name} · ${stormHail.detail}",
-                    spokenText = stormHail.spokenText,
-                    createdAtMs = now,
-                )
+        if (allowRainStorm) {
+            val stormHail = AppStrings.computeStormHailAdvice(city)
+            if (stormHail != null) {
+                val key = "storm:${city.id}:${stormHail.level}"
+                if (canFire(key)) {
+                    markFired(key)
+                    return InDriveSafetyAlert(
+                        id = key,
+                        severity = if (stormHail.level >= 2) 3 else 2,
+                        title = stormHail.headline,
+                        detail = "${city.name} · ${stormHail.detail}",
+                        spokenText = stormHail.spokenText,
+                        createdAtMs = now,
+                    )
+                }
             }
         }
 
         // 6. High smog / poor air quality (GIOŚ / AQI) -> recommend cabin recirculation
         val aq = city.airQuality
         val severeSmog = aq != null && (aq.level >= 3 || (aq.pm25 ?: 0.0) >= 50.0 || (aq.pm10 ?: 0.0) >= 80.0)
-        if (severeSmog && aq != null) {
+        if (allowBiometSmog && severeSmog && aq != null) {
             val key = "smog:${city.id}"
             if (canFire(key)) {
                 markFired(key)
@@ -866,19 +924,40 @@ object MockWeatherRepository {
         }
 
         // 7. Low sun glare directly ahead of vehicle GPS heading
-        val sunGlare = AppStrings.computeSunGlareAdvice(city, _vehicleBearingDeg.value, now)
-        if (sunGlare != null && sunGlare.isActiveGlare) {
-            val key = "sunglare:${city.id}"
-            if (canFire(key)) {
-                markFired(key)
-                return InDriveSafetyAlert(
-                    id = key,
-                    severity = 1,
-                    title = sunGlare.shortTag,
-                    detail = sunGlare.detail,
-                    spokenText = sunGlare.spokenText,
-                    createdAtMs = now,
-                )
+        if (allowBiometSmog) {
+            val sunGlare = AppStrings.computeSunGlareAdvice(city, _vehicleBearingDeg.value, now)
+            if (sunGlare != null && sunGlare.isActiveGlare) {
+                val key = "sunglare:${city.id}"
+                if (canFire(key)) {
+                    markFired(key)
+                    return InDriveSafetyAlert(
+                        id = key,
+                        severity = 1,
+                        title = sunGlare.shortTag,
+                        detail = sunGlare.detail,
+                        spokenText = sunGlare.spokenText,
+                        createdAtMs = now,
+                    )
+                }
+            }
+        }
+
+        // 8. Unfavorable Biomet / Driver Fatigue risk (sharp pressure drop, heat/mugginess)
+        if (allowBiometSmog) {
+            val biomet = AppStrings.computeDriverBiometAdvice(city, units)
+            if (biomet.level >= 2 && biomet.spokenText.isNotEmpty()) {
+                val key = "biomet:${city.id}"
+                if (canFire(key)) {
+                    markFired(key)
+                    return InDriveSafetyAlert(
+                        id = key,
+                        severity = 1,
+                        title = biomet.shortTag,
+                        detail = "${city.name} · ${biomet.factorsText}",
+                        spokenText = biomet.spokenText,
+                        createdAtMs = now,
+                    )
+                }
             }
         }
 

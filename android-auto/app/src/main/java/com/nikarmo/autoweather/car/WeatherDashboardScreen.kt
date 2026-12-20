@@ -95,7 +95,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val city = MockWeatherRepository.selectedCity.value
         val units = MockWeatherRepository.units.value
-        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}"
+        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}|${city.pressureHpa}|${city.pressureDelta3h}|${city.humidity}"
         if (sig == lastAlertSignature) return
         lastAlertSignature = sig
 

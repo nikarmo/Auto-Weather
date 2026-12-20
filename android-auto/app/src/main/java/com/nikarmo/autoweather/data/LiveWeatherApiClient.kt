@@ -1361,6 +1361,7 @@ object LiveWeatherApiClient {
         } else {
             pressureHpa.toDouble()
         }
+        val pressureDelta3h = ((pressureHpa.toDouble() - prevPressure) * 10.0).roundToInt() / 10.0
         val pressureTrend = derivePressureTrend(pressureHpa.toDouble(), prevPressure)
 
         // Today's sunrise / sunset & daylight progress
@@ -1405,6 +1406,7 @@ object LiveWeatherApiClient {
             dataSourceLabel = "Open-Meteo + RainViewer",
             pressureHpa = pressureHpa,
             pressureTrend = pressureTrend,
+            pressureDelta3h = pressureDelta3h,
             isDay = isDay,
             sunriseTime = sunriseStr,
             sunsetTime = sunsetStr,

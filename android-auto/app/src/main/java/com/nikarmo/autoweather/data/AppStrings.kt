@@ -1129,4 +1129,202 @@ object AppStrings {
 
         return null
     }
+
+    data class DriverBiometAdvice(
+        val level: Int, // 0 = Favorable, 1 = Neutral, 2 = Unfavorable / Fatigue Risk
+        val score: Int, // 15..100 driver comfort & alertness index
+        val statusLabel: String,
+        val headline: String,
+        val shortTag: String,
+        val factorsText: String,
+        val advice: String,
+        val spokenText: String,
+    )
+
+    /**
+     * Biomet & Driver Fatigue index combining barometric pressure drops, cabin heat stress,
+     * muggy dew point / humidity, foehn/strong wind gusts, and storm/night driving load.
+     */
+    fun computeDriverBiometAdvice(city: WeatherCityData, units: UnitSystem): DriverBiometAdvice {
+        var penalty = 0
+        val factors = mutableListOf<String>()
+
+        val delta3h = when {
+            city.pressureDelta3h != 0.0 && city.pressureDelta3h.isFinite() -> city.pressureDelta3h
+            city.pressureTrend == "Falling" -> -2.0
+            city.pressureTrend == "Rising" -> 1.5
+            else -> 0.0
+        }
+
+        when {
+            delta3h <= -3.0 -> {
+                penalty += 34
+                val dStr = String.format(Locale.US, "%.1f", delta3h)
+                factors.add(tr("Sharp drop $dStr hPa/3h", "Gwałtowny spadek $dStr hPa/3h"))
+            }
+            delta3h <= -1.6 || city.pressureTrend == "Falling" -> {
+                penalty += 18
+                if (delta3h <= -1.0) {
+                    val dStr = String.format(Locale.US, "%.1f", delta3h)
+                    factors.add(tr("Falling $dStr hPa/3h", "Spadek $dStr hPa/3h"))
+                } else {
+                    factors.add(tr("Falling pressure", "Spadające ciśnienie"))
+                }
+            }
+            delta3h >= 3.5 -> {
+                penalty += 12
+                val dStr = String.format(Locale.US, "%.1f", delta3h)
+                factors.add(tr("Rapid rise +$dStr hPa/3h", "Nagły wzrost +$dStr hPa/3h"))
+            }
+        }
+
+        if (city.pressureHpa < 996) {
+            penalty += 12
+            factors.add(tr("Low pressure ${city.pressureHpa} hPa", "Niskie ciśnienie ${city.pressureHpa} hPa"))
+        }
+
+        val heatStress = city.tempC >= 30 || city.feelsLikeC >= 32
+        val warmStress = !heatStress && (city.tempC >= 26 || city.feelsLikeC >= 28)
+        when {
+            heatStress -> {
+                penalty += 30
+                factors.add(tr("Heat ${WeatherFormatters.formatTemp(city.tempC, units)}", "Upał ${WeatherFormatters.formatTemp(city.tempC, units)}"))
+            }
+            warmStress -> {
+                penalty += 14
+                factors.add(tr("Warm cabin ${WeatherFormatters.formatTemp(city.tempC, units)}", "Ciepło ${WeatherFormatters.formatTemp(city.tempC, units)}"))
+            }
+            city.tempC <= -10 -> {
+                penalty += 12
+                factors.add(tr("Bitter cold ${WeatherFormatters.formatTemp(city.tempC, units)}", "Silny mróz ${WeatherFormatters.formatTemp(city.tempC, units)}"))
+            }
+        }
+
+        val muggy = city.dewPointC >= 18 || (city.tempC >= 23 && city.humidity >= 72)
+        val mildMuggy = !muggy && city.dewPointC >= 15 && city.tempC >= 21
+        if (muggy) {
+            penalty += 22
+            factors.add(
+                tr(
+                    "Muggy · dew ${WeatherFormatters.formatTemp(city.dewPointC, units)}",
+                    "Duchota · rosa ${WeatherFormatters.formatTemp(city.dewPointC, units)}",
+                )
+            )
+        } else if (mildMuggy) {
+            penalty += 10
+            factors.add(tr("Humid ${city.humidity}%", "Parno ${city.humidity}%"))
+        }
+
+        if (city.windGustKmh >= 55) {
+            penalty += 18
+            factors.add(tr("Strong gusty wind", "Silne porywy / wiatr fenowy"))
+        } else if (city.windGustKmh >= 42) {
+            penalty += 8
+        }
+
+        if (city.condition == WeatherCondition.THUNDERSTORM ||
+            city.condition == WeatherCondition.FOG ||
+            city.condition == WeatherCondition.HEAVY_RAIN
+        ) {
+            penalty += 14
+            factors.add(
+                when (city.condition) {
+                    WeatherCondition.THUNDERSTORM -> tr("Storm front", "Front burzowy")
+                    WeatherCondition.FOG -> tr("Fatiguing fog", "Męcząca mgła")
+                    else -> tr("Heavy rain focus load", "Ulewa · duże skupienie")
+                }
+            )
+        }
+
+        if (!city.isDay && penalty >= 18) {
+            penalty += 8
+            factors.add(tr("Night driving", "Jazda nocą"))
+        }
+
+        val score = (100 - penalty).coerceIn(15, 100)
+        val level = when {
+            score < 50 -> 2
+            score < 76 -> 1
+            else -> 0
+        }
+
+        return when (level) {
+            2 -> {
+                val primaryFactor = factors.firstOrNull() ?: tr("Weather stress", "Obciążenie pogodowe")
+                val shortTag = when {
+                    delta3h <= -3.0 -> tr("Biomet ⚠ · Pressure drop", "Biomet ⚠ · Spadek ciśn.")
+                    heatStress || muggy -> tr("Biomet ⚠ · Heat/Stuffy", "Biomet ⚠ · Duchota/Upał")
+                    else -> tr("Biomet ⚠ · Fatigue risk", "Biomet ⚠ · Senność")
+                }
+                DriverBiometAdvice(
+                    level = 2,
+                    score = score,
+                    statusLabel = tr("Unfavorable", "Niekorzystny"),
+                    headline = tr(
+                        "Unfavorable biomet · driver fatigue risk",
+                        "Biomet niekorzystny · ryzyko zmęczenia",
+                    ),
+                    shortTag = shortTag,
+                    factorsText = factors.take(2).joinToString(" · ").ifEmpty { primaryFactor },
+                    advice = if (heatStress || muggy) {
+                        tr(
+                            "Cool cabin to 20–21°C, hydrate, and plan a short break every 90 min.",
+                            "Ustaw klimatyzację na 20–21°C, pij wodę i zaplanuj przerwę co 90 min.",
+                        )
+                    } else {
+                        tr(
+                            "Reaction time may slow down — refresh cabin air and take a break on long drives.",
+                            "Czas reakcji może być wolniejszy — przewietrz kabinę i zrób przerwę w trasie.",
+                        )
+                    },
+                    spokenText = tr(
+                        "Unfavorable biomet conditions near ${city.name}: $primaryFactor. Keep cabin air cool and take a short break on longer drives.",
+                        "Uwaga, niekorzystny biomet w okolicy ${city.name}. $primaryFactor może obniżać koncentrację — zadbaj o chłodny nawiew i przerwę w trasie.",
+                    ),
+                )
+            }
+            1 -> {
+                val primaryFactor = factors.firstOrNull() ?: tr("Mild pressure change", "Wahania ciśnienia")
+                DriverBiometAdvice(
+                    level = 1,
+                    score = score,
+                    statusLabel = tr("Neutral", "Obojętny"),
+                    headline = tr(
+                        "Moderate biomet · keep cabin fresh",
+                        "Biomet obojętny · dbaj o koncentrację",
+                    ),
+                    shortTag = when {
+                        delta3h <= -1.6 || city.pressureTrend == "Falling" -> tr("Biomet · Falling hPa", "Biomet · Spadek hPa")
+                        muggy || warmStress -> tr("Biomet · Warm/Humid", "Biomet · Parno/Ciepło")
+                        else -> tr("Biomet neutral", "Biomet obojętny")
+                    },
+                    factorsText = factors.take(2).joinToString(" · ").ifEmpty { primaryFactor },
+                    advice = tr(
+                        "Keep fresh airflow at 20–21°C to prevent drowsiness on longer stretches.",
+                        "Utrzymuj świeży nawiew 20–21°C, aby uniknąć znużenia na dłuższej trasie.",
+                    ),
+                    spokenText = "",
+                )
+            }
+            else -> DriverBiometAdvice(
+                level = 0,
+                score = score,
+                statusLabel = tr("Favorable", "Korzystny"),
+                headline = tr(
+                    "Favorable biomet · good driving focus",
+                    "Biomet korzystny · dobra koncentracja",
+                ),
+                shortTag = tr("Biomet OK", "Biomet OK"),
+                factorsText = tr(
+                    "Stable ${city.pressureHpa} hPa · comfortable air",
+                    "Stabilne ${city.pressureHpa} hPa · komfortowe warunki",
+                ),
+                advice = tr(
+                    "Good biometeorological conditions for focus and reaction time.",
+                    "Dobre warunki biometeorologiczne — sprzyjają koncentracji i refleksowi.",
+                ),
+                spokenText = "",
+            )
+        }
+    }
 }

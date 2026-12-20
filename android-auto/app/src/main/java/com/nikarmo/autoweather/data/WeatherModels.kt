@@ -182,6 +182,7 @@ data class WeatherCityData(
     val isCurrentLocation: Boolean = false,
     val pressureHpa: Int = 1013,
     val pressureTrend: String = "Steady",
+    val pressureDelta3h: Double = 0.0,
     val imgwWarnings: List<ImgwWarning> = emptyList(),
     val airQuality: AirQualityInfo? = null,
     val isDay: Boolean = true,

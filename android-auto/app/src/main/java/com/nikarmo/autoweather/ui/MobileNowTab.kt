@@ -542,6 +542,35 @@ fun MobileNowTab(
                             )
                         }
                     }
+
+                    val heroBiomet = AppStrings.computeDriverBiometAdvice(city, units)
+                    if (heroBiomet.level >= 2) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x457C2D12))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFB7185)),
+                            )
+                            Text(
+                                text = "${heroBiomet.headline} · ${heroBiomet.factorsText}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFEE2E2),
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = Color(0x28FFFFFF))
@@ -1102,6 +1131,77 @@ fun MobileNowTab(
                         )
                     }
                 }
+            }
+
+            // Biomet & Driver Focus / Fatigue Panel
+            val biomet = AppStrings.computeDriverBiometAdvice(city, units)
+            val biometAccent = when (biomet.level) {
+                2 -> Color(0xFFFB7185)
+                1 -> palette.accentAmber
+                else -> Color(0xFF34D399)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.slotBg)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = AppStrings.tr("Biomet & Driver Focus", "Biomet i zmęczenie kierowcy"),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.textSecondary,
+                    )
+                    Text(
+                        text = "${biomet.statusLabel} · ${biomet.score}/100",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = biometAccent,
+                    )
+                }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
+                ) {
+                    if (size.width <= 0f || size.height <= 0f) return@Canvas
+                    val trackColor = if (palette.isDark) Color(0x3394A3B8) else Color(0x261E293B)
+                    val radius = size.height
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                    val ratio = (biomet.score / 100f).coerceIn(0.08f, 1f)
+                    drawRoundRect(
+                        color = biometAccent,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width * ratio, size.height),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                }
+
+                Text(
+                    text = biomet.factorsText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = biomet.advice,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                    lineHeight = 16.sp,
+                )
             }
         }
 

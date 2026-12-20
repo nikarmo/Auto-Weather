@@ -72,6 +72,9 @@ fun MobilePlacesTab(
     dynamicAppIconEnabled: Boolean,
     backgroundAlertsEnabled: Boolean,
     inDriveVoiceAlertsEnabled: Boolean,
+    voiceAlertRainStormEnabled: Boolean,
+    voiceAlertRoadWindEnabled: Boolean,
+    voiceAlertBiometSmogEnabled: Boolean,
     dynamicCieloColorsEnabled: Boolean,
     widgetOpacityPercent: Int,
     morningFrostAlertEnabled: Boolean,
@@ -88,6 +91,10 @@ fun MobilePlacesTab(
     onToggleDynamicAppIcon: (Boolean) -> Unit,
     onToggleBackgroundAlerts: (Boolean) -> Unit,
     onToggleInDriveVoiceAlerts: (Boolean) -> Unit,
+    onToggleVoiceAlertRainStorm: (Boolean) -> Unit,
+    onToggleVoiceAlertRoadWind: (Boolean) -> Unit,
+    onToggleVoiceAlertBiometSmog: (Boolean) -> Unit,
+    onTestVoiceAlert: () -> Unit,
     onToggleDynamicCieloColors: (Boolean) -> Unit,
     onSelectWidgetOpacityPercent: (Int) -> Unit,
     onToggleMorningFrostAlert: (Boolean) -> Unit,
@@ -821,50 +828,135 @@ fun MobilePlacesTab(
                 )
             }
 
-            // Spoken In-Drive Safety Alerts (Android Auto)
-            Row(
+            // Spoken In-Drive Safety Alerts (Android Auto TTS) with category filters & live test
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.slotBg)
-                    .clickable { onToggleInDriveVoiceAlerts(!inDriveVoiceAlertsEnabled) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleInDriveVoiceAlerts(!inDriveVoiceAlertsEnabled) },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = AppStrings.tr(
-                            "Spoken In-Drive Alerts (Android Auto)",
-                            "Głosowe alerty w trasie (Android Auto)",
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = AppStrings.tr(
+                                "Spoken In-Drive Alerts (TTS)",
+                                "Alerty głosowe TTS (Android Auto)",
+                            ),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = AppStrings.tr(
+                                "Read a short 1-sentence alert on major changes: storms/hail, black ice, rain in 15 min, wind or fatigue biomet",
+                                "Czytaj krótki komunikat przy istotnej zmianie: burze/grad, gołoledź, deszcz za 15 min, wiatr lub niekorzystny biomet",
+                            ),
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = inDriveVoiceAlertsEnabled,
+                        onCheckedChange = onToggleInDriveVoiceAlerts,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = palette.accentBlue,
+                            uncheckedThumbColor = palette.textSecondary,
+                            uncheckedTrackColor = palette.cardBg,
                         ),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary,
-                    )
-                    Text(
-                        text = AppStrings.tr(
-                            "Read a short 1-sentence alert for IMGW warnings, black ice, rain in 15 min, or strong crosswinds",
-                            "Czytaj krótki komunikat o ostrzeżeniach IMGW, gołoledzi, opadach za 15 min lub silnym wietrze bocznym",
-                        ),
-                        fontSize = 11.sp,
-                        color = palette.textSecondary,
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = inDriveVoiceAlertsEnabled,
-                    onCheckedChange = onToggleInDriveVoiceAlerts,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = palette.accentBlue,
-                        uncheckedThumbColor = palette.textSecondary,
-                        uncheckedTrackColor = palette.cardBg,
-                    ),
-                )
+
+                if (inDriveVoiceAlertsEnabled) {
+                    HorizontalDivider(color = palette.divider)
+                    Text(
+                        text = AppStrings.tr("Alert categories", "Kategorie komunikatów"),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.textSecondary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val categories = listOf(
+                            Triple(
+                                AppStrings.tr("Rain / Storm", "Opady / Burza"),
+                                voiceAlertRainStormEnabled,
+                                onToggleVoiceAlertRainStorm,
+                            ),
+                            Triple(
+                                AppStrings.tr("Ice / Wind", "Lód / Wiatr"),
+                                voiceAlertRoadWindEnabled,
+                                onToggleVoiceAlertRoadWind,
+                            ),
+                            Triple(
+                                AppStrings.tr("Biomet / Smog", "Biomet / Smog"),
+                                voiceAlertBiometSmogEnabled,
+                                onToggleVoiceAlertBiometSmog,
+                            ),
+                        )
+                        categories.forEach { (label, enabled, onToggle) ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (enabled) palette.accentBlue else palette.cardBg)
+                                    .clickable { onToggle(!enabled) }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (enabled) Color.White else palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.cardBg)
+                            .clickable { onTestVoiceAlert() }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = AppStrings.tr(
+                                "Test voice alert (TTS)",
+                                "Przetestuj lektora TTS",
+                            ),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentSky,
+                        )
+                        Text(
+                            text = AppStrings.tr("Play ▶", "Odtwórz ▶"),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accentBlue,
+                        )
+                    }
+                }
             }
 
             // Auto Highway / Night HUD (Android Auto) with configurable GPS speed threshold

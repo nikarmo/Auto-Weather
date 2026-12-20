@@ -1191,6 +1191,7 @@ class OneUiCarSurfaceRenderer(
         val bearingDeg = MockWeatherRepository.getEffectiveRadarBearingDeg()
         val sunGlare = AppStrings.computeSunGlareAdvice(city, bearingDeg)
         val stormHail = AppStrings.computeStormHailAdvice(city)
+        val biomet = AppStrings.computeDriverBiometAdvice(city, units)
         val relWind = AppStrings.relativeWindInfo(city.windDirection, bearingDeg)
         val crosswind = AppStrings.crosswindAlert(city.windGustKmh)
         val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
@@ -1207,6 +1208,7 @@ class OneUiCarSurfaceRenderer(
                 "Low visibility (${WeatherFormatters.formatDistance(city.visibilityKm, units)}) — use fog lights",
                 "Słaba widoczność (${WeatherFormatters.formatDistance(city.visibilityKm, units)}) — światła przeciwmgłowe",
             ) to hudWarnAccent
+            biomet.level >= 2 -> "${biomet.shortTag} · ${biomet.factorsText}" to hudWarnAccent
             else -> null
         }
 
@@ -2296,10 +2298,20 @@ class OneUiCarSurfaceRenderer(
                     typeface = regularTypeface
                     textAlign = Paint.Align.RIGHT
                 }
-                val pressTitle = AppStrings.tr("Pressure", "Ciśnienie")
-                val trendDisplay = if (tileW < m.u(150f)) pressureArrow else pressureTrendWord
+                val biomet = AppStrings.computeDriverBiometAdvice(city, units)
+                val pressTitle = if (biomet.level >= 2) {
+                    AppStrings.tr("Biomet ⚠", "Biomet ⚠")
+                } else {
+                    AppStrings.tr("Pressure", "Ciśnienie")
+                }
+                val trendDisplay = when {
+                    biomet.level >= 2 -> if (tileW < m.u(150f)) "$pressureArrow ${biomet.score}" else AppStrings.tr("Fatigue risk", "Niekorzystny")
+                    biomet.level == 1 && tileW >= m.u(150f) -> "$pressureArrow ${AppStrings.tr("Neutral", "Obojętny")}"
+                    tileW < m.u(150f) -> pressureArrow
+                    else -> pressureTrendWord
+                }
                 val trendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = humidityTagColor
+                    color = if (biomet.level >= 2) theme.warnStatus else humidityTagColor
                     textSize = baseTagSize
                     typeface = regularTypeface
                     textAlign = Paint.Align.RIGHT
@@ -2310,7 +2322,7 @@ class OneUiCarSurfaceRenderer(
                     typeface = mediumTypeface
                 }
                 val pressValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (city.pressureTrend == "Falling") theme.warnStatus else theme.textPrimary
+                    color = if (biomet.level >= 2 || city.pressureTrend == "Falling") theme.warnStatus else theme.textPrimary
                     textSize = (tileH * 0.235f).coerceIn(m.sp(15.5f, 14f), m.sp(24f, 19f))
                     typeface = mediumTypeface
                 }

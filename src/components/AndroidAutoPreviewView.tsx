@@ -66,7 +66,21 @@ import {
   translateWiper,
 } from '../i18n/translations';
 import { bearingToCompass } from '../utils/weatherFormatters';
-import { computeStormHailAdvice, computeSunGlareAdvice } from '../utils/driverInsights';
+import {
+  computeDriverBiometAdvice,
+  computeStormHailAdvice,
+  computeSunGlareAdvice,
+} from '../utils/driverInsights';
+import {
+  buildSampleVoiceAlert,
+  evaluateWebInDriveAlert,
+  loadVoiceAlertPrefs,
+  saveVoiceAlertPrefs,
+  speakTtsAlert,
+  stopTtsAlert,
+  type VoiceAlertPrefs,
+  type WebInDriveAlert,
+} from '../utils/voiceAlerts';
 
 interface AndroidAutoPreviewViewProps {
   cities: WeatherCityData[];
@@ -549,6 +563,52 @@ export function AndroidAutoPreviewView({
   });
   const [simSpeedKmh, setSimSpeedKmh] = useState<number>(60);
   const autoHudTriggeredRef = useRef<boolean>(false);
+  const [voiceAlertPrefs, setVoiceAlertPrefs] = useState<VoiceAlertPrefs>(() =>
+    loadVoiceAlertPrefs()
+  );
+  const [activeInDriveAlert, setActiveInDriveAlert] = useState<WebInDriveAlert | null>(null);
+  const spokenAlertIdsRef = useRef<Set<string>>(new Set());
+  const alertClearTimerRef = useRef<number | null>(null);
+
+  const showInDriveAlert = (alert: WebInDriveAlert, speak: boolean) => {
+    setActiveInDriveAlert(alert);
+    if (alertClearTimerRef.current !== null) {
+      window.clearTimeout(alertClearTimerRef.current);
+    }
+    alertClearTimerRef.current = window.setTimeout(() => {
+      setActiveInDriveAlert(null);
+      alertClearTimerRef.current = null;
+    }, 8500);
+    if (speak) {
+      speakTtsAlert(alert.spokenText);
+    }
+  };
+
+  useEffect(() => {
+    saveVoiceAlertPrefs(voiceAlertPrefs);
+  }, [voiceAlertPrefs]);
+
+  useEffect(() => {
+    return () => {
+      stopTtsAlert();
+      if (alertClearTimerRef.current !== null) {
+        window.clearTimeout(alertClearTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!voiceAlertPrefs.enabled) return;
+    const candidate = evaluateWebInDriveAlert(activeCity, units, 35, voiceAlertPrefs);
+    if (!candidate || spokenAlertIdsRef.current.has(candidate.id)) return;
+    spokenAlertIdsRef.current.add(candidate.id);
+    showInDriveAlert(candidate, true);
+  }, [activeCity, units, voiceAlertPrefs]);
+
+  const handleTestTtsAlert = () => {
+    const sample = buildSampleVoiceAlert(activeCity, units, 35, voiceAlertPrefs);
+    showInDriveAlert(sample, true);
+  };
 
   useEffect(() => {
     try {
@@ -1080,6 +1140,74 @@ export function AndroidAutoPreviewView({
             </div>
           )}
         </div>
+
+        {/* In-Drive Voice Alerts (TTS) Control Bar (mirrors Phone Settings) */}
+        <div className="w-full pt-3 mt-1 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setVoiceAlertPrefs((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              className={`min-h-[36px] px-3 py-1.5 rounded-[12px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                voiceAlertPrefs.enabled
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.12]'
+              }`}
+            >
+              {voiceAlertPrefs.enabled ? (
+                <Volume2 className="w-3.5 h-3.5" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {tr('Voice Alerts (TTS)', 'Alerty głosowe (TTS)')}:{' '}
+                {voiceAlertPrefs.enabled ? tr('ON', 'WŁ') : tr('OFF', 'WYŁ')}
+              </span>
+            </button>
+
+            {voiceAlertPrefs.enabled && (
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+                {(
+                  [
+                    ['rainStorm', tr('Rain / Storm', 'Opady / Burza')],
+                    ['roadWind', tr('Ice / Wind', 'Lód / Wiatr')],
+                    ['biometSmog', tr('Biomet / Smog', 'Biomet / Smog')],
+                  ] as const
+                ).map(([key, label]) => {
+                  const active = voiceAlertPrefs[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        setVoiceAlertPrefs((prev) => ({ ...prev, [key]: !prev[key] }))
+                      }
+                      className={`min-h-[30px] px-2.5 rounded-[8px] text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {voiceAlertPrefs.enabled && (
+            <button
+              type="button"
+              onClick={handleTestTtsAlert}
+              className="min-h-[36px] px-3 py-1.5 rounded-[12px] text-xs font-semibold inline-flex items-center gap-1.5 bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 transition-colors cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{tr('Test TTS', 'Przetestuj TTS')}</span>
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Realistic Android Auto Cielo 7-Inch / Ultrawide 1280×480 Head-Unit Simulator Frame */}
@@ -1601,6 +1729,34 @@ export function AndroidAutoPreviewView({
                         {voiceBannerText}
                       </span>
                     </div>
+                  )}
+
+                  {/* Simulated Android Auto In-Drive Spoken Safety Alert CarToast */}
+                  {!voiceBannerText && activeInDriveAlert && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopTtsAlert();
+                        setActiveInDriveAlert(null);
+                      }}
+                      className={`absolute left-3.5 right-16 bottom-3.5 z-20 px-3.5 py-2.5 rounded-[14px] backdrop-blur-md border shadow-lg flex items-center gap-2.5 text-left cursor-pointer ${
+                        activeInDriveAlert.severity >= 3
+                          ? 'bg-red-950/94 border-red-400/50 text-white'
+                          : activeInDriveAlert.severity === 2
+                          ? 'bg-amber-950/94 border-amber-400/45 text-white'
+                          : 'bg-[#0F172A]/94 border-sky-400/40 text-white'
+                      }`}
+                    >
+                      <Volume2 className="w-4 h-4 shrink-0 text-sky-300" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold leading-tight truncate">
+                          {activeInDriveAlert.title}
+                        </div>
+                        <div className="text-[11px] text-slate-200/90 leading-snug line-clamp-1">
+                          {activeInDriveAlert.detail}
+                        </div>
+                      </div>
+                    </button>
                   )}
                 </>
               ) : (
@@ -3118,8 +3274,18 @@ function drawDrivingGrid(
       const divY = ty + tileH * 0.53;
       const humValY = Math.min(divY - Math.max(5, tileH * 0.06), topHeaderY + humValSize * 1.15);
 
-      const pressTitle = tr('Pressure', 'Ciśnienie');
-      const trendDisplay = tileW < 150 ? pressureArrow : pressureTrendWord;
+      const biomet = computeDriverBiometAdvice(city, units);
+      const pressTitle = biomet.level >= 2 ? tr('Biomet ⚠', 'Biomet ⚠') : tr('Pressure', 'Ciśnienie');
+      const trendDisplay =
+        biomet.level >= 2
+          ? tileW < 150
+            ? `${pressureArrow} ${biomet.score}`
+            : tr('Fatigue risk', 'Niekorzystny')
+          : biomet.level === 1 && tileW >= 150
+          ? `${pressureArrow} ${tr('Neutral', 'Obojętny')}`
+          : tileW < 150
+          ? pressureArrow
+          : pressureTrendWord;
       const tagMaxW = stackInnerW * 0.56;
       const minTagSize = m.sp(9, 8.8);
       const fitTagSize = (txt: string) => {
@@ -3162,11 +3328,11 @@ function drawDrivingGrid(
       ctx.fillStyle = palette.textSecondary;
       drawFittedText(ctx, pressTitle, tx + compactPad, pressLblY, 400, topLblSize, '"Plus Jakarta Sans", sans-serif', Math.max(30, stackInnerW - trendW), m.sp(9.5, 9.5));
       ctx.textAlign = 'right';
-      ctx.fillStyle = humidityTagColor;
+      ctx.fillStyle = biomet.level >= 2 ? palette.warnStatus : humidityTagColor;
       drawFittedText(ctx, trendDisplay, tx + tileW - compactPad, pressLblY, 400, unifiedTagSize, '"Plus Jakarta Sans", sans-serif', tagMaxW, minTagSize);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;
+      ctx.fillStyle = biomet.level >= 2 || current.pressureTrend === 'Falling' ? palette.warnStatus : palette.textPrimary;
       drawFittedText(ctx, `${current.pressureHpa ?? 1013} hPa`, tx + compactPad, pressValY, 500, pressValSize, '"Outfit", sans-serif', stackInnerW, m.sp(12, 11.5));
       return;
     }
@@ -3716,6 +3882,7 @@ function drawHighwayHudCanvas(
   const current = city.current;
   const sunGlare = computeSunGlareAdvice(city, headingDeg);
   const stormHail = computeStormHailAdvice(city);
+  const biomet = computeDriverBiometAdvice(city, units);
   const relWind = computeRelativeWind(current.windDirection, headingDeg);
 
   // Dimmed header row
@@ -3738,6 +3905,8 @@ function drawHighwayHudCanvas(
     ? `${tr('Road', 'Droga')}: ${translateRoadCondition(current.roadCondition)} · ${current.drivingAdvisory}`
     : current.visibilityKm < 2.0
     ? `${tr('Low visibility', 'Słaba widoczność')} ${formatDistance(current.visibilityKm, units)}`
+    : biomet.level >= 2
+    ? `${biomet.shortTag} · ${biomet.factorsText}`
     : null;
   const hasHazard = hazardText !== null;
   const hazardH = hasHazard ? clamp(m.u(42), 34, 48) : 0;

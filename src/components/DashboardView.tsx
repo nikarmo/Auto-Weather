@@ -39,7 +39,11 @@ import {
   translateWiper,
 } from '../i18n/translations';
 import { formatUpdatedAgo } from '../utils/weatherFormatters';
-import { computeStormHailAdvice, computeSunGlareAdvice } from '../utils/driverInsights';
+import {
+  computeDriverBiometAdvice,
+  computeStormHailAdvice,
+  computeSunGlareAdvice,
+} from '../utils/driverInsights';
 
 interface DashboardViewProps {
   city: WeatherCityData;
@@ -421,7 +425,8 @@ export function DashboardView({
             {(() => {
               const storm = computeStormHailAdvice(city);
               const glare = computeSunGlareAdvice(city, null);
-              if (!storm && !glare) return null;
+              const biomet = computeDriverBiometAdvice(city, units);
+              if (!storm && !glare && biomet.level < 2) return null;
               return (
                 <>
                   {storm && (
@@ -451,6 +456,14 @@ export function DashboardView({
                       />
                       <span>
                         {glare.shortTag} · {glare.detail}
+                      </span>
+                    </div>
+                  )}
+                  {biomet.level >= 2 && (
+                    <div className="flex items-center gap-2 rounded-xl bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-100 leading-snug">
+                      <span className="w-2 h-2 rounded-full shrink-0 bg-rose-400" />
+                      <span>
+                        {biomet.headline} · {biomet.factorsText}
                       </span>
                     </div>
                   )}
@@ -704,6 +717,46 @@ export function DashboardView({
                       )}
                     </div>
                   )}
+
+                  {(() => {
+                    const biomet = computeDriverBiometAdvice(city, units);
+                    const badgeClass =
+                      biomet.level >= 2
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : biomet.level === 1
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400';
+                    const barClass =
+                      biomet.level >= 2
+                        ? 'bg-rose-500'
+                        : biomet.level === 1
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500';
+                    return (
+                      <div className="mt-4 pt-3.5 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-col gap-2">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-slate-500 dark:text-slate-400">
+                            {tr('Biomet & Driver Focus', 'Biomet i zmęczenie kierowcy')}
+                          </span>
+                          <span className={`font-semibold tabular-nums ${badgeClass}`}>
+                            {biomet.statusLabel} · {biomet.score}/100
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                            style={{ width: `${Math.max(8, biomet.score)}%` }}
+                          />
+                        </div>
+                        <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          {biomet.factorsText}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                          {biomet.advice}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </>
               );
             })()}
