@@ -569,8 +569,7 @@ private fun OneUiMobileApp(
                     onToggleVoiceAlertRoadWind = { MockWeatherRepository.setVoiceAlertRoadWindEnabled(it) },
                     onToggleVoiceAlertBiometSmog = { MockWeatherRepository.setVoiceAlertBiometSmogEnabled(it) },
                     onTestVoiceAlert = {
-                        val sample = MockWeatherRepository.buildTestVoiceAlertText(activeCity, units)
-                        GeminiVoiceBriefingManager.speakShortAlert(context, sample, forceInterrupt = true)
+                        GeminiVoiceBriefingManager.speakTestAlertWithFreshLocation(context, units)
                     },
                     onToggleDynamicCieloColors = { MockWeatherRepository.setDynamicCieloColorsEnabled(it) },
                     onSelectWidgetOpacityPercent = { MockWeatherRepository.setWidgetOpacityPercent(it) },

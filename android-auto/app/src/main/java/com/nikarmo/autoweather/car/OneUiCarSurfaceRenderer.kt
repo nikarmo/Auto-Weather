@@ -565,7 +565,7 @@ class OneUiCarSurfaceRenderer(
                     }
                     !bentoNowcastRect.isEmpty && bentoNowcastRect.contains(x, y) -> {
                         lastGestureActionMs = now
-                        MockWeatherRepository.setCanvasMode(CarCanvasMode.RAIN_RADAR)
+                        MockWeatherRepository.setCanvasMode(CarCanvasMode.DAY_RAIN)
                     }
                     !bentoHourlyRect.isEmpty && bentoHourlyRect.contains(x, y) -> {
                         lastGestureActionMs = now

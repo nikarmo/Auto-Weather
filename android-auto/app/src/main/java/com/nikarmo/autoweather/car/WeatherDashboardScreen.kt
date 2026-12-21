@@ -23,6 +23,7 @@ import com.nikarmo.autoweather.R
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.GeminiVoiceBriefingManager
+import com.nikarmo.autoweather.data.LocationHelper
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCondition
@@ -93,7 +94,14 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun evaluateInDriveAlertIfStarted() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (MockWeatherRepository.isLocating.value) return
         val city = MockWeatherRepository.selectedCity.value
+        if (MockWeatherRepository.forceGpsOnStart.value &&
+            !city.isCurrentLocation &&
+            LocationHelper.hasLocationPermission(carContext)
+        ) {
+            return
+        }
         val units = MockWeatherRepository.units.value
         val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}|${city.pressureHpa}|${city.pressureDelta3h}|${city.humidity}"
         if (sig == lastAlertSignature) return

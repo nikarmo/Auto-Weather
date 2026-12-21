@@ -214,15 +214,19 @@ export default function App() {
   }, []);
 
   const refreshCityWeather = useCallback(
-    async (cityId: string, targetProvider: WeatherProvider) => {
+    async (cityId: string, targetProvider: WeatherProvider): Promise<WeatherCityData | null> => {
       const target = citiesRef.current.find((c) => c.id === cityId);
-      if (!target) return;
+      if (!target) return null;
 
       setIsRefreshing(true);
       setProviderNotice(null);
       try {
         const result = await fetchLiveWeatherForCity(target, targetProvider);
-        setCities((prev) => prev.map((c) => (c.id === cityId ? result.city : c)));
+        setCities((prev) => {
+          const next = prev.map((c) => (c.id === cityId ? result.city : c));
+          citiesRef.current = next;
+          return next;
+        });
         if (targetProvider === 'open-meteo' || targetProvider === 'google-weather') {
           fetchRainViewerManifest().then((manifest) => {
             if (manifest) setRainViewerManifest(manifest);
@@ -232,6 +236,7 @@ export default function App() {
             if (manifest) setImgwManifest(manifest);
           });
         }
+        return result.city;
       } catch (err) {
         if (err instanceof WeatherProviderError && err.code === 'OPENWEATHER_API_KEY_MISSING') {
           setProviderNotice(
@@ -257,6 +262,7 @@ export default function App() {
             )
           );
         }
+        return null;
       } finally {
         setIsRefreshing(false);
       }
@@ -393,6 +399,10 @@ export default function App() {
     };
   }, [stopVoice]);
 
+  const refreshLocationForVoiceRef = useRef<() => Promise<WeatherCityData | null>>(
+    async () => activeCity
+  );
+
   const handleToggleVoice = useCallback(async () => {
     if (isSpeaking || isGeneratingVoice) {
       stopVoice();
@@ -405,39 +415,49 @@ export default function App() {
     setProviderNotice(null);
     setVoiceBannerText(
       tr(
-        `Preparing Gemini forecast briefing for ${activeCity.name}…`,
-        `Przygotowywanie komunikatu Gemini dla: ${activeCity.name}…`
+        'Updating location & forecast…',
+        'Aktualizowanie lokalizacji i prognozy…'
       )
     );
 
     try {
+      const freshCity = (await refreshLocationForVoiceRef.current()) ?? activeCity;
+      if (controller.signal.aborted) return;
+
+      setVoiceBannerText(
+        tr(
+          `Preparing Gemini forecast briefing for ${freshCity.name}…`,
+          `Przygotowywanie komunikatu Gemini dla: ${freshCity.name}…`
+        )
+      );
+
       const response = await fetch('/api/gemini/briefing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          cityName: activeCity.name,
-          tempC: activeCity.current.tempC,
-          feelsLikeC: activeCity.current.feelsLikeC,
-          highC: activeCity.current.highC,
-          lowC: activeCity.current.lowC,
-          condition: activeCity.current.condition,
+          cityName: freshCity.name,
+          tempC: freshCity.current.tempC,
+          feelsLikeC: freshCity.current.feelsLikeC,
+          highC: freshCity.current.highC,
+          lowC: freshCity.current.lowC,
+          condition: freshCity.current.condition,
           conditionLabel: translateCondition(
-            activeCity.current.condition,
-            activeCity.current.conditionLabel
+            freshCity.current.condition,
+            freshCity.current.conditionLabel
           ),
-          rainRateMmH: activeCity.current.rainRateMmH,
-          rainSummaryHeadline: translateRainHeadline(activeCity.current.rainSummaryHeadline),
-          rainSummarySubtext: activeCity.current.rainSummarySubtext,
-          roadCondition: translateRoadCondition(activeCity.current.roadCondition),
-          wiperRecommendation: activeCity.current.wiperRecommendation,
-          drivingAdvisory: activeCity.current.drivingAdvisory,
-          visibilityKm: activeCity.current.visibilityKm,
-          windKmh: activeCity.current.windKmh,
-          windGustKmh: activeCity.current.windGustKmh,
-          nowcast60m: activeCity.nowcast60m,
-          nextHours: activeCity.hourly.slice(0, 6),
-          imgwWarnings: activeCity.imgwWarnings || [],
+          rainRateMmH: freshCity.current.rainRateMmH,
+          rainSummaryHeadline: translateRainHeadline(freshCity.current.rainSummaryHeadline),
+          rainSummarySubtext: freshCity.current.rainSummarySubtext,
+          roadCondition: translateRoadCondition(freshCity.current.roadCondition),
+          wiperRecommendation: freshCity.current.wiperRecommendation,
+          drivingAdvisory: freshCity.current.drivingAdvisory,
+          visibilityKm: freshCity.current.visibilityKm,
+          windKmh: freshCity.current.windKmh,
+          windGustKmh: freshCity.current.windGustKmh,
+          nowcast60m: freshCity.nowcast60m,
+          nextHours: freshCity.hourly.slice(0, 6),
+          imgwWarnings: freshCity.imgwWarnings || [],
           units,
           lang: getApiLang(),
         }),
@@ -595,8 +615,12 @@ export default function App() {
   isLocatingRef.current = isLocating;
 
   const handleUseCurrentLocation = useCallback(
-    async (options?: { stayInView?: boolean; silent?: boolean; forceFresh?: boolean }) => {
-      if (isLocatingRef.current) return;
+    async (options?: {
+      stayInView?: boolean;
+      silent?: boolean;
+      forceFresh?: boolean;
+    }): Promise<WeatherCityData | null> => {
+      if (isLocatingRef.current) return null;
       const silent = options?.silent ?? false;
       const forceFresh = options?.forceFresh ?? false;
 
@@ -609,7 +633,7 @@ export default function App() {
             )
           );
         }
-        return;
+        return null;
       }
 
       isLocatingRef.current = true;
@@ -659,7 +683,8 @@ export default function App() {
         if (!options?.stayInView && activeView === 'locations') {
           setActiveView('dashboard');
         }
-        await refreshCityWeather('current-location', provider);
+        const refreshed = await refreshCityWeather('current-location', provider);
+        return refreshed ?? gpsCity;
       } catch (err) {
         if (!silent) {
           const geoErr = err as GeolocationPositionError | undefined;
@@ -686,6 +711,7 @@ export default function App() {
             );
           }
         }
+        return null;
       } finally {
         isLocatingRef.current = false;
         setIsLocating(false);
@@ -693,6 +719,22 @@ export default function App() {
     },
     [activeView, provider, refreshCityWeather]
   );
+
+  const refreshLocationForVoice = useCallback(async (): Promise<WeatherCityData | null> => {
+    const gpsCity = await Promise.race<WeatherCityData | null>([
+      handleUseCurrentLocation({ stayInView: true, silent: true, forceFresh: true }),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4500)),
+    ]);
+    if (gpsCity) return gpsCity;
+
+    const refreshedActive = await Promise.race<WeatherCityData | null>([
+      refreshCityWeather(activeCity.id, provider),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3500)),
+    ]);
+    return refreshedActive ?? activeCity;
+  }, [activeCity, handleUseCurrentLocation, provider, refreshCityWeather]);
+
+  refreshLocationForVoiceRef.current = refreshLocationForVoice;
 
   // Force GPS refresh once on app start when enabled in Settings
   const startupGpsRanRef = useRef<boolean>(false);
@@ -1055,6 +1097,7 @@ export default function App() {
                 onToggleTheme={() => setIsDark((d) => !d)}
                 onSelectProvider={setProvider}
                 onToggleVoice={() => void handleToggleVoice()}
+                onRefreshLocationForVoice={refreshLocationForVoice}
               />
             )}
           </div>

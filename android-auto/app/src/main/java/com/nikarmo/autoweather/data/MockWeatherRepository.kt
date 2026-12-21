@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -1801,6 +1802,109 @@ object MockWeatherRepository {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /**
+     * Refreshes live GPS coordinates (when location permission is granted), reverse-geocodes
+     * the current town name, and fetches live weather right before speaking a voice briefing
+     * or TTS alert so the spoken message always reflects the driver's actual current location.
+     * Bounded by tight timeouts so voice playback never hangs offline or indoors.
+     */
+    suspend fun refreshLocationAndWeatherForVoiceSync(context: Context): WeatherCityData {
+        val ctx = context.applicationContext
+        if (appContext == null) appContext = ctx
+
+        if (LocationHelper.hasLocationPermission(ctx)) {
+            val activeProvider = _provider.value
+            val fetchResult = runCatching {
+                withTimeoutOrNull(4_500L) {
+                    LocationHelper.fetchCurrentLocation(ctx, forceFresh = true)
+                }
+            }.getOrNull()
+
+            if (fetchResult is LocationFetchResult.Success) {
+                val lat = fetchResult.lat
+                val lng = fetchResult.lng
+                val prevGps = _cities.value.find { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
+                val resolved = runCatching {
+                    withTimeoutOrNull(2_800L) {
+                        LiveWeatherApiClient.reverseGeocode(
+                            lat = lat,
+                            lng = lng,
+                            provider = activeProvider,
+                            owmApiKey = getEffectiveOpenWeatherApiKey(),
+                        )
+                    }
+                }.getOrNull() ?: PlaceSearchResult(
+                    name = prevGps?.name?.takeIf {
+                        it.isNotBlank() &&
+                            it != "Current Location" &&
+                            it != "Bieżąca lokalizacja"
+                    } ?: AppStrings.tr("Current Location", "Bieżąca lokalizacja"),
+                    region = prevGps?.region?.takeIf { it.isNotBlank() }
+                        ?: String.format(Locale.US, "%.2f°, %.2f°", lat, lng),
+                    country = "",
+                    lat = lat,
+                    lng = lng,
+                    placeType = AppStrings.tr("Current Location", "Bieżąca lokalizacja"),
+                )
+
+                val regionText = AppStrings.cleanRegionName(
+                    resolved.region.ifBlank { AppStrings.tr("GPS Location", "Lokalizacja GPS") }
+                )
+                val movedFar = prevGps == null || haversineDistanceKm(prevGps.lat, prevGps.lng, lat, lng) >= 3.0
+                val baseGps = if (!movedFar && prevGps != null) {
+                    prevGps.copy(
+                        id = CURRENT_LOCATION_ID,
+                        name = resolved.name,
+                        region = regionText,
+                        routeCorridor = String.format(Locale.US, "GPS · %.2f°, %.2f°", lat, lng),
+                        lat = lat,
+                        lng = lng,
+                        isCurrentLocation = true,
+                    )
+                } else {
+                    buildPlaceholderCity(
+                        id = CURRENT_LOCATION_ID,
+                        name = resolved.name,
+                        region = regionText,
+                        routeCorridor = String.format(Locale.US, "GPS · %.2f°, %.2f°", lat, lng),
+                        lat = lat,
+                        lng = lng,
+                        isCurrentLocation = true,
+                    )
+                }
+
+                val fetched = runCatching {
+                    withTimeoutOrNull(4_500L) {
+                        LiveWeatherApiClient.fetchCityWeather(
+                            baseCity = baseGps,
+                            provider = activeProvider,
+                            owmApiKey = getEffectiveOpenWeatherApiKey(),
+                            googleWeatherApiKey = getEffectiveGoogleWeatherApiKey(),
+                        )
+                    }
+                }.getOrNull() ?: baseGps
+
+                val others = _cities.value.filterNot { it.id == CURRENT_LOCATION_ID || it.isCurrentLocation }
+                val updatedList = listOf(fetched) + others
+                _cities.value = updatedList
+                persistSavedPlaces(updatedList)
+                WeatherSnapshotCache.saveCitySnapshot(ctx, fetched)
+                _selectedCity.value = fetched
+                prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
+                clearRadarIfMismatched(fetched)
+                syncDynamicAppIcon(fetched.condition, fetched.isDay)
+                syncHomeWidgets()
+                notifyListeners()
+                return fetched
+            }
+        }
+
+        val refreshed = runCatching {
+            withTimeoutOrNull(3_500L) { refreshActiveCitySync(ctx) }
+        }.getOrNull()
+        return refreshed ?: _selectedCity.value
     }
 
     @Volatile

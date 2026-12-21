@@ -116,29 +116,43 @@ object GeminiVoiceBriefingManager {
 
         val appCtx = context.applicationContext
         val apiKey = geminiApiKey.trim()
-        val preparingMsg = if (apiKey.isNotEmpty()) {
-            AppStrings.tr(
-                "Preparing Gemini briefing for ${city.name}…",
-                "Przygotowywanie komunikatu Gemini: ${city.name}…",
-            )
-        } else {
-            AppStrings.tr(
-                "Reading forecast for ${city.name}…",
-                "Czytanie prognozy dla: ${city.name}…",
-            )
-        }
+        val locatingMsg = AppStrings.tr(
+            "Updating location & forecast…",
+            "Aktualizowanie lokalizacji i prognozy…",
+        )
 
-        updateState(BriefingState.LOADING, preparingMsg)
-        notifyFeedback(onFeedback, preparingMsg)
+        updateState(BriefingState.LOADING, locatingMsg)
+        notifyFeedback(onFeedback, locatingMsg)
 
         activeJob?.cancel()
         activeJob = scope.launch {
+            var targetCity = city
             try {
+                targetCity = runCatching {
+                    MockWeatherRepository.refreshLocationAndWeatherForVoiceSync(appCtx)
+                }.getOrNull() ?: city
+
+                if (!isActive) return@launch
+
+                val preparingMsg = if (apiKey.isNotEmpty()) {
+                    AppStrings.tr(
+                        "Preparing Gemini briefing for ${targetCity.name}…",
+                        "Przygotowywanie komunikatu Gemini: ${targetCity.name}…",
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Reading forecast for ${targetCity.name}…",
+                        "Czytanie prognozy dla: ${targetCity.name}…",
+                    )
+                }
+                updateState(BriefingState.LOADING, preparingMsg)
+                notifyFeedback(onFeedback, preparingMsg)
+
                 var script: String? = null
                 var wavBytes: ByteArray? = null
 
                 if (apiKey.isNotEmpty()) {
-                    script = runCatching { requestGeminiScript(city, units, apiKey) }.getOrNull()
+                    script = runCatching { requestGeminiScript(targetCity, units, apiKey) }.getOrNull()
                     if (!isActive) return@launch
                     if (!script.isNullOrBlank()) {
                         wavBytes = runCatching { requestGeminiTtsAudio(script, apiKey) }.getOrNull()
@@ -147,7 +161,7 @@ object GeminiVoiceBriefingManager {
 
                 if (!isActive) return@launch
 
-                val finalScript = if (!script.isNullOrBlank()) script else buildFallbackScript(city, units)
+                val finalScript = if (!script.isNullOrBlank()) script else buildFallbackScript(targetCity, units)
 
                 if (wavBytes != null && wavBytes.isNotEmpty()) {
                     playWavAudio(appCtx, wavBytes, finalScript, onFeedback)
@@ -156,10 +170,35 @@ object GeminiVoiceBriefingManager {
                 }
             } catch (_: Throwable) {
                 if (isActive) {
-                    val fallback = buildFallbackScript(city, units)
+                    val fallback = buildFallbackScript(targetCity, units)
                     speakWithDeviceTts(appCtx, fallback, onFeedback)
                 }
             }
+        }
+    }
+
+    /**
+     * Refreshes live GPS location and weather first, then plays a test voice alert via TTS
+     * for the resolved current location.
+     */
+    fun speakTestAlertWithFreshLocation(context: Context, units: UnitSystem) {
+        val appCtx = context.applicationContext
+        if (_state.value != BriefingState.IDLE) {
+            stop()
+        }
+        val locatingMsg = AppStrings.tr(
+            "Updating location for TTS test…",
+            "Aktualizowanie lokalizacji przed testem TTS…",
+        )
+        updateState(BriefingState.LOADING, locatingMsg)
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            val freshCity = runCatching {
+                MockWeatherRepository.refreshLocationAndWeatherForVoiceSync(appCtx)
+            }.getOrNull() ?: MockWeatherRepository.selectedCity.value
+            if (!isActive) return@launch
+            val sample = MockWeatherRepository.buildTestVoiceAlertText(freshCity, units)
+            speakWithDeviceTts(appCtx, sample, onFeedback = null)
         }
     }
 

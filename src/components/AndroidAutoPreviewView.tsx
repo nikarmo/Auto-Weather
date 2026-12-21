@@ -103,6 +103,7 @@ interface AndroidAutoPreviewViewProps {
   onToggleTheme: () => void;
   onSelectProvider: (provider: WeatherProvider) => void;
   onToggleVoice?: () => void;
+  onRefreshLocationForVoice?: () => Promise<WeatherCityData | null>;
 }
 
 type AAScreen = 'canvas' | 'locations';
@@ -543,6 +544,7 @@ export function AndroidAutoPreviewView({
   onToggleTheme,
   onSelectProvider,
   onToggleVoice,
+  onRefreshLocationForVoice,
 }: AndroidAutoPreviewViewProps) {
   const [aaScreen, setAaScreen] = useState<AAScreen>('canvas');
   const [canvasMode, setCanvasMode] = useState<AACanvasMode>('oneui');
@@ -598,16 +600,38 @@ export function AndroidAutoPreviewView({
   }, []);
 
   useEffect(() => {
-    if (!voiceAlertPrefs.enabled) return;
+    if (!voiceAlertPrefs.enabled || isLocating) return;
     const candidate = evaluateWebInDriveAlert(activeCity, units, 35, voiceAlertPrefs);
     if (!candidate || spokenAlertIdsRef.current.has(candidate.id)) return;
     spokenAlertIdsRef.current.add(candidate.id);
     showInDriveAlert(candidate, true);
-  }, [activeCity, units, voiceAlertPrefs]);
+  }, [activeCity, isLocating, units, voiceAlertPrefs]);
 
-  const handleTestTtsAlert = () => {
-    const sample = buildSampleVoiceAlert(activeCity, units, 35, voiceAlertPrefs);
-    showInDriveAlert(sample, true);
+  const testingTtsRef = useRef<boolean>(false);
+  const handleTestTtsAlert = async () => {
+    if (testingTtsRef.current) return;
+    testingTtsRef.current = true;
+    try {
+      let targetCity = activeCity;
+      if (onRefreshLocationForVoice) {
+        setActiveInDriveAlert({
+          id: `locating:${Date.now()}`,
+          severity: 1,
+          category: 'rainStorm',
+          title: tr('Updating location…', 'Aktualizowanie lokalizacji…'),
+          detail: tr(
+            'Refreshing GPS and live forecast before speaking',
+            'Odświeżanie GPS i prognozy przed komunikatem głosowym'
+          ),
+          spokenText: '',
+        });
+        targetCity = (await onRefreshLocationForVoice()) ?? activeCity;
+      }
+      const sample = buildSampleVoiceAlert(targetCity, units, 35, voiceAlertPrefs);
+      showInDriveAlert(sample, true);
+    } finally {
+      testingTtsRef.current = false;
+    }
   };
 
   useEffect(() => {
@@ -810,7 +834,7 @@ export function AndroidAutoPreviewView({
         return;
       }
       if (hit(boxes.nowcast)) {
-        setCanvasMode('radar');
+        setCanvasMode('day-rain');
         return;
       }
       if (hit(boxes.hourly)) {
