@@ -470,7 +470,7 @@ fun MobileNowTab(
                                     .background(if (cabinAdvice.isSmogRecirculate) Color(0xFFFB923C) else Color(0xFFFCD34D)),
                             )
                             Text(
-                                text = "${cabinAdvice.shortTag} · ${cabinAdvice.detailText}",
+                                text = cabinAdvice.detailText,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFFFDE68A),
@@ -532,7 +532,7 @@ fun MobileNowTab(
                                     .background(if (sunGlare.isActiveGlare) Color(0xFFFB923C) else Color(0xFFFCD34D)),
                             )
                             Text(
-                                text = "${sunGlare.shortTag} · ${sunGlare.detail}",
+                                text = sunGlare.detail,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFFFEF3C7),

@@ -382,32 +382,32 @@ export function DashboardView({
               const cabinText =
                 isSmog && highFog
                   ? tr(
-                      'Recirculate + A/C · Smog & fogging — turn on cabin recirculation with A/C on windshield',
-                      'Obieg zamk. + A/C · Smog i parowanie — włącz obieg zamknięty z A/C na szybę'
+                      'Smog & fogging — turn on cabin recirculation with A/C on windshield',
+                      'Smog i parowanie — włącz obieg zamknięty z A/C na szybę'
                     )
                   : isSmog
                   ? tr(
-                      'Recirculate air · Poor air quality (smog) — switch cabin to recirculation mode',
-                      'Obieg zamknięty · Słabe powietrze (smog) — włącz obieg zamknięty w kabinie'
+                      'Poor air quality (smog) — switch cabin to recirculation mode',
+                      'Słabe powietrze (smog) — włącz obieg zamknięty w kabinie'
                     )
                   : isHighPollen && highFog
                   ? tr(
-                      `Recirculate + A/C · High pollen (${pollenName}) & fogging — use cabin filter with A/C`,
-                      `Obieg zamk. + A/C · Wysokie pylenie (${pollenName}) i parowanie — włącz obieg zamknięty z A/C`
+                      `High pollen (${pollenName}) & fogging — use cabin filter with A/C`,
+                      `Wysokie pylenie (${pollenName}) i parowanie — włącz obieg zamknięty z A/C`
                     )
                   : isHighPollen
                   ? tr(
-                      `Recirculate · pollen · High ${pollenName} pollen — enable cabin recirculation / allergen filter`,
-                      `Obieg zamk. · pyłki · Wysokie pylenie (${pollenName}) — włącz obieg zamknięty i filtr kabinowy`
+                      `High ${pollenName} pollen — enable cabin recirculation / allergen filter`,
+                      `Wysokie pylenie (${pollenName}) — włącz obieg zamknięty i filtr kabinowy`
                     )
                   : current.tempC <= 1
                   ? tr(
-                      'Defrost + A/C · Frost & fogging risk — turn on windshield defrost with A/C',
-                      'Nawiew szyb + A/C · Ryzyko szronu i parowania — włącz nawiew na szybę z A/C'
+                      'Frost & fogging risk — turn on windshield defrost with A/C',
+                      'Ryzyko szronu i parowania — włącz nawiew na szybę z A/C'
                     )
                   : tr(
-                      'Defog + A/C · High fogging risk — turn on windshield vent with A/C',
-                      'Nawiew szyb + A/C · Parowanie szyb — włącz nawiew na szybę z A/C (osuszanie)'
+                      'High fogging risk — turn on windshield vent with A/C to dehumidify',
+                      'Parowanie szyb — włącz nawiew na szybę z A/C (osuszanie)'
                     );
 
               return (
@@ -454,9 +454,7 @@ export function DashboardView({
                           glare.isActiveGlare ? 'bg-orange-400' : 'bg-amber-300'
                         }`}
                       />
-                      <span>
-                        {glare.shortTag} · {glare.detail}
-                      </span>
+                      <span>{glare.detail}</span>
                     </div>
                   )}
                   {biomet.level >= 2 && (
