@@ -55,6 +55,7 @@ import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.GeminiVoiceBriefingManager
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
+import com.nikarmo.autoweather.data.hasLiveData
 import com.nikarmo.autoweather.ui.GpsIcon
 import com.nikarmo.autoweather.ui.MobileForecastTab
 import com.nikarmo.autoweather.ui.MobileNowTab
@@ -511,7 +512,14 @@ private fun OneUiMobileApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (activeTab) {
+            if (!activeCity.hasLiveData && activeTab != MobileTab.PLACES) {
+                NoLiveDataPanel(
+                    cityName = activeCity.name,
+                    isRefreshing = isRefreshing || isLocating,
+                    palette = palette,
+                    onRetry = { MockWeatherRepository.refreshActiveCity() },
+                )
+            } else when (activeTab) {
                 MobileTab.NOW -> MobileNowTab(
                     city = activeCity,
                     units = units,
@@ -588,6 +596,61 @@ private fun OneUiMobileApp(
                     },
                     onClearFeedback = { placeFeedback = null },
                     onSetFeedback = { placeFeedback = it },
+                )
+            }
+        }
+    }
+}
+
+/** Shown until the selected place has real weather, instead of placeholder numbers. */
+@Composable
+private fun NoLiveDataPanel(
+    cityName: String,
+    isRefreshing: Boolean,
+    palette: MobilePalette,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = cityName,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = if (isRefreshing) {
+                AppStrings.tr("Loading live weather…", "Pobieranie pogody na żywo…")
+            } else {
+                AppStrings.tr(
+                    "No forecast yet. Check your connection and try again.",
+                    "Brak prognozy. Sprawdź połączenie i spróbuj ponownie.",
+                )
+            },
+            fontSize = 14.sp,
+            color = palette.textSecondary,
+        )
+        if (!isRefreshing) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentBlue)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    text = AppStrings.tr("Try again", "Spróbuj ponownie"),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
                 )
             }
         }

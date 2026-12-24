@@ -16,6 +16,7 @@ import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -319,6 +320,17 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_forecast_refresh_btn, refreshPi)
 
+            if (!city.hasLiveData) {
+                // Placeholder numbers must not look like a forecast
+                views.setTextViewText(R.id.widget_forecast_temp, "—")
+                views.setImageViewResource(R.id.widget_forecast_icon, R.drawable.ic_weather_cloudy)
+                views.setTextViewText(R.id.widget_forecast_road, AppStrings.tr("No forecast yet", "Brak prognozy"))
+                views.setTextViewText(R.id.widget_forecast_subtitle, "")
+                views.setTextViewText(R.id.widget_forecast_updated, "")
+                HOURLY_SLOT_IDS.forEach { views.setViewVisibility(it, View.INVISIBLE) }
+                DAILY_ROW_IDS.forEach { views.setViewVisibility(it, View.GONE) }
+            }
+
             return views
         }
     }
@@ -329,7 +341,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val appCtx = context.applicationContext
-        MockWeatherRepository.init(appCtx)
+        MockWeatherRepository.init(appCtx, refresh = false)
         AutoWeatherWidgetProvider.updateAllWidgets(appCtx)
 
         val pendingResult = goAsync()
@@ -368,7 +380,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_FORECAST_WIDGET) {
             val appCtx = context.applicationContext
-            MockWeatherRepository.init(appCtx)
+            MockWeatherRepository.init(appCtx, refresh = false)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

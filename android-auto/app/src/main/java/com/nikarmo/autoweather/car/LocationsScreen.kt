@@ -26,6 +26,7 @@ import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherFormatters
 import com.nikarmo.autoweather.data.WeatherProvider
+import com.nikarmo.autoweather.data.hasLiveData
 
 class LocationsScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -232,14 +233,20 @@ class LocationsScreen(carContext: CarContext) : Screen(carContext) {
         MockWeatherRepository.getCities().take(remainingSlots).forEach { city ->
             val gpsPrefix = if (city.isCurrentLocation) "GPS · " else ""
             val activeTag = if (city.id == activeCity.id) AppStrings.tr(" (Active)", " (Aktywne)") else ""
-            val temp = WeatherFormatters.formatTemp(city.tempC, units)
+            val temp = if (city.hasLiveData) WeatherFormatters.formatTemp(city.tempC, units) else "—"
             val headline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
             val road = AppStrings.roadCondition(city.roadCondition)
 
             listBuilder.addItem(
                 Row.Builder()
                     .setTitle("$gpsPrefix${city.name}$activeTag · $temp")
-                    .addText("$headline · ${AppStrings.tr("Road", "Droga")} $road")
+                    .addText(
+                        if (city.hasLiveData) {
+                            "$headline · ${AppStrings.tr("Road", "Droga")} $road"
+                        } else {
+                            AppStrings.tr("No forecast yet", "Brak prognozy")
+                        }
+                    )
                     .setOnClickListener {
                         if (isPopping) return@setOnClickListener
                         isPopping = true

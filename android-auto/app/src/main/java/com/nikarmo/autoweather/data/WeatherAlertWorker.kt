@@ -67,7 +67,8 @@ object WeatherAlertScheduler {
  */
 object WeatherAlertNotifier {
     private const val PREFS_NAME = "oneui_auto_weather_alerts"
-    private const val KEY_NOTIFIED_IMGW_IDS = "notified_imgw_ids"
+    private const val KEY_NOTIFIED_IMGW_IDS_LEGACY = "notified_imgw_ids"
+    private const val KEY_NOTIFIED_IMGW = "notified_imgw_ordered"
     private const val KEY_LAST_RAIN_ALERT_MS = "last_rain_alert_ms"
     private const val KEY_LAST_FROST_ALERT_DATE = "last_frost_alert_date"
     private const val KEY_LAST_EVENING_FROST_DATE = "last_evening_frost_alert_date"
@@ -187,13 +188,15 @@ object WeatherAlertNotifier {
 
         // 1. New IMGW warnings (deduplicated per warning ID)
         if (city.imgwWarnings.isNotEmpty()) {
-            val seenIds = sp.getStringSet(KEY_NOTIFIED_IMGW_IDS, emptySet())
-                ?.toMutableSet()
-                ?: mutableSetOf()
+            var seenIds = if (sp.contains(KEY_NOTIFIED_IMGW)) {
+                NotifiedWarnings.decode(sp.getString(KEY_NOTIFIED_IMGW, null))
+            } else {
+                sp.getStringSet(KEY_NOTIFIED_IMGW_IDS_LEGACY, emptySet()).orEmpty().toList()
+            }
             var changed = false
 
             for (warning in city.imgwWarnings.sortedByDescending { it.level }) {
-                val dedupeKey = "${city.id}:${warning.id}"
+                val dedupeKey = NotifiedWarnings.key(city.id, warning.id)
                 if (seenIds.contains(dedupeKey)) continue
 
                 val title = "IMGW ${warning.level}° · ${warning.event} (${city.name})"
@@ -222,7 +225,7 @@ object WeatherAlertNotifier {
 
                 try {
                     notifier.notify(3000 + (dedupeKey.hashCode() and 0x7FFF), notif)
-                    seenIds.add(dedupeKey)
+                    seenIds = NotifiedWarnings.add(seenIds, dedupeKey)
                     changed = true
                 } catch (_: SecurityException) {
                     // Permission revoked concurrently
@@ -230,9 +233,10 @@ object WeatherAlertNotifier {
             }
 
             if (changed) {
-                // Keep stored set compact
-                val trimmed = if (seenIds.size > 40) seenIds.toList().takeLast(30).toSet() else seenIds
-                sp.edit().putStringSet(KEY_NOTIFIED_IMGW_IDS, trimmed).apply()
+                sp.edit()
+                    .putString(KEY_NOTIFIED_IMGW, NotifiedWarnings.encode(seenIds))
+                    .remove(KEY_NOTIFIED_IMGW_IDS_LEGACY)
+                    .apply()
             }
         }
 
@@ -442,10 +446,12 @@ class WeatherAlertWorker(
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         return try {
-            MockWeatherRepository.init(ctx)
+            MockWeatherRepository.init(ctx, refresh = false)
             val updated = MockWeatherRepository.refreshActiveCitySync(ctx)
             AutoWeatherWidgetProvider.updateAllWidgets(ctx)
-            if (updated != null) {
+            if (updated == null) {
+                return retryOrWaitForNextRun()
+            } else {
                 val units = MockWeatherRepository.units.value
                 if (MockWeatherRepository.backgroundAlertsEnabled.value) {
                     WeatherAlertNotifier.evaluateAndNotify(
@@ -470,7 +476,15 @@ class WeatherAlertWorker(
             }
             Result.success()
         } catch (_: Throwable) {
-            Result.retry()
+            retryOrWaitForNextRun()
         }
+    }
+
+    /** Retries a failed fetch a few times with backoff, then leaves it to the next periodic run. */
+    private fun retryOrWaitForNextRun(): Result =
+        if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
+
+    private companion object {
+        const val MAX_RETRIES = 3
     }
 }

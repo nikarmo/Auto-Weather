@@ -482,9 +482,11 @@ object MockWeatherRepository {
     @Volatile
     var lastMapStripHiddenMs: Long = 0L
 
-    fun init(context: Context) {
+    /** Pass [refresh] = false when the caller fetches right after, to avoid loading everything twice. */
+    fun init(context: Context, refresh: Boolean = true) {
         val ctx = context.applicationContext
         appContext = ctx
+        LiveWeatherApiClient.countyBordersSource = { ctx.assets.open(PolandCounties.ASSET_NAME) }
         if (prefs == null) {
             val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
@@ -539,7 +541,7 @@ object MockWeatherRepository {
                 WeatherAlertScheduler.sync(ctx, true)
             }
         }
-        refreshActiveCity()
+        if (refresh) refreshActiveCity()
     }
 
     fun setDynamicAppIconEnabled(enabled: Boolean) {
@@ -710,6 +712,7 @@ object MockWeatherRepository {
     }
 
     fun buildTestVoiceAlertText(city: WeatherCityData, units: UnitSystem): String {
+        if (!city.hasLiveData) return AppStrings.noLiveForecast(city.name)
         val biomet = AppStrings.computeDriverBiometAdvice(city, units)
         val storm = AppStrings.computeStormHailAdvice(city)
         if (storm != null) return storm.spokenText
@@ -750,8 +753,8 @@ object MockWeatherRepository {
      * Rate-limited per hazard key (25 min cooldown) and filtered by user voice alert categories.
      */
     fun evaluateInDriveSafetyAlert(city: WeatherCityData, units: UnitSystem): InDriveSafetyAlert? {
-        if (city.dataSourceLabel == "Cached" || city.dataSourceLabel == "Loading…") return null
         val now = System.currentTimeMillis()
+        if (!city.isFreshForAlerts(now)) return null
         val allowRainStorm = _voiceAlertRainStormEnabled.value
         val allowRoadWind = _voiceAlertRoadWindEnabled.value
         val allowBiometSmog = _voiceAlertBiometSmogEnabled.value
@@ -1657,7 +1660,7 @@ object MockWeatherRepository {
         lng: Double,
         isCurrentLocation: Boolean,
     ): WeatherCityData {
-        val template = _cities.value.first()
+        val template = _cities.value.first().withoutWeather()
         return template.copy(
             id = id,
             name = name,
@@ -1665,9 +1668,7 @@ object MockWeatherRepository {
             routeCorridor = routeCorridor,
             lat = lat,
             lng = lng,
-            condition = WeatherCondition.CLOUDY,
             conditionLabel = AppStrings.tr("Loading…", "Ładowanie…"),
-            rainRateMmH = 0.0,
             rainSummaryHeadline = AppStrings.tr("Fetching live weather…", "Pobieranie prognozy na żywo…"),
             rainSummarySubtext = AppStrings.tr("Loading forecast for $name.", "Ładowanie prognozy dla: $name."),
             nowcast60m = buildNowcast(
@@ -1683,7 +1684,6 @@ object MockWeatherRepository {
                     dayTempSlots = null,
                 )
             },
-            imgwWarnings = emptyList(),
             dataSourceLabel = AppStrings.tr("Loading", "Ładowanie"),
             isCurrentLocation = isCurrentLocation,
         )
@@ -1723,6 +1723,7 @@ object MockWeatherRepository {
         activeCityRefreshJob = scope.launch {
             _isRefreshing.value = true
             _statusMessage.value = null
+            if (!targetCity.hasLiveData) notifyListeners()
             try {
                 val updated = LiveWeatherApiClient.fetchCityWeather(
                     baseCity = targetCity,
@@ -1762,6 +1763,7 @@ object MockWeatherRepository {
             } finally {
                 if (seq == activeCityFetchSeq.get()) {
                     _isRefreshing.value = false
+                    notifyListeners()
                 }
             }
         }
@@ -1894,7 +1896,7 @@ object MockWeatherRepository {
                 _selectedCity.value = fetched
                 prefs?.edit()?.putString(KEY_SELECTED_CITY_ID, CURRENT_LOCATION_ID)?.apply()
                 clearRadarIfMismatched(fetched)
-                syncDynamicAppIcon(fetched.condition, fetched.isDay)
+                if (fetched.hasLiveData) syncDynamicAppIcon(fetched.condition, fetched.isDay)
                 syncHomeWidgets()
                 notifyListeners()
                 return fetched

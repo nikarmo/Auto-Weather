@@ -151,7 +151,7 @@ object GeminiVoiceBriefingManager {
                 var script: String? = null
                 var wavBytes: ByteArray? = null
 
-                if (apiKey.isNotEmpty()) {
+                if (apiKey.isNotEmpty() && targetCity.hasLiveData) {
                     script = runCatching { requestGeminiScript(targetCity, units, apiKey) }.getOrNull()
                     if (!isActive) return@launch
                     if (!script.isNullOrBlank()) {
@@ -616,6 +616,7 @@ object GeminiVoiceBriefingManager {
     }
 
     private fun buildFallbackScript(city: WeatherCityData, units: UnitSystem): String {
+        if (!city.hasLiveData) return AppStrings.noLiveForecast(city.name)
         val condLabel = AppStrings.conditionLabel(city.condition, city.conditionLabel)
         val headline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
         val roadLabel = AppStrings.roadCondition(city.roadCondition)

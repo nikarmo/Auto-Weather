@@ -23,6 +23,7 @@ import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -246,6 +247,21 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshPi)
 
+            if (!city.hasLiveData) {
+                // Placeholder numbers must not look like a forecast
+                views.setTextViewText(R.id.widget_temp, "—")
+                views.setImageViewResource(R.id.widget_weather_icon, R.drawable.ic_weather_cloudy)
+                views.setTextViewText(R.id.widget_road_rain, AppStrings.tr("No forecast yet", "Brak prognozy"))
+                views.setTextViewText(R.id.widget_region, AppStrings.cleanRegionName(city.region))
+                views.setTextViewText(R.id.widget_condition, "")
+                views.setTextViewText(R.id.widget_hi_lo, "")
+                views.setTextViewText(R.id.widget_updated, "")
+                views.setTextViewText(R.id.widget_aq_text, "")
+                views.setViewVisibility(R.id.widget_aq_dot, View.GONE)
+                views.setViewVisibility(R.id.widget_rain_strip, View.GONE)
+                views.setViewVisibility(R.id.widget_driver_pill, View.GONE)
+            }
+
             return views
         }
 
@@ -362,7 +378,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val appCtx = context.applicationContext
-        MockWeatherRepository.init(appCtx)
+        MockWeatherRepository.init(appCtx, refresh = false)
         updateAllWidgets(appCtx)
 
         val pendingResult = goAsync()
@@ -382,7 +398,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_WIDGET) {
             val appCtx = context.applicationContext
-            MockWeatherRepository.init(appCtx)
+            MockWeatherRepository.init(appCtx, refresh = false)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

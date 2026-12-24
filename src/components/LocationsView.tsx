@@ -20,6 +20,7 @@ import {
   formatTemp,
 } from '../data/weatherData';
 import { searchPlaces, type GeocodedPlace } from '../services/weatherApi';
+import { hasLiveData } from '../utils/liveData';
 import { WeatherIcon } from './WeatherIcon';
 import {
   tr,
@@ -172,7 +173,9 @@ export function LocationsView({
                 </h2>
                 <p className="text-xs sm:text-sm text-blue-100/85 mt-0.5">
                   {currentGpsCity
-                    ? `${currentGpsCity.region} · ${formatTemp(currentGpsCity.current.tempC, units)} · ${translateRainHeadline(currentGpsCity.current.rainSummaryHeadline)}`
+                    ? hasLiveData(currentGpsCity)
+                      ? `${currentGpsCity.region} · ${formatTemp(currentGpsCity.current.tempC, units)} · ${translateRainHeadline(currentGpsCity.current.rainSummaryHeadline)}`
+                      : currentGpsCity.region
                     : tr(
                         'Detect your live GPS position and pin it at the top of Android Auto.',
                         'Wykryj swoją pozycję GPS i przypnij ją na górze listy Android Auto.'
@@ -539,6 +542,7 @@ export function LocationsView({
         {cities.map((city, idx) => {
           const isSelected = city.id === selectedCityId;
           const isInAndroidAuto = idx < 6;
+          const isLive = hasLiveData(city);
           return (
             <div
               key={city.id}
@@ -581,9 +585,9 @@ export function LocationsView({
                 </button>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <WeatherIcon condition={city.current.condition} size={42} />
+                  {isLive && <WeatherIcon condition={city.current.condition} size={42} />}
                   <span className="font-display text-3xl font-semibold tabular-nums">
-                    {formatTemp(city.current.tempC, units)}
+                    {isLive ? formatTemp(city.current.tempC, units) : '—'}
                   </span>
                 </div>
               </div>
@@ -598,21 +602,25 @@ export function LocationsView({
                     isSelected ? 'text-white' : 'text-slate-800 dark:text-slate-100'
                   }`}
                 >
-                  {translateRainHeadline(city.current.rainSummaryHeadline)}
+                  {isLive
+                    ? translateRainHeadline(city.current.rainSummaryHeadline)
+                    : tr('Forecast loads when you open this place', 'Prognoza wczyta się po otwarciu miejsca')}
                 </div>
-                <div
-                  className={`mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums ${
-                    isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  <span>{formatRainRate(city.current.rainRateMmH, units)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{tr('Road', 'Droga')} {translateRoadCondition(city.current.roadCondition)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {tr('H', 'Maks.')} {formatTemp(city.current.highC, units)} / {tr('L', 'Min.')} {formatTemp(city.current.lowC, units)}
-                  </span>
-                </div>
+                {isLive && (
+                  <div
+                    className={`mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums ${
+                      isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <span>{formatRainRate(city.current.rainRateMmH, units)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{tr('Road', 'Droga')} {translateRoadCondition(city.current.roadCondition)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {tr('H', 'Maks.')} {formatTemp(city.current.highC, units)} / {tr('L', 'Min.')} {formatTemp(city.current.lowC, units)}
+                    </span>
+                  </div>
+                )}
               </button>
 
               <div

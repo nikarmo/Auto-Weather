@@ -35,6 +35,7 @@ import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -544,6 +545,14 @@ class OneUiCarSurfaceRenderer(
         try {
             MockWeatherRepository.notifyCarUserInteraction()
             val mode = MockWeatherRepository.canvasMode.value
+            if (!MockWeatherRepository.selectedCity.value.hasLiveData) {
+                // No tiles are drawn yet, so a tap anywhere retries the download
+                val now = System.currentTimeMillis()
+                if (now - lastGestureActionMs < 320L) return
+                lastGestureActionMs = now
+                MockWeatherRepository.refreshActiveCity()
+                return
+            }
             if (mode == CarCanvasMode.ONE_UI_DASHBOARD) {
                 val now = System.currentTimeMillis()
                 if (now - lastGestureActionMs < 320L) return
@@ -1118,7 +1127,9 @@ class OneUiCarSurfaceRenderer(
                     showBiometOverlay = false
                 }
 
-                when (mode) {
+                if (!city.hasLiveData) {
+                    drawNoLiveData(canvas, layoutRect, city, theme)
+                } else when (mode) {
                     CarCanvasMode.ONE_UI_DASHBOARD -> {
                         drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
                         if (showBiometOverlay) {
@@ -1168,6 +1179,32 @@ class OneUiCarSurfaceRenderer(
             }
             isRendering = false
         }
+    }
+
+    /** Shown until the selected place has real weather, instead of placeholder numbers. */
+    private fun drawNoLiveData(canvas: Canvas, rect: RectF, city: WeatherCityData, theme: CarUiTheme) {
+        canvas.drawColor(theme.bg)
+        val m = CarMetrics(rect, dpi)
+        val maxWidth = rect.width() * 0.86f
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = m.sp(32f, 26f)
+            typeface = mediumTypeface
+            textAlign = Paint.Align.CENTER
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textSecondary
+            textSize = m.sp(20f, 17f)
+            typeface = regularTypeface
+            textAlign = Paint.Align.CENTER
+        }
+        val body = if (MockWeatherRepository.isRefreshing.value) {
+            AppStrings.tr("Loading live weather…", "Pobieranie pogody na żywo…")
+        } else {
+            AppStrings.tr("No forecast yet · tap to retry", "Brak prognozy · dotknij, aby ponowić")
+        }
+        drawFittedText(canvas, city.name, rect.centerX(), rect.centerY(), titlePaint, maxWidth)
+        drawFittedText(canvas, body, rect.centerX(), rect.centerY() + titlePaint.textSize * 1.2f, bodyPaint, maxWidth)
     }
 
     /**

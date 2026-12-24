@@ -1,3 +1,4 @@
+import { hasLiveData } from '../utils/liveData';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowLeft,
@@ -1965,14 +1966,16 @@ export function AndroidAutoPreviewView({
                         >
                           <div className="text-sm font-semibold">
                             {c.isCurrentLocation ? 'GPS · ' : ''}
-                            {c.name} {active ? tr('(Active)', '(Aktywne)') : ''} · {formatTemp(c.current.tempC, units)}
+                            {c.name} {active ? tr('(Active)', '(Aktywne)') : ''} · {hasLiveData(c) ? formatTemp(c.current.tempC, units) : '—'}
                           </div>
                           <div
                             className={`text-xs mt-0.5 ${
                               isDark ? 'text-slate-400' : 'text-slate-600'
                             }`}
                           >
-                            {translateRainHeadline(c.current.rainSummaryHeadline)} · {tr('Road', 'Droga')} {translateRoadCondition(c.current.roadCondition)}
+                            {hasLiveData(c)
+                              ? `${translateRainHeadline(c.current.rainSummaryHeadline)} · ${tr('Road', 'Droga')} ${translateRoadCondition(c.current.roadCondition)}`
+                              : c.region}
                           </div>
                         </button>
                       );

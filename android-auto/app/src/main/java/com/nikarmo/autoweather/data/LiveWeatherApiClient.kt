@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import java.io.BufferedReader
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -88,92 +89,14 @@ object LiveWeatherApiClient {
         val teryt: Set<String>,
     )
 
-    private data class PolandTerytAnchor(
-        val lat: Double,
-        val lng: Double,
-        val teryt4: String,
-        val voiv2: String,
-        val aliases: List<String>,
-    )
+    /** Opens the bundled county borders; set from MockWeatherRepository.init. */
+    @Volatile
+    var countyBordersSource: (() -> InputStream)? = null
 
-    private val POLAND_TERYT_ANCHORS = listOf(
-        PolandTerytAnchor(52.2297, 21.0122, "1465", "14", listOf("warszawa", "warsaw")),
-        PolandTerytAnchor(50.0647, 19.9450, "1261", "12", listOf("krakow", "cracow")),
-        PolandTerytAnchor(51.1079, 17.0385, "0264", "02", listOf("wroclaw")),
-        PolandTerytAnchor(51.7592, 19.4560, "1061", "10", listOf("lodz")),
-        PolandTerytAnchor(52.4064, 16.9252, "3064", "30", listOf("poznan")),
-        PolandTerytAnchor(54.3520, 18.6466, "2261", "22", listOf("gdansk")),
-        PolandTerytAnchor(54.5189, 18.5305, "2262", "22", listOf("gdynia")),
-        PolandTerytAnchor(54.4416, 18.5601, "2264", "22", listOf("sopot")),
-        PolandTerytAnchor(53.4285, 14.5528, "3262", "32", listOf("szczecin")),
-        PolandTerytAnchor(53.1235, 18.0084, "0461", "04", listOf("bydgoszcz")),
-        PolandTerytAnchor(53.0138, 18.5984, "0463", "04", listOf("torun")),
-        PolandTerytAnchor(51.2465, 22.5684, "0663", "06", listOf("lublin")),
-        PolandTerytAnchor(53.1325, 23.1688, "2061", "20", listOf("bialystok")),
-        PolandTerytAnchor(50.2649, 19.0238, "2469", "24", listOf("katowice")),
-        PolandTerytAnchor(50.2945, 18.6714, "2466", "24", listOf("gliwice")),
-        PolandTerytAnchor(50.3249, 18.7857, "2478", "24", listOf("zabrze")),
-        PolandTerytAnchor(50.3484, 18.9157, "2462", "24", listOf("bytom")),
-        PolandTerytAnchor(50.2863, 19.1041, "2475", "24", listOf("sosnowiec")),
-        PolandTerytAnchor(50.8118, 19.1203, "2464", "24", listOf("czestochowa")),
-        PolandTerytAnchor(49.8224, 19.0444, "2461", "24", listOf("bielsko-biala", "bielsko biala")),
-        PolandTerytAnchor(50.0971, 18.5463, "2473", "24", listOf("rybnik")),
-        PolandTerytAnchor(50.1372, 18.9664, "2477", "24", listOf("tychy")),
-        PolandTerytAnchor(50.0412, 21.9991, "1863", "18", listOf("rzeszow")),
-        PolandTerytAnchor(50.8661, 20.6286, "2661", "26", listOf("kielce")),
-        PolandTerytAnchor(53.7784, 20.4801, "2862", "28", listOf("olsztyn")),
-        PolandTerytAnchor(50.6751, 17.9213, "1661", "16", listOf("opole")),
-        PolandTerytAnchor(52.7325, 15.2369, "0861", "08", listOf("gorzow wielkopolski", "gorzow")),
-        PolandTerytAnchor(51.9356, 15.5062, "0862", "08", listOf("zielona gora")),
-        PolandTerytAnchor(51.4027, 21.1471, "1463", "14", listOf("radom")),
-        PolandTerytAnchor(52.5463, 19.7065, "1462", "14", listOf("plock")),
-        PolandTerytAnchor(52.1676, 22.2902, "1464", "14", listOf("siedlce")),
-        PolandTerytAnchor(53.0844, 21.5754, "1461", "14", listOf("ostroleka")),
-        PolandTerytAnchor(49.2992, 19.9496, "1217", "12", listOf("zakopane")),
-        PolandTerytAnchor(50.0121, 20.9858, "1263", "12", listOf("tarnow")),
-        PolandTerytAnchor(49.6250, 20.6970, "1262", "12", listOf("nowy sacz")),
-        PolandTerytAnchor(54.1943, 16.1715, "3261", "32", listOf("koszalin")),
-        PolandTerytAnchor(53.9105, 14.2471, "3263", "32", listOf("swinoujscie")),
-        PolandTerytAnchor(54.4641, 17.0285, "2263", "22", listOf("slupsk")),
-        PolandTerytAnchor(54.1561, 19.4045, "2861", "28", listOf("elblag")),
-        PolandTerytAnchor(51.7673, 18.0853, "3061", "30", listOf("kalisz")),
-        PolandTerytAnchor(52.2230, 18.2511, "3062", "30", listOf("konin")),
-        PolandTerytAnchor(51.8403, 16.5749, "3063", "30", listOf("leszno")),
-        PolandTerytAnchor(51.2070, 16.1553, "0262", "02", listOf("legnica")),
-        PolandTerytAnchor(50.9044, 15.7194, "0261", "02", listOf("jelenia gora")),
-        PolandTerytAnchor(50.7714, 16.2843, "0265", "02", listOf("walbrzych")),
-        PolandTerytAnchor(52.6483, 19.0677, "0464", "04", listOf("wloclawek")),
-        PolandTerytAnchor(53.4837, 18.7536, "0462", "04", listOf("grudziadz")),
-        PolandTerytAnchor(50.7231, 23.2520, "0664", "06", listOf("zamosc")),
-        PolandTerytAnchor(51.1431, 23.4712, "0662", "06", listOf("chelm")),
-        PolandTerytAnchor(52.0324, 23.1165, "0661", "06", listOf("biala podlaska")),
-        PolandTerytAnchor(49.7839, 22.7678, "1862", "18", listOf("przemysl")),
-        PolandTerytAnchor(49.6887, 21.7706, "1861", "18", listOf("krosno")),
-        PolandTerytAnchor(50.5730, 21.6794, "1864", "18", listOf("tarnobrzeg")),
-        PolandTerytAnchor(53.1781, 22.0590, "2062", "20", listOf("lomza")),
-        PolandTerytAnchor(54.1115, 22.9308, "2063", "20", listOf("suwalki")),
-        PolandTerytAnchor(51.4052, 19.7030, "1062", "10", listOf("piotrkow trybunalski", "piotrkow")),
-        PolandTerytAnchor(51.9548, 20.1584, "1063", "10", listOf("skierniewice")),
-    )
-
-    private val VOIVODESHIP_PREFIXES = listOf(
-        "02" to listOf("dolnoslask", "lower silesia"),
-        "04" to listOf("kujawsko", "kuyavian"),
-        "06" to listOf("lubelsk", "lublin"),
-        "08" to listOf("lubusk", "lubusz"),
-        "10" to listOf("lodzk", "lodz"),
-        "12" to listOf("malopolsk", "lesser poland"),
-        "14" to listOf("mazowieck", "masovia", "mazovia"),
-        "16" to listOf("opolsk", "opole"),
-        "18" to listOf("podkarpack", "subcarpathian"),
-        "20" to listOf("podlask", "podlaskie"),
-        "22" to listOf("pomorsk", "pomeranian"),
-        "24" to listOf("slask", "silesia"),
-        "26" to listOf("swietokrzysk", "holy cross"),
-        "28" to listOf("warminsko", "warmian"),
-        "30" to listOf("wielkopolsk", "greater poland"),
-        "32" to listOf("zachodniopomorsk", "west pomeranian"),
-    )
+    private val polandCounties: PolandCounties by lazy {
+        val source = checkNotNull(countyBordersSource) { "County borders not configured" }
+        source().bufferedReader().useLines { PolandCounties(it) }
+    }
 
     @Volatile
     private var cachedImgwStations: List<ImgwStationObservation> = emptyList()
@@ -246,7 +169,7 @@ object LiveWeatherApiClient {
             }
         }
         val warnings = runCatching {
-            fetchImgwWarningsForLocation(fetched.lat, fetched.lng, fetched.name, fetched.region)
+            fetchImgwWarningsForLocation(fetched.lat, fetched.lng)
         }.getOrDefault(emptyList())
         val airQuality = runCatching {
             fetchAirQualityForLocation(fetched.lat, fetched.lng)
@@ -714,8 +637,6 @@ object LiveWeatherApiClient {
     private fun fetchImgwWarningsForLocation(
         lat: Double,
         lng: Double,
-        cityName: String,
-        regionName: String,
     ): List<ImgwWarning> {
         if (!isInsidePoland(lat, lng)) return emptyList()
         val all = fetchImgwWarningsCached()
@@ -725,49 +646,8 @@ object LiveWeatherApiClient {
         val active = all.filter { it.validToMs == 0L || it.validToMs > nowMs - 600_000L }
         if (active.isEmpty()) return emptyList()
 
-        val normCity = foldPolishAscii(cityName)
-        val normRegion = foldPolishAscii(regionName)
-
-        var exactTeryt4: String? = null
-        var voiv2: String? = null
-
-        if (normCity.isNotEmpty()) {
-            val byName = POLAND_TERYT_ANCHORS.firstOrNull { anchor ->
-                anchor.aliases.any { alias -> normCity == alias || normCity.contains(alias) }
-            }
-            if (byName != null) {
-                exactTeryt4 = byName.teryt4
-                voiv2 = byName.voiv2
-            }
-        }
-
-        if (voiv2 == null && normRegion.isNotEmpty()) {
-            voiv2 = VOIVODESHIP_PREFIXES.firstOrNull { (_, keywords) ->
-                keywords.any { kw -> normRegion.contains(kw) }
-            }?.first
-        }
-
-        var nearestAnchor = POLAND_TERYT_ANCHORS.first()
-        var bestDistKm = Double.MAX_VALUE
-        for (anchor in POLAND_TERYT_ANCHORS) {
-            val d = haversineKm(lat, lng, anchor.lat, anchor.lng)
-            if (d < bestDistKm) {
-                bestDistKm = d
-                nearestAnchor = anchor
-            }
-        }
-        if (exactTeryt4 == null && bestDistKm <= 26.0) {
-            exactTeryt4 = nearestAnchor.teryt4
-        }
-        val resolvedVoiv2 = voiv2 ?: nearestAnchor.voiv2
-
-        val matched = active.filter { w ->
-            if (exactTeryt4 != null) {
-                exactTeryt4 in w.teryt
-            } else {
-                w.teryt.any { code -> code.startsWith(resolvedVoiv2) }
-            }
-        }.sortedWith(
+        val teryt4 = polandCounties.findTeryt(lat, lng) ?: return emptyList()
+        val matched = active.filter { teryt4 in it.teryt }.sortedWith(
             compareByDescending<RawImgwWarningRecord> { it.level }
                 .thenByDescending { if (it.validFromMs <= nowMs) 1 else 0 }
                 .thenByDescending { it.probability }
