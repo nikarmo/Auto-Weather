@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.data.AirQualityInfo
 import com.nikarmo.autoweather.data.AppStrings
-import com.nikarmo.autoweather.data.ImgwWarning
 import com.nikarmo.autoweather.data.LiveRadarBitmapBundle
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
@@ -451,183 +451,9 @@ fun MobileNowTab(
                             }
                         }
                     }
-
-                    val cabinAdvice = AppStrings.computeCabinAirAdvice(city)
-                    if (cabinAdvice.highPriority) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x380F172A))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (cabinAdvice.isSmogRecirculate) Color(0xFFFB923C) else Color(0xFFFCD34D)),
-                            )
-                            Text(
-                                text = cabinAdvice.detailText,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFDE68A),
-                                lineHeight = 15.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    val stormHail = AppStrings.computeStormHailAdvice(city)
-                    if (stormHail != null) {
-                        val isSevere = stormHail.level >= 2
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSevere) Color(0x4D7F1D1D) else Color(0x4078350F))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSevere) Color(0xFFF87171) else Color(0xFFFBBF24)),
-                            )
-                            Text(
-                                text = "${stormHail.headline} · ${stormHail.detail}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isSevere) Color(0xFFFECACA) else Color(0xFFFDE68A),
-                                lineHeight = 15.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    val sunGlare = AppStrings.computeSunGlareAdvice(
-                        city,
-                        MockWeatherRepository.getEffectiveRadarBearingDeg(),
-                    )
-                    if (sunGlare != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x3878350F))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (sunGlare.isActiveGlare) Color(0xFFFB923C) else Color(0xFFFCD34D)),
-                            )
-                            Text(
-                                text = sunGlare.detail,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFEF3C7),
-                                lineHeight = 15.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    val heroBiomet = AppStrings.computeDriverBiometAdvice(city, units)
-                    if (heroBiomet.level >= 2) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x457C2D12))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFB7185)),
-                            )
-                            Text(
-                                text = "${heroBiomet.headline} · ${heroBiomet.factorsText}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFEE2E2),
-                                lineHeight = 15.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
 
-                HorizontalDivider(color = Color(0x28FFFFFF))
-
-                val heroWindshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
-                val heroGlassLabel = when {
-                    heroWindshield != null && heroWindshield.second -> "${heroWindshield.first} · A/C"
-                    heroWindshield != null -> heroWindshield.first
-                    else -> AppStrings.tr("Clear glass", "Szyby czyste")
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · $heroGlassLabel",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFCD34D),
-                    )
-                    Text(
-                        text = city.drivingAdvisory,
-                        fontSize = 13.sp,
-                        color = Color(0xE6E2E8F0),
-                        lineHeight = 18.sp,
-                    )
-                    val topWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
-                    if (topWarning != null) {
-                        val extraTag = if (city.imgwWarnings.size > 1) " (+${city.imgwWarnings.size - 1})" else ""
-                        val untilTag = if (topWarning.validToShort.isNotEmpty()) {
-                            " (${AppStrings.tr("to", "do")} ${topWarning.validToShort})"
-                        } else {
-                            ""
-                        }
-                        val warnTint = when (topWarning.level) {
-                            3 -> Color(0xFFFCA5A5)
-                            2 -> Color(0xFFFDBA74)
-                            else -> Color(0xFFFDE68A)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "IMGW ${topWarning.level}° · ${topWarning.event}$extraTag$untilTag",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = warnTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (topWarning.description.isNotEmpty()) {
-                            Text(
-                                text = topWarning.description,
-                                fontSize = 12.sp,
-                                color = Color(0xCCE2E8F0),
-                                lineHeight = 16.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                DriverAdvisoriesPanel(city, units, MockWeatherRepository.getEffectiveRadarBearingDeg())
             }
         }
 
@@ -648,7 +474,7 @@ fun MobileNowTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${AppStrings.tr("60-Minute Rain Forecast", "60-minutowa prognoza opadów")} · ${AppStrings.tr("5-min", "co 5 min")}",
+                        text = AppStrings.tr("Next 60 minutes", "Opady w 60 min"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.textSecondary,
@@ -660,13 +486,6 @@ fun MobileNowTab(
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         lineHeight = 25.sp,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = city.rainSummarySubtext,
-                        fontSize = 13.sp,
-                        color = palette.textSecondary,
-                        lineHeight = 18.sp,
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -685,6 +504,12 @@ fun MobileNowTab(
                     )
                 }
             }
+            Text(
+                text = city.rainSummarySubtext,
+                fontSize = 13.sp,
+                color = palette.textSecondary,
+                lineHeight = 18.sp,
+            )
 
             if (selectedPoint != null) {
                 HorizontalDivider(color = palette.divider)
@@ -776,15 +601,25 @@ fun MobileNowTab(
                 }
             }
 
+            // Time axis: one cell per bar, so every label sits under its own bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(AppStrings.nowLabel(), fontSize = 11.sp, color = palette.textMuted)
-                Text("+15m", fontSize = 11.sp, color = palette.textMuted)
-                Text("+30m", fontSize = 11.sp, color = palette.textMuted)
-                Text("+45m", fontSize = 11.sp, color = palette.textMuted)
-                Text("+60m", fontSize = 11.sp, color = palette.textMuted)
+                city.nowcast60m.forEach { pt ->
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (pt.minuteOffset % 15 == 0) {
+                            Text(
+                                text = if (pt.minuteOffset == 0) AppStrings.nowLabel() else "+${pt.minuteOffset}m",
+                                fontSize = 11.sp,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.wrapContentWidth(unbounded = true),
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -824,7 +659,7 @@ fun MobileNowTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${AppStrings.tr("Rain Radar", "Radar opadów")} · ${city.name}",
+                        text = "Radar · ${city.name}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
@@ -890,6 +725,7 @@ fun MobileNowTab(
                     }
                     drawPath(arrow, color = Color(0xFF3B82F6))
                 }
+                RadarCityLabel(city.name, palette.isDark, Modifier.align(Alignment.Center))
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1154,10 +990,11 @@ fun MobileNowTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = AppStrings.tr("Biomet & Driver Focus", "Biomet i zmęczenie kierowcy"),
+                        text = AppStrings.tr("Biomet & Driver Focus", "Biomet i zmęczenie"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.textSecondary,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     Text(
                         text = "${biomet.statusLabel} · ${biomet.score}/100",

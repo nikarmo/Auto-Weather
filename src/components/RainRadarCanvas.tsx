@@ -373,6 +373,17 @@ export function RainRadarCanvas({
     ctx.fill();
     ctx.restore();
 
+    // City name below the marker, which hides the basemap's own label
+    ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = isDark ? 'rgba(11, 14, 20, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+    ctx.strokeText(city.name, cx, cy + 19, width - 24);
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#0F172A';
+    ctx.fillText(city.name, cx, cy + 19, width - 24);
+
     // 8. User Tap Inspection Probe
     if (probe && !compact) {
       const [px, py] = toScreen(probe.nx, probe.ny);
@@ -507,10 +518,13 @@ export function RainRadarCanvas({
       {/* Top Bar */}
       <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-100 dark:border-white/[0.06]">
         <div className="contents sm:block sm:min-w-0 sm:flex-1">
-          <h3 className="min-w-0 flex-1 font-display text-lg font-semibold text-slate-900 dark:text-white truncate">
-            {tr('Rain Radar', 'Radar opadów')} · {city.name}
+          <h3
+            className={`min-w-0 ${compact ? 'flex-1' : 'w-full'} font-display text-lg font-semibold text-slate-900 dark:text-white truncate`}
+          >
+            <span className="sm:hidden">Radar</span>
+            <span className="hidden sm:inline">{tr('Rain Radar', 'Radar opadów')}</span> · {city.name}
           </h3>
-          <div className="order-last w-full sm:mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className={`${compact ? 'order-last' : ''} w-full sm:mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums`}>
             <span className="font-mono font-medium text-blue-600 dark:text-sky-400">
               {showImgwGrsVideo && activeGrsFrame ? activeGrsFrame.label : offsetText}
             </span>
@@ -539,7 +553,7 @@ export function RainRadarCanvas({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className={`flex flex-wrap items-center gap-2 ${compact ? 'shrink-0' : ''}`}>
           {compact && onExpand ? (
             <button
               type="button"

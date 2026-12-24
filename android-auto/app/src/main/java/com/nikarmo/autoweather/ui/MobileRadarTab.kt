@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,15 +187,13 @@ fun MobileRadarTab(
                 .background(palette.cardBg)
                 .border(1.dp, palette.cardBorder, RoundedCornerShape(28.dp)),
         ) {
-            // Top Radar Header & Layer Toggles
-            Row(
+            // Top Radar Header, with the layer toggles below so they do not squeeze the city name
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column {
                     Text(
                         text = "${AppStrings.tr("Rain Radar", "Radar opadów")} · ${city.name}",
                         fontSize = 18.sp,
@@ -212,7 +212,7 @@ fun MobileRadarTab(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (provider == WeatherProvider.IMGW) {
                         RadarToggleChip(
@@ -441,6 +441,16 @@ fun MobileRadarTab(
                         drawPath(navArrow, color = Color(0xFF3B82F6))
                     }
                     }
+                }
+
+                if (activeGrsBmp == null) {
+                    RadarCityLabel(
+                        name = city.name,
+                        isDark = palette.isDark,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset { IntOffset(panOffset.x.roundToInt(), panOffset.y.roundToInt()) },
+                    )
                 }
 
                 // Floating Right-Side Zoom & Recenter Controls
