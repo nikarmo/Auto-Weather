@@ -76,6 +76,10 @@ jobs:
             yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
+      - name: Run unit tests
+        working-directory: android-auto
+        run: gradle testDebugUnitTest --stacktrace
+
       - name: Build Android Auto Debug APK
         working-directory: android-auto
         env:

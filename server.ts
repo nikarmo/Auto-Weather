@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {
+  matchImgwWarningsForLocation,
+  type PublicImgwWarning,
+  type RawImgwWarningRecord,
+} from './server/imgwWarnings.ts';
 
 const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
@@ -92,37 +97,6 @@ interface ImgwStationRecord {
   humidity: number | null;
 }
 
-interface RawImgwWarningRecord {
-  id: string;
-  event: string;
-  level: 1 | 2 | 3;
-  probability: number;
-  validFrom: string;
-  validTo: string;
-  validFromShort: string;
-  validToShort: string;
-  validFromMs: number;
-  validToMs: number;
-  description: string;
-  comment: string;
-  office: string;
-  teryt: string[];
-}
-
-interface PublicImgwWarning {
-  id: string;
-  event: string;
-  level: 1 | 2 | 3;
-  probability: number;
-  validFrom: string;
-  validTo: string;
-  validFromShort: string;
-  validToShort: string;
-  description: string;
-  comment: string;
-  office: string;
-}
-
 interface GiosStationRecord {
   id: number;
   name: string;
@@ -146,91 +120,6 @@ interface PublicAirQuality {
   dominantPollenEn?: string;
   dominantPollenGrains?: number | null;
 }
-
-const POLAND_TERYT_ANCHORS: ReadonlyArray<{
-  lat: number;
-  lng: number;
-  teryt4: string;
-  voiv2: string;
-  aliases: string[];
-}> = [
-  { lat: 52.2297, lng: 21.0122, teryt4: '1465', voiv2: '14', aliases: ['warszawa', 'warsaw'] },
-  { lat: 50.0647, lng: 19.945, teryt4: '1261', voiv2: '12', aliases: ['krakow', 'cracow'] },
-  { lat: 51.1079, lng: 17.0385, teryt4: '0264', voiv2: '02', aliases: ['wroclaw'] },
-  { lat: 51.7592, lng: 19.456, teryt4: '1061', voiv2: '10', aliases: ['lodz'] },
-  { lat: 52.4064, lng: 16.9252, teryt4: '3064', voiv2: '30', aliases: ['poznan'] },
-  { lat: 54.352, lng: 18.6466, teryt4: '2261', voiv2: '22', aliases: ['gdansk'] },
-  { lat: 54.5189, lng: 18.5305, teryt4: '2262', voiv2: '22', aliases: ['gdynia'] },
-  { lat: 54.4416, lng: 18.5601, teryt4: '2264', voiv2: '22', aliases: ['sopot'] },
-  { lat: 53.4285, lng: 14.5528, teryt4: '3262', voiv2: '32', aliases: ['szczecin'] },
-  { lat: 53.1235, lng: 18.0084, teryt4: '0461', voiv2: '04', aliases: ['bydgoszcz'] },
-  { lat: 53.0138, lng: 18.5984, teryt4: '0463', voiv2: '04', aliases: ['torun'] },
-  { lat: 51.2465, lng: 22.5684, teryt4: '0663', voiv2: '06', aliases: ['lublin'] },
-  { lat: 53.1325, lng: 23.1688, teryt4: '2061', voiv2: '20', aliases: ['bialystok'] },
-  { lat: 50.2649, lng: 19.0238, teryt4: '2469', voiv2: '24', aliases: ['katowice'] },
-  { lat: 50.2945, lng: 18.6714, teryt4: '2466', voiv2: '24', aliases: ['gliwice'] },
-  { lat: 50.3249, lng: 18.7857, teryt4: '2478', voiv2: '24', aliases: ['zabrze'] },
-  { lat: 50.3484, lng: 18.9157, teryt4: '2462', voiv2: '24', aliases: ['bytom'] },
-  { lat: 50.2863, lng: 19.1041, teryt4: '2475', voiv2: '24', aliases: ['sosnowiec'] },
-  { lat: 50.8118, lng: 19.1203, teryt4: '2464', voiv2: '24', aliases: ['czestochowa'] },
-  { lat: 49.8224, lng: 19.0444, teryt4: '2461', voiv2: '24', aliases: ['bielsko-biala', 'bielsko biala'] },
-  { lat: 50.0971, lng: 18.5463, teryt4: '2473', voiv2: '24', aliases: ['rybnik'] },
-  { lat: 50.1372, lng: 18.9664, teryt4: '2477', voiv2: '24', aliases: ['tychy'] },
-  { lat: 50.0412, lng: 21.9991, teryt4: '1863', voiv2: '18', aliases: ['rzeszow'] },
-  { lat: 50.8661, lng: 20.6286, teryt4: '2661', voiv2: '26', aliases: ['kielce'] },
-  { lat: 53.7784, lng: 20.4801, teryt4: '2862', voiv2: '28', aliases: ['olsztyn'] },
-  { lat: 50.6751, lng: 17.9213, teryt4: '1661', voiv2: '16', aliases: ['opole'] },
-  { lat: 52.7325, lng: 15.2369, teryt4: '0861', voiv2: '08', aliases: ['gorzow wielkopolski', 'gorzow'] },
-  { lat: 51.9356, lng: 15.5062, teryt4: '0862', voiv2: '08', aliases: ['zielona gora'] },
-  { lat: 51.4027, lng: 21.1471, teryt4: '1463', voiv2: '14', aliases: ['radom'] },
-  { lat: 52.5463, lng: 19.7065, teryt4: '1462', voiv2: '14', aliases: ['plock'] },
-  { lat: 52.1676, lng: 22.2902, teryt4: '1464', voiv2: '14', aliases: ['siedlce'] },
-  { lat: 53.0844, lng: 21.5754, teryt4: '1461', voiv2: '14', aliases: ['ostroleka'] },
-  { lat: 49.2992, lng: 19.9496, teryt4: '1217', voiv2: '12', aliases: ['zakopane'] },
-  { lat: 50.0121, lng: 20.9858, teryt4: '1263', voiv2: '12', aliases: ['tarnow'] },
-  { lat: 49.625, lng: 20.697, teryt4: '1262', voiv2: '12', aliases: ['nowy sacz'] },
-  { lat: 54.1943, lng: 16.1715, teryt4: '3261', voiv2: '32', aliases: ['koszalin'] },
-  { lat: 53.9105, lng: 14.2471, teryt4: '3263', voiv2: '32', aliases: ['swinoujscie'] },
-  { lat: 54.4641, lng: 17.0285, teryt4: '2263', voiv2: '22', aliases: ['slupsk'] },
-  { lat: 54.1561, lng: 19.4045, teryt4: '2861', voiv2: '28', aliases: ['elblag'] },
-  { lat: 51.7673, lng: 18.0853, teryt4: '3061', voiv2: '30', aliases: ['kalisz'] },
-  { lat: 52.223, lng: 18.2511, teryt4: '3062', voiv2: '30', aliases: ['konin'] },
-  { lat: 51.8403, lng: 16.5749, teryt4: '3063', voiv2: '30', aliases: ['leszno'] },
-  { lat: 51.207, lng: 16.1553, teryt4: '0262', voiv2: '02', aliases: ['legnica'] },
-  { lat: 50.9044, lng: 15.7194, teryt4: '0261', voiv2: '02', aliases: ['jelenia gora'] },
-  { lat: 50.7714, lng: 16.2843, teryt4: '0265', voiv2: '02', aliases: ['walbrzych'] },
-  { lat: 52.6483, lng: 19.0677, teryt4: '0464', voiv2: '04', aliases: ['wloclawek'] },
-  { lat: 53.4837, lng: 18.7536, teryt4: '0462', voiv2: '04', aliases: ['grudziadz'] },
-  { lat: 50.7231, lng: 23.252, teryt4: '0664', voiv2: '06', aliases: ['zamosc'] },
-  { lat: 51.1431, lng: 23.4712, teryt4: '0662', voiv2: '06', aliases: ['chelm'] },
-  { lat: 52.0324, lng: 23.1165, teryt4: '0661', voiv2: '06', aliases: ['biala podlaska'] },
-  { lat: 49.7839, lng: 22.7678, teryt4: '1862', voiv2: '18', aliases: ['przemysl'] },
-  { lat: 49.6887, lng: 21.7706, teryt4: '1861', voiv2: '18', aliases: ['krosno'] },
-  { lat: 50.573, lng: 21.6794, teryt4: '1864', voiv2: '18', aliases: ['tarnobrzeg'] },
-  { lat: 53.1781, lng: 22.059, teryt4: '2062', voiv2: '20', aliases: ['lomza'] },
-  { lat: 54.1115, lng: 22.9308, teryt4: '2063', voiv2: '20', aliases: ['suwalki'] },
-  { lat: 51.4052, lng: 19.703, teryt4: '1062', voiv2: '10', aliases: ['piotrkow trybunalski', 'piotrkow'] },
-  { lat: 51.9548, lng: 20.1584, teryt4: '1063', voiv2: '10', aliases: ['skierniewice'] },
-];
-
-const VOIVODESHIP_PREFIX_MAP: ReadonlyArray<{ voiv2: string; keywords: string[] }> = [
-  { voiv2: '02', keywords: ['dolnoslask', 'lower silesia'] },
-  { voiv2: '04', keywords: ['kujawsko', 'kuyavian'] },
-  { voiv2: '06', keywords: ['lubelsk', 'lublin'] },
-  { voiv2: '08', keywords: ['lubusk', 'lubusz'] },
-  { voiv2: '10', keywords: ['lodzk', 'lodz'] },
-  { voiv2: '12', keywords: ['malopolsk', 'lesser poland'] },
-  { voiv2: '14', keywords: ['mazowieck', 'masovia', 'mazovia'] },
-  { voiv2: '16', keywords: ['opolsk', 'opole'] },
-  { voiv2: '18', keywords: ['podkarpack', 'subcarpathian'] },
-  { voiv2: '20', keywords: ['podlask', 'podlaskie'] },
-  { voiv2: '22', keywords: ['pomorsk', 'pomeranian'] },
-  { voiv2: '24', keywords: ['slask', 'silesia'] },
-  { voiv2: '26', keywords: ['swietokrzysk', 'holy cross'] },
-  { voiv2: '28', keywords: ['warminsko', 'warmian'] },
-  { voiv2: '30', keywords: ['wielkopolsk', 'greater poland'] },
-  { voiv2: '32', keywords: ['zachodniopomorsk', 'west pomeranian'] },
-];
 
 let cachedImgwStations: ImgwStationRecord[] = [];
 let cachedImgwStationsAt = 0;
@@ -298,15 +187,6 @@ async function getImgwStationsCached(): Promise<ImgwStationRecord[]> {
     }
   }
   return cachedImgwStations;
-}
-
-function foldPolishAscii(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/ł/g, 'l')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
 }
 
 function parseImgwTimestampMs(raw: string): number {
@@ -377,103 +257,6 @@ async function getImgwWarningsCached(): Promise<RawImgwWarningRecord[]> {
 
 function isInsidePolandBounds(lat: number, lng: number): boolean {
   return lat >= 48.9 && lat <= 55.0 && lng >= 14.0 && lng <= 24.3;
-}
-
-function matchImgwWarningsForLocation(
-  warnings: RawImgwWarningRecord[],
-  lat: number,
-  lng: number,
-  cityName = '',
-  regionName = ''
-): PublicImgwWarning[] {
-  if (!isInsidePolandBounds(lat, lng) || warnings.length === 0) return [];
-
-  const now = Date.now();
-  const activeWarnings = warnings.filter((w) => w.validToMs === 0 || w.validToMs > now - 600_000);
-  if (activeWarnings.length === 0) return [];
-
-  const normCity = foldPolishAscii(cityName);
-  const normRegion = foldPolishAscii(regionName);
-
-  let exactTeryt4: string | null = null;
-  let voiv2: string | null = null;
-
-  // 1. Exact city name match
-  if (normCity) {
-    const byName = POLAND_TERYT_ANCHORS.find((a) =>
-      a.aliases.some((alias) => normCity === alias || normCity.includes(alias))
-    );
-    if (byName) {
-      exactTeryt4 = byName.teryt4;
-      voiv2 = byName.voiv2;
-    }
-  }
-
-  // 2. Voivodeship keyword match from region string (e.g. Mazowieckie / Masovian)
-  if (!voiv2 && normRegion) {
-    const byRegion = VOIVODESHIP_PREFIX_MAP.find((v) =>
-      v.keywords.some((kw) => normRegion.includes(kw))
-    );
-    if (byRegion) {
-      voiv2 = byRegion.voiv2;
-    }
-  }
-
-  // 3. Nearest Polish city anchor by GPS coordinates
-  let nearestAnchor = POLAND_TERYT_ANCHORS[0];
-  let bestDistKm = Infinity;
-  for (const anchor of POLAND_TERYT_ANCHORS) {
-    const d = haversineKm(lat, lng, anchor.lat, anchor.lng);
-    if (d < bestDistKm) {
-      bestDistKm = d;
-      nearestAnchor = anchor;
-    }
-  }
-  if (!exactTeryt4 && bestDistKm <= 26) {
-    exactTeryt4 = nearestAnchor.teryt4;
-  }
-  if (!voiv2) {
-    voiv2 = nearestAnchor.voiv2;
-  }
-
-  // Prefer exact 4-digit powiat TERYT match when known; otherwise fall back to voivodeship prefix match
-  const matched = activeWarnings.filter((w) => {
-    if (exactTeryt4 && w.teryt.includes(exactTeryt4)) return true;
-    if (!exactTeryt4 && voiv2 && w.teryt.some((code) => code.startsWith(voiv2!))) return true;
-    return false;
-  });
-
-  // Sort by highest severity level (3 > 2 > 1), currently active before upcoming, then probability
-  matched.sort((a, b) => {
-    if (b.level !== a.level) return b.level - a.level;
-    const aActive = a.validFromMs <= now ? 1 : 0;
-    const bActive = b.validFromMs <= now ? 1 : 0;
-    if (bActive !== aActive) return bActive - aActive;
-    return b.probability - a.probability;
-  });
-
-  // Deduplicate identical event+level entries keeping the most immediate one
-  const deduped: PublicImgwWarning[] = [];
-  const seen = new Set<string>();
-  for (const w of matched) {
-    const key = `${w.event.toLowerCase()}|${w.level}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    deduped.push({
-      id: w.id,
-      event: w.event,
-      level: w.level,
-      probability: w.probability,
-      validFrom: w.validFrom,
-      validTo: w.validTo,
-      validFromShort: w.validFromShort,
-      validToShort: w.validToShort,
-      description: w.description,
-      comment: w.comment,
-      office: w.office,
-    });
-  }
-  return deduped.slice(0, 4);
 }
 
 async function getImgwRadarManifestCached() {
@@ -870,12 +653,10 @@ async function startServer() {
       return;
     }
 
-    const cityName = sanitizeShortText(req.query.city, 64);
-    const regionName = sanitizeShortText(req.query.region, 64);
 
     const imgwWarningsPromise: Promise<PublicImgwWarning[]> = isInsidePolandBounds(lat, lng)
       ? getImgwWarningsCached()
-          .then((all) => matchImgwWarningsForLocation(all, lat, lng, cityName, regionName))
+          .then((all) => matchImgwWarningsForLocation(all, lat, lng))
           .catch(() => [])
       : Promise.resolve([]);
 
@@ -1137,8 +918,6 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid latitude or longitude.' });
       return;
     }
-    const cityName = sanitizeShortText(req.query.city, 64);
-    const regionName = sanitizeShortText(req.query.region, 64);
     try {
       if (!isInsidePolandBounds(lat, lng)) {
         res.setHeader('Cache-Control', 'public, max-age=300');
@@ -1146,7 +925,7 @@ async function startServer() {
         return;
       }
       const all = await getImgwWarningsCached();
-      const warnings = matchImgwWarningsForLocation(all, lat, lng, cityName, regionName);
+      const warnings = matchImgwWarningsForLocation(all, lat, lng);
       res.setHeader('Cache-Control', 'public, max-age=180');
       res.json({ warnings });
     } catch {

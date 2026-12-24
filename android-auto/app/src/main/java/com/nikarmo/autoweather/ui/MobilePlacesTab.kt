@@ -54,6 +54,7 @@ import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 import com.nikarmo.autoweather.data.WeatherProvider
 import java.util.Locale
 
@@ -388,7 +389,7 @@ fun MobilePlacesTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     WeatherGlyphIcon(
-                        condition = city.condition,
+                        condition = if (city.hasLiveData) city.condition else WeatherCondition.CLOUDY,
                         size = 32.dp,
                         onLightSurface = !isSelected && !palette.isDark,
                     )
@@ -403,7 +404,11 @@ fun MobilePlacesTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+                            text = if (city.hasLiveData) {
+                                AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+                            } else {
+                                AppStrings.tr("No forecast yet", "Brak prognozy")
+                            },
                             fontSize = 12.sp,
                             color = if (isSelected) Color(0xFFDBEAFE) else palette.textSecondary,
                             maxLines = 1,
@@ -412,7 +417,7 @@ fun MobilePlacesTab(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = WeatherFormatters.formatTempShort(city.tempC, units),
+                        text = if (city.hasLiveData) WeatherFormatters.formatTempShort(city.tempC, units) else "—",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isSelected) Color.White else palette.textPrimary,

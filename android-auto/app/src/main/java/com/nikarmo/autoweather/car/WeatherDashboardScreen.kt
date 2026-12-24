@@ -28,6 +28,8 @@ import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCondition
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
+import com.nikarmo.autoweather.data.isFreshForAlerts
 
 class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -103,7 +105,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             return
         }
         val units = MockWeatherRepository.units.value
-        val sig = "${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}|${city.pressureHpa}|${city.pressureDelta3h}|${city.humidity}"
+        // Freshness is part of the signature so live data equal to an old snapshot is still evaluated
+        val sig = "${city.isFreshForAlerts(System.currentTimeMillis())}|${city.id}|${city.dataSourceLabel}|${city.tempC}|${city.roadCondition}|${city.windGustKmh}|${city.imgwWarnings.size}|${city.rainRateMmH}|${city.capeJkg}|${city.pressureHpa}|${city.pressureDelta3h}|${city.humidity}"
         if (sig == lastAlertSignature) return
         lastAlertSignature = sig
 
@@ -604,19 +607,28 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             else -> R.drawable.ic_weather_rain
         }
 
-        val tempSummary = "${WeatherFormatters.formatTemp(city.tempC, units)} · ${AppStrings.conditionLabel(city.condition, city.conditionLabel)}"
+        val tempSummary = if (!city.hasLiveData) AppStrings.tr("No forecast yet", "Brak prognozy") else "${WeatherFormatters.formatTemp(city.tempC, units)} · ${AppStrings.conditionLabel(city.condition, city.conditionLabel)}"
         val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
         val glassLabel = if (windshield != null) windshield.first else AppStrings.tr("Clear glass", "Szyby czyste")
-        val drivingMetrics =
+        val drivingMetrics = if (!city.hasLiveData) {
+            "—"
+        } else {
             "${AppStrings.tr("Road", "Droga")} ${AppStrings.roadCondition(city.roadCondition)} · $glassLabel · ${AppStrings.tr("Vis", "Wid.")} ${
                 WeatherFormatters.formatDistance(city.visibilityKm, units)
             } · ${AppStrings.tr("Wind", "Wiatr")} ${WeatherFormatters.formatSpeed(city.windKmh, units)} ${AppStrings.windDir(city.windDirection)}"
+        }
 
         val paneBuilder = Pane.Builder()
             .addRow(
                 Row.Builder()
                     .setTitle(tempSummary)
-                    .addText(AppStrings.localizeRainHeadline(city.rainSummaryHeadline))
+                    .addText(
+                        if (city.hasLiveData) {
+                            AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+                        } else {
+                            AppStrings.noLiveForecast(city.name)
+                        }
+                    )
                     .build()
             )
             .addRow(

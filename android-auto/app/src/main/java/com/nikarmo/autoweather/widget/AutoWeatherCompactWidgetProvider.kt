@@ -14,6 +14,7 @@ import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,6 +117,14 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_compact_refresh_btn, refreshPi)
 
+            if (!city.hasLiveData) {
+                // Placeholder numbers must not look like a forecast
+                views.setTextViewText(R.id.widget_compact_temp, "—")
+                views.setImageViewResource(R.id.widget_compact_icon, R.drawable.ic_weather_cloudy)
+                views.setTextViewText(R.id.widget_compact_status, AppStrings.tr("No forecast yet", "Brak prognozy"))
+                views.setTextViewText(R.id.widget_compact_city, "$titlePrefix${city.name}")
+            }
+
             return views
         }
     }
@@ -126,7 +135,7 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val appCtx = context.applicationContext
-        MockWeatherRepository.init(appCtx)
+        MockWeatherRepository.init(appCtx, refresh = false)
         AutoWeatherWidgetProvider.updateAllWidgets(appCtx)
 
         val pendingResult = goAsync()
@@ -146,7 +155,7 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_COMPACT_WIDGET) {
             val appCtx = context.applicationContext
-            MockWeatherRepository.init(appCtx)
+            MockWeatherRepository.init(appCtx, refresh = false)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

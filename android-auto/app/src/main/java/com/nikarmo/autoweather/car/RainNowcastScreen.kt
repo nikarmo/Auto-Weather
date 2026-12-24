@@ -12,12 +12,22 @@ import androidx.car.app.model.Template
 import com.nikarmo.autoweather.data.AppStrings
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.WeatherFormatters
+import com.nikarmo.autoweather.data.hasLiveData
 
 class RainNowcastScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         return try {
             val city = MockWeatherRepository.selectedCity.value
+            if (!city.hasLiveData) {
+                return MessageTemplate.Builder(AppStrings.noLiveForecast(city.name))
+                    .applyHeaderCompat(
+                        carContext = carContext,
+                        title = AppStrings.tr("60-Min Rain", "Deszcz 60 min"),
+                        startAction = Action.BACK,
+                    )
+                    .build()
+            }
             val units = MockWeatherRepository.units.value
 
             val maxItems = try {

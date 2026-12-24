@@ -55,7 +55,12 @@ jobs:
           echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npx --yes bun@1.5.0 install --frozen-lockfile
+
+      - name: Type check and test
+        run: |
+          npm run lint
+          npm test
 
       - name: Build Vite PWA for GitHub Pages
         env:

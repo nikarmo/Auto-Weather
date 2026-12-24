@@ -6,9 +6,9 @@ export function bearingToCompass(deg: number): string {
 }
 
 export function formatUpdatedAgo(lastUpdatedIso?: string): string {
-  if (!lastUpdatedIso) return tr('Updated just now', 'Zaktualizowano przed chwilą');
+  if (!lastUpdatedIso) return tr('Not updated yet', 'Jeszcze nie zaktualizowano');
   const ts = Date.parse(lastUpdatedIso);
-  if (Number.isNaN(ts)) return tr('Updated just now', 'Zaktualizowano przed chwilą');
+  if (Number.isNaN(ts)) return tr('Not updated yet', 'Jeszcze nie zaktualizowano');
   const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60000));
   if (diffMin <= 1) return tr('Updated just now', 'Zaktualizowano przed chwilą');
   if (diffMin < 60) return tr(`Updated ${diffMin}m ago`, `Zaktualizowano ${diffMin} min temu`);

@@ -499,6 +499,11 @@ object AppStrings {
         }
     }
 
+    fun noLiveForecast(cityName: String): String = tr(
+        "$cityName: no live forecast yet. Check your connection.",
+        "$cityName: brak aktualnej prognozy. Sprawdź połączenie.",
+    )
+
     fun formatUpdatedAgo(lastUpdatedMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (lastUpdatedMs <= 0L) return ""
         val diffMin = ((nowMs - lastUpdatedMs).coerceAtLeast(0L) / 60_000L).toInt()

@@ -52,6 +52,9 @@ import {
   translateRoadCondition,
 } from './i18n/translations';
 import { updateDynamicWeatherFavicon } from './utils/dynamicFavicon';
+import { hasLiveData } from './utils/liveData';
+import { mergeGpsCity, resolveGpsIntervalMin } from './utils/gpsRefresh';
+import { NoLiveDataPanel } from './components/NoLiveDataPanel';
 
 const STORAGE_KEYS = {
   CITIES: 'oneui_auto_weather_cities_v2',
@@ -60,13 +63,13 @@ const STORAGE_KEYS = {
   UNITS: 'oneui_auto_weather_units_v1',
   PROVIDER: 'oneui_auto_weather_provider_v1',
   FORCE_GPS_ON_START: 'oneui_auto_weather_gps_on_start_v1',
-  GPS_REFRESH_INTERVAL: 'oneui_auto_weather_gps_interval_min_v1',
+  GPS_REFRESH_INTERVAL: 'oneui_auto_weather_gps_interval_min_v2',
+  GPS_REFRESH_INTERVAL_V1: 'oneui_auto_weather_gps_interval_min_v1',
   WIDGET_OPACITY: 'oneui_auto_weather_widget_opacity_v1',
   MORNING_FROST_ENABLED: 'oneui_auto_weather_morning_frost_enabled_v1',
   MORNING_FROST_HOUR: 'oneui_auto_weather_morning_frost_hour_v1',
 };
 
-const GPS_INTERVAL_OPTIONS = [0, 5, 10, 15, 30] as const;
 const WIDGET_OPACITY_OPTIONS = [100, 85, 65, 45, 25] as const;
 const FROST_HOUR_OPTIONS = [5, 6, 7, 8] as const;
 
@@ -151,8 +154,10 @@ export default function App() {
   });
   const [gpsRefreshIntervalMin, setGpsRefreshIntervalMin] = useState<number>(() => {
     try {
-      const raw = Number(localStorage.getItem(STORAGE_KEYS.GPS_REFRESH_INTERVAL));
-      return (GPS_INTERVAL_OPTIONS as readonly number[]).includes(raw) ? raw : 10;
+      return resolveGpsIntervalMin(
+        localStorage.getItem(STORAGE_KEYS.GPS_REFRESH_INTERVAL),
+        localStorage.getItem(STORAGE_KEYS.GPS_REFRESH_INTERVAL_V1)
+      );
     } catch {
       return 10;
     }
@@ -191,6 +196,8 @@ export default function App() {
     () => cities.find((c) => c.id === selectedCityId) ?? cities[0],
     [cities, selectedCityId]
   );
+
+  const activeCityIsLive = hasLiveData(activeCity);
 
   // Track the latest city snapshot for async refresh without stale closures
   const citiesRef = useRef<WeatherCityData[]>(cities);
@@ -256,10 +263,15 @@ export default function App() {
           setProviderNotice(err.message);
         } else {
           setProviderNotice(
-            tr(
-              'Unable to reach live weather provider. Showing cached forecast.',
-              'Brak połączenia z dostawcą pogody. Wyświetlanie zapisanej prognozy.'
-            )
+            hasLiveData(target)
+              ? tr(
+                  'Unable to reach live weather provider. Showing cached forecast.',
+                  'Brak połączenia z dostawcą pogody. Wyświetlanie zapisanej prognozy.'
+                )
+              : tr(
+                  'Unable to reach live weather provider.',
+                  'Brak połączenia z dostawcą pogody.'
+                )
           );
         }
         return null;
@@ -286,8 +298,9 @@ export default function App() {
 
   // Update browser tab icon to reflect the active city's live weather condition & day/night
   useEffect(() => {
+    if (!activeCityIsLive) return;
     updateDynamicWeatherFavicon(activeCity.current.condition, activeCity.current.isDay ?? true);
-  }, [activeCity.current.condition, activeCity.current.isDay]);
+  }, [activeCityIsLive, activeCity.current.condition, activeCity.current.isDay]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -423,6 +436,18 @@ export default function App() {
     try {
       const freshCity = (await refreshLocationForVoiceRef.current()) ?? activeCity;
       if (controller.signal.aborted) return;
+
+      if (!hasLiveData(freshCity)) {
+        setIsGeneratingVoice(false);
+        setVoiceBannerText(null);
+        setProviderNotice(
+          tr(
+            'No live forecast to read out yet. Check your connection and try again.',
+            'Brak aktualnej prognozy do odczytania. Sprawdź połączenie i spróbuj ponownie.'
+          )
+        );
+        return;
+      }
 
       setVoiceBannerText(
         tr(
@@ -619,6 +644,8 @@ export default function App() {
       stayInView?: boolean;
       silent?: boolean;
       forceFresh?: boolean;
+      /** Background refresh: update the GPS place without leaving the city being viewed. */
+      keepSelection?: boolean;
     }): Promise<WeatherCityData | null> => {
       if (isLocatingRef.current) return null;
       const silent = options?.silent ?? false;
@@ -665,21 +692,26 @@ export default function App() {
           resolved.country || '',
           { lat, lng }
         );
-        const gpsCity: WeatherCityData = {
-          ...baseCity,
-          id: 'current-location',
-          isCurrentLocation: true,
-          routeCorridor: `GPS · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
-        };
+        const gpsCity = mergeGpsCity(
+          citiesRef.current.find((c) => c.isCurrentLocation),
+          {
+            ...baseCity,
+            id: 'current-location',
+            isCurrentLocation: true,
+            routeCorridor: `GPS · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°`,
+          }
+        );
 
-        setCities((prev) => {
-          const withoutPrevGps = prev.filter((c) => c.id !== 'current-location' && !c.isCurrentLocation);
-          const next = [gpsCity, ...withoutPrevGps];
-          citiesRef.current = next;
-          return next;
-        });
+        // Update the ref synchronously: refreshCityWeather below looks the place up through it.
+        citiesRef.current = [
+          gpsCity,
+          ...citiesRef.current.filter((c) => c.id !== 'current-location' && !c.isCurrentLocation),
+        ];
+        setCities(citiesRef.current);
 
-        setSelectedCityId('current-location');
+        if (!options?.keepSelection) {
+          setSelectedCityId('current-location');
+        }
         if (!options?.stayInView && activeView === 'locations') {
           setActiveView('dashboard');
         }
@@ -748,7 +780,12 @@ export default function App() {
   useEffect(() => {
     if (gpsRefreshIntervalMin <= 0) return;
     const timerId = window.setInterval(() => {
-      void handleUseCurrentLocation({ stayInView: true, silent: true, forceFresh: true });
+      void handleUseCurrentLocation({
+        stayInView: true,
+        silent: true,
+        forceFresh: true,
+        keepSelection: true,
+      });
     }, gpsRefreshIntervalMin * 60_000);
     return () => window.clearInterval(timerId);
   }, [gpsRefreshIntervalMin, handleUseCurrentLocation]);
@@ -824,7 +861,7 @@ export default function App() {
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {c.name} {formatTemp(c.current.tempC, units)}
+                  {c.name} {hasLiveData(c) ? formatTemp(c.current.tempC, units) : '—'}
                 </button>
               );
             })}
@@ -954,11 +991,15 @@ export default function App() {
             </button>
 
             <div className="hidden 2xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0 mr-1">
-              <span>{translateCondition(activeCity.current.condition, activeCity.current.conditionLabel)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-blue-600 dark:text-sky-400">
-                {formatRainRate(activeCity.current.rainRateMmH, units)}
-              </span>
+              {activeCityIsLive && (
+                <>
+                  <span>{translateCondition(activeCity.current.condition, activeCity.current.conditionLabel)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-blue-600 dark:text-sky-400">
+                    {formatRainRate(activeCity.current.rainRateMmH, units)}
+                  </span>
+                </>
+              )}
             </div>
 
             <PWAInstallButton />
@@ -1018,7 +1059,15 @@ export default function App() {
         {/* Main Scrollable Infotainment Viewport */}
         <main className="flex-1 auto-scroll overflow-y-auto px-5 sm:px-7 py-5 pb-24 lg:pb-6">
           <div className="max-w-[1440px] mx-auto h-full">
-            {activeView === 'dashboard' && (
+            {!activeCityIsLive && activeView !== 'locations' && (
+              <NoLiveDataPanel
+                cityName={activeCity.name}
+                isLoading={isRefreshing}
+                onRetry={() => void refreshCityWeather(activeCity.id, provider)}
+              />
+            )}
+
+            {activeCityIsLive && activeView === 'dashboard' && (
               <DashboardView
                 city={activeCity}
                 units={units}
@@ -1031,7 +1080,7 @@ export default function App() {
               />
             )}
 
-            {activeView === 'radar' && (
+            {activeCityIsLive && activeView === 'radar' && (
               <div className="h-full min-h-[580px] flex flex-col">
                 <RainRadarCanvas
                   city={activeCity}
@@ -1046,7 +1095,7 @@ export default function App() {
               </div>
             )}
 
-            {activeView === 'forecast' && (
+            {activeCityIsLive && activeView === 'forecast' && (
               <ForecastView city={activeCity} units={units} />
             )}
 
@@ -1075,7 +1124,7 @@ export default function App() {
               />
             )}
 
-            {activeView === 'aa-preview' && (
+            {activeCityIsLive && activeView === 'aa-preview' && (
               <AndroidAutoPreviewView
                 cities={cities}
                 activeCity={activeCity}

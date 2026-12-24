@@ -1666,9 +1666,7 @@ export async function fetchLiveWeatherForCity(
   const lang = getApiLang();
   const proxyUrl = `/api/weather?provider=${encodeURIComponent(provider)}&lat=${encodeURIComponent(
     lat.toFixed(4)
-  )}&lng=${encodeURIComponent(lng.toFixed(4))}&lang=${lang}&city=${encodeURIComponent(
-    city.name
-  )}&region=${encodeURIComponent(city.region || '')}`;
+  )}&lng=${encodeURIComponent(lng.toFixed(4))}&lang=${lang}`;
 
   try {
     const res = await fetch(proxyUrl, { headers: { Accept: 'application/json' } });
