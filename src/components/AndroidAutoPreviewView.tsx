@@ -668,6 +668,7 @@ export function AndroidAutoPreviewView({
   const [cieloPreset, setCieloPreset] = useState<CieloWallpaperPreset>('sky');
   const [quickSettingsOpen, setQuickSettingsOpen] = useState<boolean>(false);
   const [radarIsPlaying, setRadarIsPlaying] = useState<boolean>(true);
+  const [showBiometOverlay, setShowBiometOverlay] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -678,7 +679,15 @@ export function AndroidAutoPreviewView({
     nowcast: null,
     hourly: null,
     driving: null,
+    advisory: null,
+    biometTile: null,
   });
+
+  useEffect(() => {
+    if (canvasMode !== 'oneui') {
+      setShowBiometOverlay(false);
+    }
+  }, [canvasMode]);
 
   const wakeControls = () => {
     setControlsVisible(true);
@@ -740,6 +749,9 @@ export function AndroidAutoPreviewView({
             ctx.scale(dpr, dpr);
             if (canvasMode === 'oneui') {
               drawOneUiBento(ctx, w, h, activeCity, units, tickRef.current, palette, 35, bentoHitboxesRef.current);
+              if (showBiometOverlay) {
+                drawBiometOverlayCard(ctx, w, h, activeCity, units, palette);
+              }
             } else if (canvasMode === 'highway-hud') {
               drawHighwayHudCanvas(ctx, w, h, activeCity, units, 35);
             } else if (canvasMode === 'day-rain') {
@@ -789,6 +801,7 @@ export function AndroidAutoPreviewView({
     imgwManifest,
     openWeatherConfigured,
     radarIsPlaying,
+    showBiometOverlay,
   ]);
 
   const handlePrevDay = () => {
@@ -819,6 +832,10 @@ export function AndroidAutoPreviewView({
     }
 
     if (canvasMode === 'oneui') {
+      if (showBiometOverlay) {
+        setShowBiometOverlay(false);
+        return;
+      }
       const hit = (box: BentoRect | null) =>
         box !== null &&
         clickX >= box.x &&
@@ -826,6 +843,10 @@ export function AndroidAutoPreviewView({
         clickY >= box.y &&
         clickY <= box.y + box.h;
       const boxes = bentoHitboxesRef.current;
+      if (hit(boxes.advisory) || hit(boxes.biometTile)) {
+        setShowBiometOverlay(true);
+        return;
+      }
       if (hit(boxes.hero)) {
         if (cities.length > 1) {
           const idx = Math.max(0, cities.findIndex((c) => c.id === activeCity.id));
@@ -2462,6 +2483,8 @@ interface BentoHitboxes {
   nowcast: BentoRect | null;
   hourly: BentoRect | null;
   driving: BentoRect | null;
+  advisory: BentoRect | null;
+  biometTile: BentoRect | null;
 }
 
 function compassToDegrees(dir: string): number | null {
@@ -2574,6 +2597,11 @@ function drawOneUiBento(
   const isUltraWideBento = totalW >= 880 && totalW / totalH >= 2.2;
   const isWide = totalW >= totalH * 1.05 && totalW >= 540;
 
+  if (hitboxes) {
+    hitboxes.advisory = null;
+    hitboxes.biometTile = null;
+  }
+
   if (isUltraWideBento) {
     // 3-Column Ultrawide Bento tailored for 1280x480 head units
     const availW = totalW - gap * 2;
@@ -2591,10 +2619,10 @@ function drawOneUiBento(
       hitboxes.driving = { x: col3Left, y: top, w: col3W, h: totalH };
     }
 
-    drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true, false);
+    drawHero(ctx, left, top, col1W, totalH, corner, city, units, tick, palette, m, true, false, hitboxes);
     drawNowcast(ctx, col2Left, top, col2W, midTopH, corner, city, units, palette, m);
-    drawHourly(ctx, col2Left, top + midTopH + gap, col2W, totalH - midTopH - gap, corner, city, units, palette, m, false);
-    drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m, headingDeg);
+    drawHourly(ctx, col2Left, top + midTopH + gap, col2W, totalH - midTopH - gap, corner, city, units, palette, m, false, hitboxes);
+    drawDrivingGrid(ctx, col3Left, top, col3W, totalH, corner, gap * 0.85, city, units, palette, m, headingDeg, hitboxes);
   } else if (isWide) {
     const leftColW = (totalW - gap) * 0.46;
     const topRowH = (totalH - gap) * 0.51;
@@ -2606,10 +2634,10 @@ function drawOneUiBento(
       hitboxes.hourly = { x: left + leftColW + gap, y: top + topRowH + gap, w: totalW - leftColW - gap, h: totalH - topRowH - gap };
     }
 
-    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false, false);
+    drawHero(ctx, left, top, leftColW, topRowH, corner, city, units, tick, palette, m, false, false, hitboxes);
     drawNowcast(ctx, left + leftColW + gap, top, totalW - leftColW - gap, topRowH, corner, city, units, palette, m);
-    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m, headingDeg);
-    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m, true);
+    drawDrivingGrid(ctx, left, top + topRowH + gap, leftColW, totalH - topRowH - gap, corner, gap * 0.8, city, units, palette, m, headingDeg, hitboxes);
+    drawHourly(ctx, left + leftColW + gap, top + topRowH + gap, totalW - leftColW - gap, totalH - topRowH - gap, corner, city, units, palette, m, true, hitboxes);
   } else {
     const h1 = (totalH - gap * 2) * 0.37;
     const h2 = (totalH - gap * 2) * 0.33;
@@ -2619,10 +2647,147 @@ function drawOneUiBento(
       hitboxes.hourly = null;
       hitboxes.driving = { x: left, y: top + h1 + h2 + gap * 2, w: totalW, h: totalH - h1 - h2 - gap * 2 };
     }
-    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false, true);
+    drawHero(ctx, left, top, totalW, h1, corner, city, units, tick, palette, m, false, true, hitboxes);
     drawNowcast(ctx, left, top + h1 + gap, totalW, h2, corner, city, units, palette, m);
-    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m, headingDeg);
+    drawDrivingGrid(ctx, left, top + h1 + h2 + gap * 2, totalW, totalH - h1 - h2 - gap * 2, corner, gap * 0.75, city, units, palette, m, headingDeg, hitboxes);
   }
+}
+
+function drawBiometOverlayCard(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  city: WeatherCityData,
+  units: UnitSystem,
+  palette: CarUiPalette
+) {
+  const m = createCarMetrics(w, h);
+  const biomet = computeDriverBiometAdvice(city, units);
+  const accentColor =
+    biomet.level === 2 ? '#F43F5E' : biomet.level === 1 ? '#F59E0B' : '#10B981';
+
+  ctx.fillStyle = palette.isDark ? 'rgba(4, 8, 16, 0.72)' : 'rgba(15, 23, 42, 0.54)';
+  ctx.fillRect(0, 0, w, h);
+
+  const cardW = clamp(w * 0.8, Math.min(w - 20, 300), 680);
+  const cardH = clamp(h * 0.56, Math.min(h - 24, 170), 255);
+  const cardX = (w - cardW) * 0.5;
+  const cardY = (h - cardH) * 0.5;
+  const corner = clamp(m.u(20), 14, 26);
+
+  drawRoundRect(ctx, cardX, cardY, cardW, cardH, corner);
+  ctx.fillStyle = palette.isDark ? '#121824' : '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle =
+    biomet.level === 2
+      ? 'rgba(244, 63, 94, 0.42)'
+      : biomet.level === 1
+      ? 'rgba(245, 158, 11, 0.42)'
+      : 'rgba(16, 185, 129, 0.42)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const padX = clamp(m.u(20), 14, 28);
+  const padY = clamp(m.u(16), 12, 22);
+  const left = cardX + padX;
+  const right = cardX + cardW - padX;
+  const innerW = Math.max(100, right - left);
+
+  const titleSize = clamp(cardH * 0.092, m.sp(12.5, 12), m.sp(17, 15));
+  const statusStr = `${biomet.statusLabel} · ${biomet.score}/100`;
+  ctx.font = `600 ${titleSize * 1.04}px "Plus Jakarta Sans", sans-serif`;
+  const statusW = ctx.measureText(statusStr).width + 12;
+
+  const headerY = cardY + padY + titleSize * 0.85;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.textSecondary;
+  drawFittedText(
+    ctx,
+    tr('Biomet & Driver Fatigue', 'Biomet i zmęczenie kierowcy'),
+    left,
+    headerY,
+    400,
+    titleSize,
+    '"Plus Jakarta Sans", sans-serif',
+    Math.max(80, innerW - statusW),
+    m.sp(11, 10.5)
+  );
+  ctx.textAlign = 'right';
+  ctx.fillStyle = accentColor;
+  ctx.font = `600 ${titleSize * 1.04}px "Plus Jakarta Sans", sans-serif`;
+  ctx.fillText(statusStr, right, headerY);
+
+  const barTop = headerY + clamp(m.u(11), 8, 15);
+  const barH = clamp(m.u(7), 5.5, 10);
+  drawRoundRect(ctx, left, barTop, innerW, barH, barH);
+  ctx.fillStyle = palette.isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)';
+  ctx.fill();
+
+  const fillW = Math.max(barH, innerW * clamp(biomet.score / 100, 0.08, 1));
+  drawRoundRect(ctx, left, barTop, fillW, barH, barH);
+  ctx.fillStyle = accentColor;
+  ctx.fill();
+
+  const footerSize = clamp(cardH * 0.07, m.sp(10, 9.5), m.sp(12.5, 11.5));
+  const footerY = cardY + cardH - padY * 0.72;
+  const footerTop = footerY - footerSize * 1.15;
+  const closeHint = tr('Tap anywhere to close', 'Dotknij, aby zamknąć');
+  ctx.font = `400 ${footerSize}px "Plus Jakarta Sans", sans-serif`;
+  const closeW = ctx.measureText(closeHint).width + 10;
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.textDetail;
+  drawFittedText(
+    ctx,
+    `${city.name} · ${city.current.pressureHpa} hPa`,
+    left,
+    footerY,
+    400,
+    footerSize,
+    '"Plus Jakarta Sans", sans-serif',
+    Math.max(60, innerW - closeW),
+    9.5
+  );
+  ctx.textAlign = 'right';
+  ctx.fillStyle = palette.textDetail;
+  ctx.font = `400 ${footerSize}px "Plus Jakarta Sans", sans-serif`;
+  ctx.fillText(closeHint, right, footerY);
+
+  const bodyTop = barTop + barH + clamp(m.u(11), 8, 15);
+  const bodyH = Math.max(36, footerTop - bodyTop);
+  const factorsBottom = bodyTop + bodyH * 0.44;
+  const adviceTop = factorsBottom + clamp(m.u(4), 2, 8);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.textPrimary;
+  drawFittedMultilineText(
+    ctx,
+    biomet.factorsText,
+    left,
+    bodyTop,
+    factorsBottom,
+    600,
+    clamp(cardH * 0.11, m.sp(14, 13), m.sp(19, 16.5)),
+    '"Outfit", sans-serif',
+    innerW,
+    2,
+    m.sp(11.5, 11)
+  );
+
+  ctx.fillStyle = palette.textSecondary;
+  drawFittedMultilineText(
+    ctx,
+    biomet.advice,
+    left,
+    adviceTop,
+    footerTop - 4,
+    400,
+    clamp(cardH * 0.092, m.sp(12.5, 11.5), m.sp(16, 14)),
+    '"Plus Jakarta Sans", sans-serif',
+    innerW,
+    2,
+    m.sp(10.5, 10)
+  );
 }
 
 function drawHero(
@@ -2638,7 +2803,8 @@ function drawHero(
   palette: CarUiPalette,
   m: CarMetrics,
   showAdvisory = false,
-  compactImgwSubtitle = false
+  compactImgwSubtitle = false,
+  hitboxes?: BentoHitboxes
 ) {
   const { current } = city;
   const stopsDark: Record<WeatherCondition, [string, string, string]> = {
@@ -3004,6 +3170,9 @@ function drawHero(
 
     if (showAdvisory) {
       const advY = y + h - p - advBoxH;
+      if (hitboxes) {
+        hitboxes.advisory = { x: x + p, y: advY, w: innerW, h: advBoxH };
+      }
       drawRoundRect(ctx, x + p, advY, innerW, advBoxH, clamp(m.u(10), 8, 14));
       ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
       ctx.fill();
@@ -3016,13 +3185,18 @@ function drawHero(
           ? '#FDBA74'
           : '#FDE68A'
         : '#FDE68A';
+      const heroBiomet = computeDriverBiometAdvice(city, units);
+      const biometDotColor =
+        heroBiomet.level === 2 ? '#F43F5E' : heroBiomet.level === 1 ? '#F59E0B' : '#10B981';
+      const dotR = clamp(m.u(3.5), 3, 5);
+      const dotReserve = dotR * 2 + 8;
       drawAdvisoryBlock(
         ctx,
         city,
         x + p + advPadX,
         advY + advPadY,
         advY + advBoxH - advPadY,
-        Math.max(40, innerW - advPadX * 2),
+        Math.max(40, innerW - advPadX * 2 - dotReserve),
         m.sp(11.8, 11),
         m.sp(9.5, 9),
         m.sp(9.2, 8.8),
@@ -3030,6 +3204,10 @@ function drawHero(
         '#E2E8F0',
         '#FDE68A'
       );
+      ctx.beginPath();
+      ctx.arc(x + p + innerW - advPadX - dotR, advY + advBoxH * 0.5, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = biometDotColor;
+      ctx.fill();
     }
   } else {
     const showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= Math.max(208, m.u(200));
@@ -3181,7 +3359,8 @@ function drawDrivingGrid(
   units: UnitSystem,
   palette: CarUiPalette,
   m: CarMetrics,
-  headingDeg: number | null = 35
+  headingDeg: number | null = 35,
+  hitboxes?: BentoHitboxes
 ) {
   const { current } = city;
   const tileW = Math.max(60, (w - gap) / 2);
@@ -3277,6 +3456,9 @@ function drawDrivingGrid(
     const row = Math.floor(idx / 2);
     const tx = x + col * (tileW + gap);
     const ty = y + row * (tileH + gap);
+    if (idx === 3 && hitboxes) {
+      hitboxes.biometTile = { x: tx, y: ty, w: tileW, h: tileH };
+    }
     drawSurfaceCard(ctx, tx, ty, tileW, tileH, sr, palette);
 
     const p = clamp(m.u(11), 8, Math.min(tileW, tileH) * 0.12);
@@ -3422,7 +3604,8 @@ function drawHourly(
   units: UnitSystem,
   palette: CarUiPalette,
   m: CarMetrics,
-  showAdvisory = true
+  showAdvisory = true,
+  hitboxes?: BentoHitboxes
 ) {
   drawSurfaceCard(ctx, x, y, w, h, r, palette);
 
@@ -3506,13 +3689,26 @@ function drawHourly(
       : palette.advisoryText;
     const advTop = slotBottom + Math.max(4, m.u(5));
     const advBottom = Math.max(advTop + 16, y + h - p * 0.45);
+    if (hitboxes) {
+      hitboxes.advisory = {
+        x: x + p * 0.5,
+        y: advTop - 3,
+        w: w - p,
+        h: Math.max(20, y + h - advTop + 3),
+      };
+    }
+    const hourlyBiomet = computeDriverBiometAdvice(city, units);
+    const biometDotColor =
+      hourlyBiomet.level === 2 ? '#F43F5E' : hourlyBiomet.level === 1 ? '#F59E0B' : '#10B981';
+    const dotR = clamp(m.u(3.5), 3, 5);
+    const dotReserve = dotR * 2 + 8;
     drawAdvisoryBlock(
       ctx,
       city,
       left,
       advTop,
       advBottom,
-      innerW,
+      Math.max(40, innerW - dotReserve),
       clamp(h * 0.095, m.sp(12, 11.5), m.sp(14.5, 13)),
       m.sp(9.5, 9),
       m.sp(9.2, 8.8),
@@ -3520,6 +3716,10 @@ function drawHourly(
       palette.textSecondary,
       palette.advisoryText
     );
+    ctx.beginPath();
+    ctx.arc(left + innerW - dotR, (advTop + advBottom) * 0.5, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = biometDotColor;
+    ctx.fill();
   }
 }
 

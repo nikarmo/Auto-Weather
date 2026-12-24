@@ -280,6 +280,10 @@ class OneUiCarSurfaceRenderer(
     private val bentoNowcastRect = RectF()
     private val bentoHourlyRect = RectF()
     private val bentoDrivingRect = RectF()
+    private val bentoAdvisoryRect = RectF()
+    private val bentoBiometTileRect = RectF()
+    @Volatile
+    private var showBiometOverlay: Boolean = false
 
     private val immediateRenderRunnable = Runnable {
         renderFrame()
@@ -550,8 +554,20 @@ class OneUiCarSurfaceRenderer(
                 if (x >= layoutRect.right - menuGuard && y <= layoutRect.top + menuGuard) {
                     return
                 }
+                if (showBiometOverlay) {
+                    lastGestureActionMs = now
+                    showBiometOverlay = false
+                    scheduleRender()
+                    return
+                }
                 val city = MockWeatherRepository.selectedCity.value
                 when {
+                    (!bentoAdvisoryRect.isEmpty && bentoAdvisoryRect.contains(x, y)) ||
+                        (!bentoBiometTileRect.isEmpty && bentoBiometTileRect.contains(x, y)) -> {
+                        lastGestureActionMs = now
+                        showBiometOverlay = true
+                        scheduleRender()
+                    }
                     !bentoHeroRect.isEmpty && bentoHeroRect.contains(x, y) -> {
                         lastGestureActionMs = now
                         val switched = MockWeatherRepository.cycleSavedCity(+1)
@@ -1098,8 +1114,17 @@ class OneUiCarSurfaceRenderer(
                     useDynamicCielo = MockWeatherRepository.dynamicCieloColorsEnabled.value,
                 )
 
+                if (mode != CarCanvasMode.ONE_UI_DASHBOARD && showBiometOverlay) {
+                    showBiometOverlay = false
+                }
+
                 when (mode) {
-                    CarCanvasMode.ONE_UI_DASHBOARD -> drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
+                    CarCanvasMode.ONE_UI_DASHBOARD -> {
+                        drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
+                        if (showBiometOverlay) {
+                            drawBiometOverlayCard(canvas, layoutRect, city, units, theme)
+                        }
+                    }
                     CarCanvasMode.HIGHWAY_HUD -> drawHighwayNightHud(canvas, layoutRect, city, units, theme)
                     CarCanvasMode.DAY_RAIN -> drawDayRainDashboard(
                         canvas,
@@ -1433,6 +1458,8 @@ class OneUiCarSurfaceRenderer(
         theme: CarUiTheme,
     ) {
         canvas.drawColor(theme.bg)
+        bentoAdvisoryRect.setEmpty()
+        bentoBiometTileRect.setEmpty()
         val m = CarMetrics(safe, dpi)
 
         val pad = m.u(3f).coerceIn(2f, 6f)
@@ -1509,6 +1536,150 @@ class OneUiCarSurfaceRenderer(
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme, m)
         }
+    }
+
+    /**
+     * Glanceable One UI overlay card displaying Biomet & Driver Fatigue score, color-coded bar,
+     * primary meteorological factors, and actionable driving advice. Tap anywhere to dismiss.
+     */
+    private fun drawBiometOverlayCard(
+        canvas: Canvas,
+        safe: RectF,
+        city: WeatherCityData,
+        units: UnitSystem,
+        theme: CarUiTheme,
+    ) {
+        val m = CarMetrics(safe, dpi)
+        val biomet = AppStrings.computeDriverBiometAdvice(city, units)
+        val accentColor = when (biomet.level) {
+            2 -> Color.parseColor("#F43F5E")
+            1 -> Color.parseColor("#F59E0B")
+            else -> Color.parseColor("#10B981")
+        }
+
+        // Dimmed backdrop over dashboard
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDark) Color.argb(182, 4, 8, 16) else Color.argb(138, 15, 23, 42)
+        }
+        canvas.drawRect(safe, scrimPaint)
+
+        val cardW = (safe.width() * 0.80f).safeCoerceIn(min(safe.width() - m.u(20f), 320f), 740f)
+        val cardH = (safe.height() * 0.56f).safeCoerceIn(min(safe.height() - m.u(24f), 178f), 275f)
+        val cx = safe.centerX()
+        val cy = safe.centerY()
+        val cardRect = RectF(cx - cardW * 0.5f, cy - cardH * 0.5f, cx + cardW * 0.5f, cy + cardH * 0.5f)
+        val corner = m.u(22f).safeCoerceIn(16f, 28f)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDark) Color.parseColor("#121824") else Color.parseColor("#FFFFFF")
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(if (theme.isDark) 110 else 90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            style = Paint.Style.STROKE
+            strokeWidth = m.u(1.6f).coerceAtLeast(1.4f)
+        }
+        canvas.drawRoundRect(cardRect, corner, corner, bgPaint)
+        canvas.drawRoundRect(cardRect, corner, corner, borderPaint)
+
+        val padX = m.u(22f).safeCoerceIn(16f, 30f)
+        val padY = m.u(18f).safeCoerceIn(13f, 24f)
+        val left = cardRect.left + padX
+        val right = cardRect.right - padX
+        val innerW = (right - left).coerceAtLeast(100f)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textSecondary
+            textSize = (cardH * 0.095f).coerceIn(m.sp(14.5f, 13.5f), m.sp(20f, 16.5f))
+            typeface = regularTypeface
+        }
+        val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = titlePaint.textSize * 1.04f
+            typeface = semiBoldTypeface
+            textAlign = Paint.Align.RIGHT
+        }
+
+        val headerY = cardRect.top + padY + titlePaint.textSize * 0.85f
+        val statusStr = "${biomet.statusLabel} · ${biomet.score}/100"
+        val statusW = statusPaint.measureText(statusStr) + m.u(12f)
+        drawFittedText(
+            canvas,
+            AppStrings.tr("Biomet & Driver Fatigue", "Biomet i zmęczenie kierowcy"),
+            left,
+            headerY,
+            titlePaint,
+            (innerW - statusW).coerceAtLeast(80f),
+            m.sp(12.5f, 11.5f),
+        )
+        canvas.drawText(statusStr, right, headerY, statusPaint)
+
+        // Progress bar
+        val barTop = headerY + m.u(12f).coerceIn(8f, 16f)
+        val barH = m.u(8f).coerceIn(6f, 11f)
+        val barRect = RectF(left, barTop, right, barTop + barH)
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDark) Color.argb(38, 255, 255, 255) else Color.argb(32, 15, 23, 42)
+        }
+        canvas.drawRoundRect(barRect, barH, barH, trackPaint)
+
+        val fillW = (innerW * (biomet.score / 100f).coerceIn(0.08f, 1f)).coerceAtLeast(barH)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+        canvas.drawRoundRect(RectF(left, barTop, left + fillW, barTop + barH), barH, barH, fillPaint)
+
+        // Footer reserved at bottom
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textDetail
+            textSize = (cardH * 0.072f).coerceIn(m.sp(11.5f, 10.5f), m.sp(14.5f, 12.5f))
+            typeface = regularTypeface
+        }
+        val footerY = cardRect.bottom - padY * 0.72f
+        val footerTop = footerY - footerPaint.textSize * 1.15f
+        val cityMeta = "${city.name} · ${city.pressureHpa} hPa"
+        val closeHint = AppStrings.tr("Tap anywhere to close", "Dotknij, aby zamknąć")
+        val closePaint = Paint(footerPaint).apply { textAlign = Paint.Align.RIGHT }
+        val closeW = closePaint.measureText(closeHint) + m.u(10f)
+        drawFittedText(canvas, cityMeta, left, footerY, footerPaint, (innerW - closeW).coerceAtLeast(60f), m.sp(10f, 9.5f))
+        canvas.drawText(closeHint, right, footerY, closePaint)
+
+        // Body: Factors headline (bold) + Practical driver advice
+        val bodyTop = barRect.bottom + m.u(12f).coerceIn(8f, 16f)
+        val bodyH = (footerTop - bodyTop).coerceAtLeast(36f)
+        val factorsBottom = bodyTop + bodyH * 0.44f
+        val adviceTop = factorsBottom + m.u(4f).coerceIn(2f, 8f)
+
+        val factorsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = (cardH * 0.112f).coerceIn(m.sp(16f, 14.5f), m.sp(22.5f, 18.5f))
+            typeface = semiBoldTypeface
+        }
+        drawFittedMultilineText(
+            canvas = canvas,
+            text = biomet.factorsText,
+            x = left,
+            topY = bodyTop,
+            bottomY = factorsBottom,
+            paint = factorsPaint,
+            maxWidth = innerW,
+            maxLines = 2,
+            minTextSize = m.sp(13f, 12f),
+        )
+
+        val advicePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textSecondary
+            textSize = (cardH * 0.094f).coerceIn(m.sp(14f, 13f), m.sp(19f, 15.5f))
+            typeface = regularTypeface
+        }
+        drawFittedMultilineText(
+            canvas = canvas,
+            text = biomet.advice,
+            x = left,
+            topY = adviceTop,
+            bottomY = footerTop - m.u(4f),
+            paint = advicePaint,
+            maxWidth = innerW,
+            maxLines = 2,
+            minTextSize = m.sp(11.5f, 11f),
+        )
     }
 
     private fun drawHeroTile(
@@ -1823,6 +1994,7 @@ class OneUiCarSurfaceRenderer(
 
             if (showAdvisory) {
                 val advRect = RectF(tx, rect.bottom - p - advBoxH, rect.right - p, rect.bottom - p)
+                bentoAdvisoryRect.set(advRect)
                 val advCorner = m.u(10f).coerceIn(8f, 18f)
                 val advBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(48, 15, 23, 42) }
                 canvas.drawRoundRect(advRect, advCorner, advCorner, advBg)
@@ -1833,13 +2005,21 @@ class OneUiCarSurfaceRenderer(
                     2 -> Color.parseColor("#FDBA74")
                     else -> Color.parseColor("#FDE68A")
                 }
+                val heroBiomet = AppStrings.computeDriverBiometAdvice(city, units)
+                val biometDotColor = when (heroBiomet.level) {
+                    2 -> Color.parseColor("#F43F5E")
+                    1 -> Color.parseColor("#F59E0B")
+                    else -> Color.parseColor("#10B981")
+                }
+                val dotR = m.u(3.8f).coerceIn(3f, 5.5f)
+                val dotReserve = dotR * 2f + m.u(8f)
                 drawAdvisoryBlock(
                     canvas = canvas,
                     city = city,
                     x = advRect.left + advPadX,
                     topY = advRect.top + advPadY,
                     bottomY = advRect.bottom - advPadY,
-                    maxWidth = (advRect.width() - advPadX * 2f).coerceAtLeast(40f),
+                    maxWidth = (advRect.width() - advPadX * 2f - dotReserve).coerceAtLeast(40f),
                     baseTextSize = m.sp(14.5f, 12.5f),
                     minImgwSize = m.sp(10.5f, 10f),
                     minRoadSize = m.sp(10f, 9.5f),
@@ -1847,6 +2027,10 @@ class OneUiCarSurfaceRenderer(
                     roadColor = Color.parseColor("#E2E8F0"),
                     advisoryOnlyColor = Color.parseColor("#FDE68A"),
                 )
+                val dotCx = advRect.right - advPadX - dotR
+                val dotCy = advRect.centerY()
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = biometDotColor }
+                canvas.drawCircle(dotCx, dotCy, dotR, dotPaint)
             }
         } else {
             val showWideDayBar = !compactImgwSubtitle && hasDaylight && h >= m.u(200f)
@@ -2258,6 +2442,9 @@ class OneUiCarSurfaceRenderer(
             val tx = rect.left + col * (tileW + gap)
             val ty = rect.top + row * (tileH + gap)
             val tr = RectF(tx, ty, tx + tileW, ty + tileH)
+            if (idx == 3) {
+                bentoBiometTileRect.set(tr)
+            }
 
             drawOneUiSurfaceCard(canvas, tr, subCorner, theme)
 
@@ -2626,13 +2813,22 @@ class OneUiCarSurfaceRenderer(
             }
             val advTop = slotBottom + m.u(5f).coerceAtLeast(4f)
             val advBottom = (rect.bottom - p * 0.45f).coerceAtLeast(advTop + m.sp(18f, 16f))
+            bentoAdvisoryRect.set(rect.left + p * 0.5f, advTop - m.u(3f), rect.right - p * 0.5f, rect.bottom - p * 0.2f)
+            val hourlyBiomet = AppStrings.computeDriverBiometAdvice(city, units)
+            val biometDotColor = when (hourlyBiomet.level) {
+                2 -> Color.parseColor("#F43F5E")
+                1 -> Color.parseColor("#F59E0B")
+                else -> Color.parseColor("#10B981")
+            }
+            val dotR = m.u(3.8f).coerceIn(3f, 5.5f)
+            val dotReserve = dotR * 2f + m.u(8f)
             drawAdvisoryBlock(
                 canvas = canvas,
                 city = city,
                 x = left,
                 topY = advTop,
                 bottomY = advBottom,
-                maxWidth = innerW,
+                maxWidth = (innerW - dotReserve).coerceAtLeast(40f),
                 baseTextSize = (h * 0.122f).coerceIn(m.sp(14.5f, 13f), m.sp(18.5f, 15.5f)),
                 minImgwSize = m.sp(10.5f, 10f),
                 minRoadSize = m.sp(10f, 9.5f),
@@ -2640,6 +2836,8 @@ class OneUiCarSurfaceRenderer(
                 roadColor = theme.textSecondary,
                 advisoryOnlyColor = theme.advisoryText,
             )
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = biometDotColor }
+            canvas.drawCircle(left + innerW - dotR, (advTop + advBottom) * 0.5f, dotR, dotPaint)
         }
     }
 
