@@ -1,3 +1,4 @@
+import { readOpenMeteoPressure } from '../utils/pressure';
 import type {
   AirQualityInfo,
   DailyForecastItem,
@@ -428,7 +429,6 @@ function normalizeOpenMeteo(
   const windGustKmh = Math.round(Number(cur.wind_gusts_10m ?? Math.max(windKmh + 8, windKmh * 1.35)));
   const windDeg = Math.round(Number(cur.wind_direction_10m ?? 225));
   const visibilityKm = Number((Number(cur.visibility ?? 10000) / 1000).toFixed(1));
-  const pressureHpa = Math.round(Number(cur.pressure_msl ?? cur.surface_pressure ?? 1013));
   const uvIndex = Math.round(Number(cur.uv_index ?? 1));
   const isDay = Number(cur.is_day ?? 1) === 1;
   const wmo = mapWmoCode(Number(cur.weather_code ?? 3));
@@ -603,13 +603,12 @@ function normalizeOpenMeteo(
   );
   const { headline, subtext } = deriveRainHeadline(nowcast60m, baseCity.name, wmo.condition, visibilityKm);
   const localTime = typeof cur.time === 'string' && cur.time.length >= 16 ? cur.time.slice(11, 16) : baseCity.localTimeLabel;
-  const hrPressure = (hr as { pressure_msl?: number[] }).pressure_msl;
-  const prevPIdx = Math.max(0, startHrIdx - 3);
-  const prevPressure = Number(hrPressure?.[prevPIdx] ?? pressureHpa);
-  const pressureDelta3h = Number.isFinite(prevPressure)
-    ? Math.round((pressureHpa - prevPressure) * 10) / 10
-    : 0;
-  const pressureTrend = derivePressureTrend(pressureHpa, prevPressure);
+  const { hpa: pressureHpa, delta3h: pressureDelta3h } = readOpenMeteoPressure(
+    cur,
+    (hr as { pressure_msl?: number[] }).pressure_msl,
+    startHrIdx
+  );
+  const pressureTrend = derivePressureTrend(pressureDelta3h, 0);
   const sunriseTime = typeof dy.sunrise?.[0] === 'string' && dy.sunrise[0].length >= 16 ? dy.sunrise[0].slice(11, 16) : '';
   const sunsetTime = typeof dy.sunset?.[0] === 'string' && dy.sunset[0].length >= 16 ? dy.sunset[0].slice(11, 16) : '';
   const { daylightMinutesLeft, daylightProgress } = computeDaylightStats(localTime, sunriseTime, sunsetTime, isDay);
@@ -1512,7 +1511,7 @@ async function fetchDirectOpenMeteo(lat: number, lng: number): Promise<Record<st
   url.searchParams.set('past_hours', '12');
   url.searchParams.set(
     'current',
-    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index,is_day'
+    'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,rain,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index,is_day'
   );
   url.searchParams.set('minutely_15', 'precipitation,weather_code');
   url.searchParams.set('forecast_minutely_15', '8');

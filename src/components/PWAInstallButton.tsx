@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, X, Share, Smartphone, Monitor } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { tr } from '../i18n/translations';
@@ -25,13 +26,15 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={handleClick}
-        className="min-h-[40px] px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
+        aria-label={tr('Install App', 'Zainstaluj')}
+        className="order-2 lg:order-none min-h-[40px] min-w-[40px] justify-center sm:px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>{tr('Install App', 'Zainstaluj')}</span>
+        <span className="hidden sm:inline">{tr('Install App', 'Zainstaluj')}</span>
       </button>
 
-      {showGuide && (
+      {/* In a portal: the header's backdrop blur would otherwise trap this fixed overlay inside it */}
+      {showGuide && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -145,7 +148,8 @@ export function PWAInstallButton() {
               {tr('Got it', 'Rozumiem')}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

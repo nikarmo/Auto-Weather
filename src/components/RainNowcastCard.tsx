@@ -61,35 +61,39 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
   return (
     <section
       aria-label={tr('60-Minute Rain Forecast', '60-minutowa prognoza opadów')}
-      className="bg-white dark:bg-[#151A23] rounded-[28px] p-6 border border-slate-200/80 dark:border-white/[0.06] flex flex-col justify-between gap-5"
+      className="flex-1 bg-white dark:bg-[#151A23] rounded-[28px] p-6 border border-slate-200/80 dark:border-white/[0.06] flex flex-col justify-between gap-5"
     >
       {/* Top Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <CloudRain className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
-            <span>{tr('60-Minute Rain Forecast', '60-minutowa prognoza opadów')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{tr('5-min intervals', 'co 5 min')}</span>
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <CloudRain className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
+              <span className="sm:hidden truncate">{tr('Next 60 minutes', 'Opady w 60 min')}</span>
+              <span className="hidden sm:inline">{tr('60-Minute Rain Forecast', '60-minutowa prognoza opadów')}</span>
+              <span className="hidden sm:inline whitespace-nowrap">· {tr('5-min intervals', 'co 5 min')}</span>
+            </div>
+            <h2 className="mt-1.5 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
+              {translateRainHeadline(city.current.rainSummaryHeadline)}
+            </h2>
           </div>
-          <h2 className="mt-1.5 font-display text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
-            {translateRainHeadline(city.current.rainSummaryHeadline)}
-          </h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            {city.current.rainSummarySubtext}
-          </p>
-        </div>
 
-        {onOpenRadar && (
-          <button
-            type="button"
-            onClick={onOpenRadar}
-            className="min-h-[44px] px-4 py-2 rounded-[16px] bg-slate-100 dark:bg-white/[0.07] hover:bg-blue-50 dark:hover:bg-blue-500/20 text-slate-800 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
-          >
-            <span>{tr('Open Radar', 'Otwórz radar')}</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
-        )}
+          {onOpenRadar && (
+            <button
+              type="button"
+              onClick={onOpenRadar}
+              aria-label={tr('Open Radar', 'Otwórz radar')}
+              className="min-h-[44px] px-4 py-2 rounded-[16px] bg-slate-100 dark:bg-white/[0.07] hover:bg-blue-50 dark:hover:bg-blue-500/20 text-slate-800 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
+            >
+              <span className="sm:hidden">Radar</span>
+              <span className="hidden sm:inline">{tr('Open Radar', 'Otwórz radar')}</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          {city.current.rainSummarySubtext}
+        </p>
       </div>
 
       {/* Interactive Selected Minute Readout */}
@@ -115,7 +119,7 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
 
       {/* Interactive 60-Min Precipitation Bar Chart */}
       <div>
-        <div className="relative h-36 flex items-end gap-1.5 sm:gap-2 pt-4">
+        <div className="relative h-36 flex items-end gap-1 sm:gap-2 pt-4">
           {/* Reference intensity hairlines */}
           <div className="pointer-events-none absolute inset-x-0 top-4 border-t border-dashed border-slate-200 dark:border-white/[0.07] flex justify-end">
             <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 -mt-4 bg-white dark:bg-[#151A23] pl-1.5">
@@ -142,11 +146,11 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
                 onClick={() => setSelectedIndex(idx)}
                 aria-label={`${translateHourLabel(point.label)}: ${formatRainRate(point.mmPerHour, units)}, ${translateIntensity(point.intensity)}`}
                 aria-pressed={isSelected}
-                className="group relative flex-1 h-full flex flex-col justify-end items-center min-w-[22px] focus-visible:outline-2 focus-visible:outline-blue-500 rounded-xl cursor-pointer"
+                className="group relative flex-1 h-full flex flex-col justify-end items-center min-w-0 focus-visible:outline-2 focus-visible:outline-blue-500 rounded-xl cursor-pointer"
               >
                 <div
                   style={{ height: `${heightPct}%` }}
-                  className={`w-full rounded-t-[10px] rounded-b-[4px] transition-all duration-150 ${getBarColorClass(
+                  className={`w-full rounded-t-[7px] sm:rounded-t-[10px] rounded-b-[4px] transition-all duration-150 ${getBarColorClass(
                     point.intensity,
                     isSelected
                   )} ${
@@ -160,13 +164,20 @@ export function RainNowcastCard({ city, units, onOpenRadar }: RainNowcastCardPro
           })}
         </div>
 
-        {/* Time Axis Labels */}
-        <div className="mt-2.5 flex items-center justify-between text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-          <span>{tr('Now', 'Teraz')}</span>
-          <span>+15m</span>
-          <span>+30m</span>
-          <span>+45m</span>
-          <span>+60m</span>
+        {/* Time axis: one cell per bar, so every label sits under its own bar */}
+        <div
+          aria-hidden="true"
+          className="mt-2.5 flex gap-1 sm:gap-2 text-[11px] sm:text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums"
+        >
+          {city.nowcast60m.map((point) => (
+            <span key={point.minuteOffset} className="flex-1 min-w-0 flex justify-center whitespace-nowrap">
+              {point.minuteOffset === 0
+                ? tr('Now', 'Teraz')
+                : point.minuteOffset % 15 === 0
+                  ? `+${point.minuteOffset}m`
+                  : ''}
+            </span>
+          ))}
         </div>
       </div>
 

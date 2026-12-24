@@ -5,7 +5,6 @@ import {
   Gauge,
   Navigation,
   ChevronRight,
-  AlertTriangle,
   Sunrise,
   Sunset,
 } from 'lucide-react';
@@ -28,12 +27,12 @@ import {
 import { WeatherIcon } from './WeatherIcon';
 import { RainNowcastCard } from './RainNowcastCard';
 import { RainRadarCanvas } from './RainRadarCanvas';
+import { DriverAdvisories } from './DriverAdvisories';
 import {
   cleanRegionName,
   tr,
   translateCondition,
   translateHourLabel,
-  translateRoadCondition,
   translateVisibilityStatus,
   translateWindDir,
   translateWiper,
@@ -41,8 +40,6 @@ import {
 import { formatUpdatedAgo } from '../utils/weatherFormatters';
 import {
   computeDriverBiometAdvice,
-  computeStormHailAdvice,
-  computeSunGlareAdvice,
 } from '../utils/driverInsights';
 
 interface DashboardViewProps {
@@ -123,22 +120,6 @@ export function DashboardView({
   const showSnowFlakes = current.condition === 'snow' || current.condition === 'sleet';
   const showFogBands = current.condition === 'fog';
   const nextRainHours = city.hourly.slice(0, 6);
-  const imgwWarnings = city.imgwWarnings || [];
-  const primaryImgw = imgwWarnings[0] ?? null;
-  const advisoryIconColor = primaryImgw
-    ? primaryImgw.level === 3
-      ? 'text-red-300'
-      : primaryImgw.level === 2
-      ? 'text-orange-300'
-      : 'text-amber-300'
-    : 'text-amber-300';
-  const imgwTextAccent = primaryImgw
-    ? primaryImgw.level === 3
-      ? 'text-red-200'
-      : primaryImgw.level === 2
-      ? 'text-orange-200'
-      : 'text-amber-200'
-    : 'text-amber-200';
 
   return (
     <div className="flex flex-col gap-5">
@@ -253,8 +234,8 @@ export function DashboardView({
                 {cleanRegionName(city.region)}
               </div>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-sky-100/80 truncate">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <p className="text-sm text-sky-100/80 truncate max-w-full">
                 {city.isCurrentLocation
                   ? `GPS · ${city.coordinates.lat.toFixed(2)}°, ${city.coordinates.lng.toFixed(2)}°`
                   : city.routeCorridor}
@@ -362,136 +343,9 @@ export function DashboardView({
                 )}
               </div>
             )}
-
-            {(() => {
-              const aq = city.airQuality;
-              const isSmog =
-                aq != null && (aq.level >= 3 || (aq.pm25 ?? 0) >= 35 || (aq.pm10 ?? 0) >= 55);
-              const isHighPollen = !isSmog && aq != null && (aq.pollenLevel ?? 0) >= 3;
-              const pollenName =
-                aq && aq.dominantPollenPl
-                  ? tr(aq.dominantPollenEn || 'pollen', aq.dominantPollenPl)
-                  : tr('pollen', 'pyłki');
-              const spread = current.tempC - current.dewPointC;
-              const highFog =
-                (current.tempC <= 1 && (current.humidity >= 85 || spread <= 2)) ||
-                spread <= 2 ||
-                (current.humidity >= 88 && current.tempC <= 14);
-              if (!isSmog && !isHighPollen && !highFog) return null;
-
-              const cabinText =
-                isSmog && highFog
-                  ? tr(
-                      'Smog & fogging — turn on cabin recirculation with A/C on windshield',
-                      'Smog i parowanie — włącz obieg zamknięty z A/C na szybę'
-                    )
-                  : isSmog
-                  ? tr(
-                      'Poor air quality (smog) — switch cabin to recirculation mode',
-                      'Słabe powietrze (smog) — włącz obieg zamknięty w kabinie'
-                    )
-                  : isHighPollen && highFog
-                  ? tr(
-                      `High pollen (${pollenName}) & fogging — use cabin filter with A/C`,
-                      `Wysokie pylenie (${pollenName}) i parowanie — włącz obieg zamknięty z A/C`
-                    )
-                  : isHighPollen
-                  ? tr(
-                      `High ${pollenName} pollen — enable cabin recirculation / allergen filter`,
-                      `Wysokie pylenie (${pollenName}) — włącz obieg zamknięty i filtr kabinowy`
-                    )
-                  : current.tempC <= 1
-                  ? tr(
-                      'Frost & fogging risk — turn on windshield defrost with A/C',
-                      'Ryzyko szronu i parowania — włącz nawiew na szybę z A/C'
-                    )
-                  : tr(
-                      'High fogging risk — turn on windshield vent with A/C to dehumidify',
-                      'Parowanie szyb — włącz nawiew na szybę z A/C (osuszanie)'
-                    );
-
-              return (
-                <div className="flex items-center gap-2 rounded-xl bg-slate-950/25 px-3 py-2 text-xs font-medium text-amber-200 leading-snug">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isSmog || isHighPollen ? 'bg-orange-400' : 'bg-amber-300'
-                    }`}
-                  />
-                  <span>{cabinText}</span>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const storm = computeStormHailAdvice(city);
-              const glare = computeSunGlareAdvice(city, null);
-              const biomet = computeDriverBiometAdvice(city, units);
-              if (!storm && !glare && biomet.level < 2) return null;
-              return (
-                <>
-                  {storm && (
-                    <div
-                      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium leading-snug ${
-                        storm.level >= 2
-                          ? 'bg-red-950/45 text-red-100'
-                          : 'bg-amber-950/40 text-amber-100'
-                      }`}
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          storm.level >= 2 ? 'bg-red-400' : 'bg-amber-400'
-                        }`}
-                      />
-                      <span>
-                        {storm.headline} · {storm.detail}
-                      </span>
-                    </div>
-                  )}
-                  {glare && (
-                    <div className="flex items-center gap-2 rounded-xl bg-amber-950/35 px-3 py-2 text-xs font-medium text-amber-100 leading-snug">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          glare.isActiveGlare ? 'bg-orange-400' : 'bg-amber-300'
-                        }`}
-                      />
-                      <span>{glare.detail}</span>
-                    </div>
-                  )}
-                  {biomet.level >= 2 && (
-                    <div className="flex items-center gap-2 rounded-xl bg-rose-950/40 px-3 py-2 text-xs font-medium text-rose-100 leading-snug">
-                      <span className="w-2 h-2 rounded-full shrink-0 bg-rose-400" />
-                      <span>
-                        {biomet.headline} · {biomet.factorsText}
-                      </span>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
           </div>
 
-          {/* Bottom Driving Road Advisory Line (with woven IMGW warning when active) */}
-          <div className="relative z-10 pt-4 border-t border-white/15 flex items-start gap-3">
-            <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${advisoryIconColor}`} />
-            <div className="text-sm text-sky-50/90 leading-snug space-y-1">
-              <div>
-                <span className="font-semibold text-white">
-                  {tr('Road', 'Droga')} {translateRoadCondition(current.roadCondition)}:
-                </span>{' '}
-                {current.drivingAdvisory}
-              </div>
-              {primaryImgw && (
-                <div className="text-xs text-sky-100/85 leading-snug">
-                  <span className={`font-semibold ${imgwTextAccent}`}>
-                    IMGW {primaryImgw.level}° · {primaryImgw.event}
-                    {imgwWarnings.length > 1 ? ` (+${imgwWarnings.length - 1})` : ''}
-                  </span>
-                  {primaryImgw.validToShort ? ` (${tr('to', 'do')} ${primaryImgw.validToShort})` : ''}
-                  {primaryImgw.description ? ` — ${primaryImgw.description}` : ''}
-                </div>
-              )}
-            </div>
-          </div>
+          <DriverAdvisories city={city} units={units} />
         </section>
 
         {/* Primary Rain Nowcast Panel */}
