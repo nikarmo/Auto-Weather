@@ -27,10 +27,11 @@ export function PWAInstallButton() {
         type="button"
         onClick={handleClick}
         aria-label={tr('Install App', 'Zainstaluj')}
-        className="order-2 lg:order-none min-h-[40px] min-w-[40px] justify-center sm:px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
+        title={tr('Install App', 'Zainstaluj')}
+        className="order-2 lg:order-none min-h-[40px] min-w-[40px] justify-center sm:px-3.5 lg:px-0 2xl:px-3.5 py-2 rounded-[14px] bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 cursor-pointer"
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span className="hidden sm:inline">{tr('Install App', 'Zainstaluj')}</span>
+        <span className="hidden sm:inline lg:hidden 2xl:inline">{tr('Install App', 'Zainstaluj')}</span>
       </button>
 
       {/* In a portal: the header's backdrop blur would otherwise trap this fixed overlay inside it */}
