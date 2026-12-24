@@ -134,7 +134,9 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
                 val units = MockWeatherRepository.units.value
                 for (id in ids) {
                     val options = mgr.getAppWidgetOptions(id)
-                    val views = buildRemoteViews(appCtx, city, units, options)
+                    val views = AutoWeatherWidgetProvider.buildForHeights(options) { h ->
+                        buildRemoteViews(appCtx, city, units, h)
+                    }
                     mgr.updateAppWidget(id, views)
                 }
             } catch (_: Throwable) {
@@ -168,24 +170,18 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             return slotMin in (6 * 60) until (20 * 60)
         }
 
-        private fun resolveMaxDailyRows(options: Bundle?): Int {
-            val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-            return when {
-                minHeightDp in 1..204 -> 3
-                minHeightDp in 205..244 -> 4
-                else -> 5
-            }
-        }
+        /** Header and hourly strip take about 170 dp; a readable day row needs at least 20 dp. */
+        private fun resolveMaxDailyRows(heightDp: Int): Int =
+            if (heightDp <= 0) 5 else ((heightDp - 170) / 20).coerceIn(1, 5)
 
         private fun buildRemoteViews(
             context: Context,
             city: WeatherCityData,
             units: UnitSystem,
-            options: Bundle? = null,
+            heightDp: Int,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_forecast)
             AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
-            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             // Header: City, updated time, condition + Hi/Lo, road/rain status, icon & hero temp
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
@@ -200,7 +196,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
                 WeatherFormatters.formatTempShort(city.lowC, units)
             views.setTextViewText(R.id.widget_forecast_subtitle, "$condLabel · $hiLoText")
 
-            val (roadRainText, roadColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city)
+            val (roadRainText, roadColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city, units)
             views.setTextViewText(R.id.widget_forecast_road, roadRainText)
             views.setTextColor(R.id.widget_forecast_road, roadColor)
 
@@ -214,6 +210,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             )
 
             // Hourly forecast strip (5 upcoming slots)
+            views.setViewVisibility(R.id.widget_forecast_hourly_section, View.VISIBLE)
             val hourlySlots = city.hourly.take(HOURLY_SLOT_IDS.size)
             for (i in HOURLY_SLOT_IDS.indices) {
                 if (i < hourlySlots.size) {
@@ -240,7 +237,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             }
 
             // Multi-day forecast rows (up to 5 days, adapts to widget height)
-            val maxDailyRows = resolveMaxDailyRows(options)
+            val maxDailyRows = resolveMaxDailyRows(heightDp)
             val dailyItems = city.daily.take(maxDailyRows)
             for (i in DAILY_ROW_IDS.indices) {
                 if (i < dailyItems.size) {
@@ -327,7 +324,7 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_forecast_road, AppStrings.tr("No forecast yet", "Brak prognozy"))
                 views.setTextViewText(R.id.widget_forecast_subtitle, "")
                 views.setTextViewText(R.id.widget_forecast_updated, "")
-                HOURLY_SLOT_IDS.forEach { views.setViewVisibility(it, View.INVISIBLE) }
+                views.setViewVisibility(R.id.widget_forecast_hourly_section, View.INVISIBLE)
                 DAILY_ROW_IDS.forEach { views.setViewVisibility(it, View.GONE) }
             }
 
@@ -369,7 +366,9 @@ class AutoWeatherForecastWidgetProvider : AppWidgetProvider() {
             MockWeatherRepository.init(appCtx)
             val city = MockWeatherRepository.selectedCity.value
             val units = MockWeatherRepository.units.value
-            val views = buildRemoteViews(appCtx, city, units, newOptions)
+            val views = AutoWeatherWidgetProvider.buildForHeights(newOptions) { h ->
+                buildRemoteViews(appCtx, city, units, h)
+            }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         } catch (_: Throwable) {
             // Ignore resize update failure

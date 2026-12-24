@@ -56,7 +56,6 @@ class AutoWeatherSquareWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_square)
             AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
-            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
             views.setTextViewText(R.id.widget_square_city, "$titlePrefix${city.name}")
@@ -75,13 +74,14 @@ class AutoWeatherSquareWidgetProvider : AppWidgetProvider() {
                 WeatherFormatters.formatTempShort(city.lowC, units)
             views.setTextViewText(R.id.widget_square_cond, "$condShort · $hiLo")
 
-            val (rawStatusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city)
+            val (rawStatusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city, units)
             val topImgw = city.imgwWarnings.maxByOrNull { it.level }
-            val hasActiveOrIncomingRain = city.rainRateMmH >= 0.2 ||
-                city.nowcast60m.any { it.mmPerHour >= 0.3 }
+            val hasActiveOrIncomingRain = AutoWeatherWidgetProvider.hasRain(city)
+            val hint = AutoWeatherWidgetProvider.driverHint(context, city, units)
             val pillText = when {
                 topImgw != null -> "IMGW ${topImgw.level}° · ${topImgw.event}"
                 hasActiveOrIncomingRain -> AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+                hint != null -> rawStatusText
                 else -> {
                     val arrow = when (city.pressureTrend) {
                         "Rising" -> "↗"

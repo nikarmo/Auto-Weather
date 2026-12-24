@@ -56,7 +56,6 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather_compact)
             AutoWeatherWidgetProvider.applyWidgetBackgroundOpacity(views)
-            AutoWeatherWidgetProvider.applyImgwBadge(views, city)
 
             views.setImageViewResource(
                 R.id.widget_compact_icon,
@@ -74,12 +73,12 @@ class AutoWeatherCompactWidgetProvider : AppWidgetProvider() {
                 "$titlePrefix${city.name} · $condShort",
             )
 
-            val (rawStatusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city)
+            val (rawStatusText, statusColor) = AutoWeatherWidgetProvider.resolveRoadRainStatus(context, city, units)
             val hasImgw = city.imgwWarnings.isNotEmpty()
-            val hasActiveOrIncomingRain = city.rainRateMmH >= 0.2 ||
-                city.nowcast60m.any { it.mmPerHour >= 0.3 }
+            val hasActiveOrIncomingRain = AutoWeatherWidgetProvider.hasRain(city)
+            val hint = AutoWeatherWidgetProvider.driverHint(context, city, units)
             val sunEvent = AutoWeatherWidgetProvider.nextSunEventLabel(city)
-            val statusText = if (!hasImgw && !hasActiveOrIncomingRain && sunEvent.isNotEmpty()) {
+            val statusText = if (!hasImgw && !hasActiveOrIncomingRain && hint == null && sunEvent.isNotEmpty()) {
                 val roadLabel = AppStrings.tr("Road", "Droga")
                 val pressureArrow = when (city.pressureTrend) {
                     "Rising" -> "↗"
