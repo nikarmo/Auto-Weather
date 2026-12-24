@@ -495,14 +495,26 @@ export default function App() {
             mimeType?: string | null;
             error?: string;
             message?: string;
+            retryAfterSec?: number;
           }
         | null;
 
       if (controller.signal.aborted) return;
 
       if (!response.ok || !data?.script) {
+        const waitMin = Math.max(1, Math.ceil((data?.retryAfterSec ?? 60) / 60));
         const errorMessage =
-          data?.error === 'GEMINI_API_KEY_MISSING'
+          data?.error === 'BRIEFING_RATE_LIMIT'
+            ? tr(
+                `Too many voice briefings. Try again in ${waitMin} min.`,
+                `Zbyt wiele komunikatów głosowych. Spróbuj ponownie za ${waitMin} min.`
+              )
+            : data?.error === 'BRIEFING_DAILY_LIMIT'
+            ? tr(
+                'The daily limit of voice briefings has been reached. Try again tomorrow.',
+                'Wykorzystano dzienny limit komunikatów głosowych. Spróbuj ponownie jutro.'
+              )
+            : data?.error === 'GEMINI_API_KEY_MISSING'
             ? tr(
                 'Gemini voice briefing requires GEMINI_API_KEY in Settings → Secrets.',
                 'Komunikat głosowy Gemini wymaga klucza GEMINI_API_KEY w ustawieniach (Settings → Secrets).'

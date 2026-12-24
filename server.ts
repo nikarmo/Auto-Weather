@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { createBriefingLimiter, readLimit } from './server/briefingLimiter.ts';
 import {
   matchImgwWarningsForLocation,
   type PublicImgwWarning,
@@ -622,6 +623,15 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.disable('x-powered-by');
+  // Cloud Run (K_SERVICE is set there) always adds one proxy. Elsewhere forwarded addresses are
+  // ignored unless configured, because anyone connecting directly could fake them.
+  app.set('trust proxy', readLimit(process.env.TRUST_PROXY_HOPS, process.env.K_SERVICE ? 1 : 0));
+
+  const checkBriefingLimit = createBriefingLimiter({
+    perClient: readLimit(process.env.GEMINI_BRIEFINGS_PER_10_MIN, 5),
+    windowMs: 10 * 60_000,
+    perDay: readLimit(process.env.GEMINI_BRIEFINGS_PER_DAY, 100),
+  });
   app.use(express.json({ limit: '64kb' }));
 
   // 1. Provider capability status (never leaks secrets)
@@ -1281,6 +1291,17 @@ async function startServer() {
     const cityName = sanitizeShortText(body.cityName, 64);
     if (!cityName) {
       res.status(400).json({ error: 'INVALID_REQUEST', message: 'cityName is required.' });
+      return;
+    }
+
+    const limit = checkBriefingLimit(req.ip);
+    if (limit.allowed === false) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({
+        error: limit.reason === 'daily' ? 'BRIEFING_DAILY_LIMIT' : 'BRIEFING_RATE_LIMIT',
+        message: 'Too many voice briefings. Please try again later.',
+        retryAfterSec: limit.retryAfterSec,
+      });
       return;
     }
 
