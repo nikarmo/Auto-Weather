@@ -844,10 +844,10 @@ export default function App() {
       {/* Main Automotive Infotainment Canvas */}
       <div className="flex-1 flex flex-col min-w-0 lg:h-full">
         {/* Clean Header Strip */}
-        <header className="shrink-0 min-h-16 py-2 px-5 sm:px-7 border-b border-slate-200/80 dark:border-white/[0.06] bg-[#F1F4F9]/90 dark:bg-[#090C11]/90 backdrop-blur-md flex items-center justify-between gap-3">
+        <header className="shrink-0 min-h-16 py-2 px-5 sm:px-7 border-b border-slate-200/80 dark:border-white/[0.06] bg-[#F1F4F9]/90 dark:bg-[#090C11]/90 backdrop-blur-md flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
           {/* Zone 1: Single-line App Title */}
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="font-display text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+          <div className="flex flex-1 lg:flex-none items-center gap-3 min-w-0">
+            <span className="font-display text-base min-[400px]:text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white truncate sm:shrink-0">
               Auto Weather
             </span>
             <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
@@ -859,7 +859,7 @@ export default function App() {
           </div>
 
           {/* Zone 2: Quick City Switcher Strip (Desktop) */}
-          <div className="hidden xl:flex items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
+          <div className="hidden xl:flex xl:ml-auto items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
             {cities.slice(0, 4).map((c) => {
               const active = c.id === activeCity.id;
               return (
@@ -879,49 +879,49 @@ export default function App() {
             })}
           </div>
 
-          {/* Zone 3: Switchable Weather API Selector + Quick Actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Switchable Weather API Toggle: Open-Meteo + RainViewer vs OpenWeatherMap */}
-            <div
-              role="group"
-              aria-label="Weather Data Provider"
-              className="flex items-center gap-0.5 p-1 rounded-[14px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]"
+          {/* Zone 3: provider switch (its own row on phones and tablets) + quick actions */}
+          {/* Switchable Weather API Toggle: Open-Meteo + RainViewer vs OpenWeatherMap */}
+          <div
+            role="group"
+            aria-label="Weather Data Provider"
+            className="order-1 grow basis-[calc(100%-52px)] sm:basis-[calc(100%-130px)] lg:order-none lg:grow-0 lg:basis-auto lg:ml-auto shrink-0 flex items-center gap-0.5 p-1 rounded-[14px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]"
+          >
+            <button
+              type="button"
+              onClick={() => setProvider('open-meteo')}
+              className={`grow lg:grow-0 min-h-[34px] px-1 min-[360px]:px-1.5 min-[400px]:px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                provider === 'open-meteo'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => setProvider('open-meteo')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  provider === 'open-meteo'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Open-Meteo
-              </button>
-              <button
-                type="button"
-                onClick={() => setProvider('openweathermap')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  provider === 'openweathermap'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                OpenWeather
-              </button>
-              <button
-                type="button"
-                onClick={() => setProvider('google-weather')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  provider === 'google-weather'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Google
-              </button>
-            </div>
+              Open-Meteo
+            </button>
+            <button
+              type="button"
+              onClick={() => setProvider('openweathermap')}
+              className={`grow lg:grow-0 min-h-[34px] px-1 min-[360px]:px-1.5 min-[400px]:px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                provider === 'openweathermap'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              OpenWeather
+            </button>
+            <button
+              type="button"
+              onClick={() => setProvider('google-weather')}
+              className={`grow lg:grow-0 min-h-[34px] px-1 min-[360px]:px-1.5 min-[400px]:px-2.5 sm:px-3 rounded-[10px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                provider === 'google-weather'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Google
+            </button>
+          </div>
 
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleUseCurrentLocation({ forceFresh: true })}
@@ -1014,8 +1014,8 @@ export default function App() {
               )}
             </div>
 
-            <PWAInstallButton />
           </div>
+          <PWAInstallButton />
         </header>
 
         {/* Non-blocking Provider Notice Banner */}

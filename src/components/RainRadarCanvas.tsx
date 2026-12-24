@@ -505,12 +505,12 @@ export function RainRadarCanvas({
       }`}
     >
       {/* Top Bar */}
-      <div className="px-6 py-4 flex items-center justify-between gap-4 border-b border-slate-100 dark:border-white/[0.06]">
-        <div className="min-w-0">
-          <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white truncate">
+      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-100 dark:border-white/[0.06]">
+        <div className="contents sm:block sm:min-w-0 sm:flex-1">
+          <h3 className="min-w-0 flex-1 font-display text-lg font-semibold text-slate-900 dark:text-white truncate">
             {tr('Rain Radar', 'Radar opadów')} · {city.name}
           </h3>
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="order-last w-full sm:mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             <span className="font-mono font-medium text-blue-600 dark:text-sky-400">
               {showImgwGrsVideo && activeGrsFrame ? activeGrsFrame.label : offsetText}
             </span>
