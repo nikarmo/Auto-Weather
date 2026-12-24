@@ -21,7 +21,7 @@
         android:paddingEnd="10dp"
         android:paddingBottom="10dp">
 
-        <!-- Top row: City + IMGW badge + refresh button -->
+        <!-- Top row: City + refresh button -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -39,23 +39,6 @@
                 android:textColor="@color/widget_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_imgw_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/widget_imgw_badge_bg"
-                android:maxLines="1"
-                android:paddingStart="5dp"
-                android:paddingTop="1dp"
-                android:paddingEnd="5dp"
-                android:paddingBottom="1dp"
-                android:text="IMGW"
-                android:textColor="#FFFFFF"
-                android:textSize="8.5sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
 
             <ImageView
                 android:id="@+id/widget_square_refresh_btn"

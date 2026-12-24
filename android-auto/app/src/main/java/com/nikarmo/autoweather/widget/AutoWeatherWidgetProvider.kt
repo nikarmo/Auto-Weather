@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import com.nikarmo.autoweather.MainActivity
@@ -51,8 +52,10 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 if (ids.isNotEmpty()) {
                     val city = MockWeatherRepository.selectedCity.value
                     val units = MockWeatherRepository.units.value
-                    val views = buildRemoteViews(appCtx, city, units)
                     for (id in ids) {
+                        val views = buildForHeights(mgr.getAppWidgetOptions(id)) { h ->
+                            buildRemoteViews(appCtx, city, units, h)
+                        }
                         mgr.updateAppWidget(id, views)
                     }
                 }
@@ -69,14 +72,21 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             return uiMode == Configuration.UI_MODE_NIGHT_YES
         }
 
-        internal fun resolveRoadRainStatus(context: Context, city: WeatherCityData): Pair<String, Int> {
+        internal fun resolveRoadRainStatus(
+            context: Context,
+            city: WeatherCityData,
+            units: UnitSystem,
+            withHint: Boolean = true,
+        ): Pair<String, Int> {
             val isDark = isSystemDark(context)
             val topImgw = city.imgwWarnings.maxByOrNull { it.level }
             val text = if (topImgw != null) {
                 "IMGW ${topImgw.level}° · ${topImgw.event} · ${AppStrings.roadCondition(city.roadCondition)}"
             } else {
                 val roadLabel = AppStrings.tr("Road", "Droga")
-                val rainHeadline = AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
+                // With no rain to report, a driving hint says more than "no rain"
+                val hint = if (withHint && !hasRain(city)) driverHint(context, city, units)?.first else null
+                val rainHeadline = hint ?: AppStrings.localizeRainHeadline(city.rainSummaryHeadline)
                 "$roadLabel: ${AppStrings.roadCondition(city.roadCondition)} · $rainHeadline"
             }
             val color = if (isDark) {
@@ -98,6 +108,9 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             }
             return text to color
         }
+
+        internal fun hasRain(city: WeatherCityData): Boolean =
+            city.rainRateMmH >= 0.2 || city.nowcast60m.any { it.mmPerHour >= 0.3 }
 
         internal fun nextSunEventLabel(city: WeatherCityData): String {
             return if (city.isDay && city.sunsetTime.isNotEmpty()) {
@@ -126,24 +139,25 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_bg_layer, "setImageAlpha", alpha255)
         }
 
-        internal fun applyImgwBadge(views: RemoteViews, city: WeatherCityData) {
-            val topImgw = city.imgwWarnings.maxByOrNull { it.level }
-            if (topImgw != null) {
-                views.setTextViewText(R.id.widget_imgw_badge, "IMGW ${topImgw.level}°")
-                views.setViewVisibility(R.id.widget_imgw_badge, View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.widget_imgw_badge, View.GONE)
-            }
+        /**
+         * Builds one layout for portrait and one for landscape, each for its real height in dp
+         * (0 = unknown). Launchers report the portrait height as MAX and the landscape one as MIN.
+         */
+        internal fun buildForHeights(options: Bundle?, build: (heightDp: Int) -> RemoteViews): RemoteViews {
+            val portrait = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+            val landscape = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+            if (portrait == landscape) return build(portrait)
+            return RemoteViews(build(landscape), build(portrait))
         }
 
         private fun buildRemoteViews(
             context: Context,
             city: WeatherCityData,
             units: UnitSystem,
+            heightDp: Int,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_auto_weather)
             applyWidgetBackgroundOpacity(views)
-            applyImgwBadge(views, city)
 
             // City + cleaned region + barometric pressure with trend
             val titlePrefix = if (city.isCurrentLocation) "GPS · " else ""
@@ -184,13 +198,14 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 views.setImageViewBitmap(R.id.widget_rain_strip, bmp)
                 views.setViewVisibility(R.id.widget_rain_strip, View.VISIBLE)
             } ?: views.setViewVisibility(R.id.widget_rain_strip, View.GONE)
+            views.setTextViewText(R.id.widget_rain_axis_now, AppStrings.nowLabel())
 
             // Road + 60-min rain headline (or IMGW warning priority)
-            val (roadRainText, roadColor) = resolveRoadRainStatus(context, city)
+            val (roadRainText, roadColor) = resolveRoadRainStatus(context, city, units, withHint = false)
             views.setTextViewText(R.id.widget_road_rain, roadRainText)
             views.setTextColor(R.id.widget_road_rain, roadColor)
 
-            // Quick driver status pill (Storm/Hail -> Morning Frost -> Smog Recirculate -> Car Wash Window)
+            // Quick driver status pill (driver hint, else a good car wash window)
             val (pillText, pillColor) = resolveQuickDriverPill(context, city, units)
             if (pillText.isNotEmpty()) {
                 views.setTextViewText(R.id.widget_driver_pill, pillText)
@@ -262,6 +277,21 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_driver_pill, View.GONE)
             }
 
+            // Launchers reuse the old views, so rows hidden at a smaller size must be shown again
+            for (id in intArrayOf(R.id.widget_rain_axis, R.id.widget_aq_row, R.id.widget_divider_line)) {
+                views.setViewVisibility(id, View.VISIBLE)
+            }
+            // Drop the least important rows first, so the temperature is never clipped
+            fun showFrom(id: Int, minHeightDp: Int) {
+                if (heightDp in 1 until minHeightDp) views.setViewVisibility(id, View.GONE)
+            }
+            showFrom(R.id.widget_rain_axis, 192)
+            if (!city.hasLiveData) views.setViewVisibility(R.id.widget_rain_axis, View.GONE)
+            showFrom(R.id.widget_aq_row, 172)
+            showFrom(R.id.widget_rain_strip, 148)
+            showFrom(R.id.widget_region, 134)
+            showFrom(R.id.widget_divider_line, 134)
+
             return views
         }
 
@@ -291,10 +321,10 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
 
         private fun renderRainStripBitmap(context: Context, city: WeatherCityData): Bitmap? {
             return try {
-                val points = city.nowcast60m.take(12)
-                val count = if (points.isNotEmpty()) points.size else 12
-                val width = 360
-                val height = 22
+                val points = city.nowcast60m
+                val count = if (points.isNotEmpty()) points.size else 13
+                val width = 936
+                val height = 30
                 val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 val isDark = isSystemDark(context)
@@ -302,7 +332,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 val lightRainColor = Color.parseColor("#38BDF8")
                 val modRainColor = Color.parseColor("#2563EB")
                 val heavyRainColor = Color.parseColor("#F59E0B")
-                val gap = 6f
+                val gap = 14f
                 val barW = ((width - gap * (count - 1)) / count).coerceAtLeast(8f)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                 val maxRate = maxOf(6.0, points.maxOfOrNull { it.mmPerHour } ?: 6.0)
@@ -310,12 +340,12 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 for (i in 0 until count) {
                     val mm = points.getOrNull(i)?.mmPerHour ?: 0.0
                     paint.color = when {
-                        mm >= 5.0 -> heavyRainColor
-                        mm >= 1.5 -> modRainColor
-                        mm >= 0.08 -> lightRainColor
+                        mm >= 6.5 -> heavyRainColor
+                        mm >= 2.2 -> modRainColor
+                        mm >= 0.15 -> lightRainColor
                         else -> dryColor
                     }
-                    val frac = if (mm < 0.08) {
+                    val frac = if (mm < 0.15) {
                         0.32f
                     } else {
                         ((mm / maxRate).toFloat()).coerceIn(0.45f, 1f)
@@ -323,7 +353,7 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                     val bh = height * frac
                     val x = i * (barW + gap)
                     val top = height - bh
-                    canvas.drawRoundRect(RectF(x, top, x + barW, height.toFloat()), 4f, 4f, paint)
+                    canvas.drawRoundRect(RectF(x, top, x + barW, height.toFloat()), 8f, 8f, paint)
                 }
                 bmp
             } catch (_: Throwable) {
@@ -331,11 +361,8 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun resolveQuickDriverPill(
-            context: Context,
-            city: WeatherCityData,
-            units: UnitSystem,
-        ): Pair<String, Int> {
+        /** Most urgent short driving hint, ordered like the advisory panel in the app, or null. */
+        internal fun driverHint(context: Context, city: WeatherCityData, units: UnitSystem): Pair<String, Int>? {
             val isDark = isSystemDark(context)
             val storm = AppStrings.computeStormHailAdvice(city)
             if (storm != null) {
@@ -363,13 +390,41 @@ class AutoWeatherWidgetProvider : AppWidgetProvider() {
                 return AppStrings.tr("Recirculate", "Obieg zamk.") to col
             }
 
-            val wash = AppStrings.computeCarWashWindow(city.daily)
-            return if (wash.qualityLevel >= 2) {
-                AppStrings.tr("Wash OK", "Myjnia OK") to Color.parseColor(if (isDark) "#34D399" else "#059669")
+            val windshield = AppStrings.windshieldRisk(city.tempC, city.dewPointC, city.humidity)
+            if (windshield != null && windshield.second) {
+                return windshield.first to Color.parseColor(if (isDark) "#7DD3FC" else "#0369A1")
+            }
+
+            if (AppStrings.computeDriverBiometAdvice(city, units).level >= 2) {
+                return AppStrings.tr("Poor biomet", "Zły biomet") to Color.parseColor(if (isDark) "#FDA4AF" else "#BE123C")
+            }
+            return null
+        }
+
+        private fun resolveQuickDriverPill(
+            context: Context,
+            city: WeatherCityData,
+            units: UnitSystem,
+        ): Pair<String, Int> {
+            driverHint(context, city, units)?.let { return it }
+            return if (AppStrings.computeCarWashWindow(city.daily).qualityLevel >= 2) {
+                AppStrings.tr("Wash OK", "Myjnia OK") to
+                    Color.parseColor(if (isSystemDark(context)) "#34D399" else "#059669")
             } else {
-                AppStrings.tr("Wait to wash", "Poczekaj z myjnią") to Color.parseColor(if (isDark) "#CBD5E1" else "#475569")
+                "" to 0
             }
         }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        MockWeatherRepository.init(context.applicationContext, refresh = false)
+        updateAllWidgets(context)
     }
 
     override fun onUpdate(

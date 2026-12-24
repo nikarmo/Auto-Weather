@@ -21,7 +21,7 @@
         android:paddingEnd="14dp"
         android:paddingBottom="12dp">
 
-    <!-- Top bar: City + Region + IMGW badge + Refresh button -->
+    <!-- Top bar: City + Region + Refresh button -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -55,23 +55,6 @@
                 android:textColor="@color/widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_imgw_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/widget_imgw_badge_bg"
-            android:maxLines="1"
-            android:paddingStart="7dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="7dp"
-            android:paddingBottom="2dp"
-            android:text="IMGW"
-            android:textColor="#FFFFFF"
-            android:textSize="9.5sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/widget_refresh_btn"
@@ -145,6 +128,7 @@
 
     <!-- Hairline divider -->
     <ImageView
+        android:id="@+id/widget_divider_line"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginBottom="5dp"
@@ -159,6 +143,41 @@
         android:layout_marginBottom="5dp"
         android:contentDescription="@null"
         android:scaleType="fitXY" />
+
+    <LinearLayout
+        android:id="@+id/widget_rain_axis"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_rain_axis_now"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text=""
+            android:textColor="@color/widget_text_muted"
+            android:textSize="9.5sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:text="+30m"
+            android:textColor="@color/widget_text_muted"
+            android:textSize="9.5sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:text="+60m"
+            android:textColor="@color/widget_text_muted"
+            android:textSize="9.5sp" />
+    </LinearLayout>
 
     <!-- Bottom section: Road + 60m Rain + Quick Frost/Wash Pill + Air Quality -->
     <LinearLayout

@@ -54,23 +54,6 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/widget_imgw_badge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="5dp"
-                    android:background="@drawable/widget_imgw_badge_bg"
-                    android:maxLines="1"
-                    android:paddingStart="6dp"
-                    android:paddingTop="1dp"
-                    android:paddingEnd="6dp"
-                    android:paddingBottom="1dp"
-                    android:text="IMGW"
-                    android:textColor="#FFFFFF"
-                    android:textSize="9sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
                     android:id="@+id/widget_forecast_updated"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
