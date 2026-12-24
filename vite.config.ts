@@ -7,9 +7,24 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   const base = process.env.VITE_BASE_PATH || '/';
+  const pkgPath = path.resolve(__dirname, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
+
+  const appVersion = process.env.VITE_APP_VERSION || pkg.version || '1.0.0';
+  const appBuild = process.env.VITE_APP_BUILD || process.env.GITHUB_RUN_NUMBER || 'dev';
+  const appBuildDate = process.env.VITE_APP_BUILD_DATE || new Date().toISOString();
+  const appIsReleaseTag =
+    process.env.VITE_APP_IS_TAG === 'true' ||
+    Boolean(process.env.GITHUB_REF?.startsWith('refs/tags/v'));
 
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD__: JSON.stringify(appBuild),
+      __APP_BUILD_DATE__: JSON.stringify(appBuildDate),
+      __APP_IS_RELEASE_TAG__: JSON.stringify(appIsReleaseTag),
+    },
     plugins: [
       react(),
       tailwindcss(),

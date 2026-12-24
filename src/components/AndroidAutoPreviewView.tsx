@@ -2110,7 +2110,7 @@ export function AndroidAutoPreviewView({
               </div>
             )}
             <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-[10px] bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
-              v1.4.42 · Cielo Ready
+              Cielo Ready
             </span>
           </div>
         </div>

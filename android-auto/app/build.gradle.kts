@@ -35,6 +35,9 @@ val rawGeminiKey = (
 ).trim()
 val safeGeminiKey = rawGeminiKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
+val rawBuildDate = (System.getenv("APP_BUILD_DATE") ?: "").trim()
+val safeBuildDate = rawBuildDate.replace("\\", "\\\\").replace("\"", "\\\"")
+
 val keystorePath = (
     System.getenv("ANDROID_KEYSTORE_PATH")
         ?: localProps.getProperty("ANDROID_KEYSTORE_PATH")
@@ -69,12 +72,13 @@ android {
         applicationId = "com.nikarmo.autoweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 77
+        versionCode = 100
         versionName = "1.4.55"
 
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$safeOwmKey\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$safeGoogleMapsKey\"")
         buildConfigField("String", "GEMINI_API_KEY", "\"$safeGeminiKey\"")
+        buildConfigField("String", "BUILD_DATE", "\"$safeBuildDate\"")
     }
 
     signingConfigs {

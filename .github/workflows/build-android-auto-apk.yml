@@ -4,24 +4,60 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
-    paths:
-      - 'android-auto/**'
-      - '.github/workflows/build-android-auto-apk.yml'
+    tags:
+      - 'v*'
   pull_request:
     paths:
       - 'android-auto/**'
+      - 'package.json'
+      - '.github/workflows/build-android-auto-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android:
-    name: Assemble Debug APK & Signed Release AAB
+    name: Assemble Debug APK & Signed Release
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Oblicz wersję aplikacji (SemVer + numer builda)
+        id: version
+        run: |
+          RUN_NUM="${{ github.run_number }}"
+          VERSION_CODE=$((100 + RUN_NUM))
+          BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            IS_TAG="true"
+            BASE_VERSION="${GITHUB_REF_NAME#v}"
+            VERSION_NAME="${BASE_VERSION}"
+            FILE_VERSION="v${BASE_VERSION}"
+          else
+            IS_TAG="false"
+            BASE_VERSION=$(node -p "require('./package.json').version || '1.0.0'")
+            VERSION_NAME="${BASE_VERSION}+b${RUN_NUM}"
+            FILE_VERSION="v${BASE_VERSION}-b${RUN_NUM}"
+          fi
+
+          echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+          echo "base_version=${BASE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "run_num=${RUN_NUM}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "file_version=${FILE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Zaktualizuj wersję w android-auto/app/build.gradle.kts
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          sed -i -E "s/versionCode[[:space:]]*=[[:space:]]*[0-9]+/versionCode = ${VERSION_CODE}/" android-auto/app/build.gradle.kts
+          sed -i -E "s/versionName[[:space:]]*=[[:space:]]*\"[^\"]*\"/versionName = \"${VERSION_NAME}\"/" android-auto/app/build.gradle.kts
+          grep -E 'versionCode|versionName' android-auto/app/build.gradle.kts
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -46,6 +82,7 @@ jobs:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APP_BUILD_DATE: ${{ steps.version.outputs.build_date }}
         run: gradle assembleDebug --stacktrace
 
       - name: Verify Persistent Debug Signing Certificate
@@ -58,13 +95,12 @@ jobs:
             echo "apksigner not found; persistent debug-keystore.b64 verified present."
           fi
 
-      - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: auto-weather-debug-apk
-          path: android-auto/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Prepare versioned Debug APK
+        env:
+          FILE_VERSION: ${{ steps.version.outputs.file_version }}
+        run: |
+          mkdir -p release-assets
+          cp android-auto/app/build/outputs/apk/debug/app-debug.apk "release-assets/AutoWeather-${FILE_VERSION}-debug.apk"
 
       - name: Check Release Signing Secrets
         id: signing
@@ -78,7 +114,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping signed release AAB (add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD secrets to enable)."
+            echo "Skipping signed release APK/AAB (add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD secrets to enable)."
           fi
 
       - name: Decode Release Keystore
@@ -88,28 +124,57 @@ jobs:
         run: |
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
 
-      - name: Build Signed Release AAB
+      - name: Build Signed Release APK & AAB
         if: steps.signing.outputs.enabled == 'true'
         working-directory: android-auto
         env:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APP_BUILD_DATE: ${{ steps.version.outputs.build_date }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle bundleRelease --stacktrace
+        run: gradle assembleRelease bundleRelease --stacktrace
 
       - name: Clean Up Release Keystore
         if: always() && steps.signing.outputs.enabled == 'true'
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
-      - name: Upload Signed Release AAB artifact
+      - name: Prepare versioned Release APK & AAB
         if: steps.signing.outputs.enabled == 'true'
+        env:
+          FILE_VERSION: ${{ steps.version.outputs.file_version }}
+        run: |
+          mkdir -p release-assets
+          cp android-auto/app/build/outputs/apk/release/app-release.apk "release-assets/AutoWeather-${FILE_VERSION}-release.apk"
+          cp android-auto/app/build/outputs/bundle/release/app-release.aab "release-assets/AutoWeather-${FILE_VERSION}-release.aab"
+
+      - name: Upload Android build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: auto-weather-release-aab
-          path: android-auto/app/build/outputs/bundle/release/app-release.aab
+          name: AutoWeather-android-${{ steps.version.outputs.file_version }}
+          path: release-assets/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Opublikuj APK w GitHub Release (dla tagów v*)
+        if: steps.version.outputs.is_tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          FILE_VERSION: ${{ steps.version.outputs.file_version }}
+        run: |
+          ASSETS=("release-assets/AutoWeather-${FILE_VERSION}-debug.apk")
+          if [ -f "release-assets/AutoWeather-${FILE_VERSION}-release.apk" ]; then
+            ASSETS=("release-assets/AutoWeather-${FILE_VERSION}-release.apk" "${ASSETS[@]}")
+          fi
+          if [ -f "release-assets/AutoWeather-${FILE_VERSION}-release.aab" ]; then
+            ASSETS+=("release-assets/AutoWeather-${FILE_VERSION}-release.aab")
+          fi
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${TAG_NAME}" "${ASSETS[@]}" --title "Auto Weather ${TAG_NAME}" --generate-notes
+          fi
