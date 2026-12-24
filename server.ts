@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { createBriefingLimiter, readLimit } from './server/briefingLimiter.ts';
+import { OPEN_METEO_HOURLY_FIELDS } from './src/data/openMeteoFields.ts';
 import {
   matchImgwWarningsForLocation,
   type PublicImgwWarning,
@@ -704,10 +705,7 @@ async function startServer() {
         );
         url.searchParams.set('minutely_15', 'precipitation,weather_code');
         url.searchParams.set('forecast_minutely_15', '8');
-        url.searchParams.set(
-          'hourly',
-          'temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,is_day,cape'
-        );
+        url.searchParams.set('hourly', OPEN_METEO_HOURLY_FIELDS);
         url.searchParams.set(
           'daily',
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset'
