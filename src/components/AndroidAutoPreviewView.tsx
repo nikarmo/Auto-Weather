@@ -2666,25 +2666,32 @@ function drawBiometOverlayCard(
   const accentColor =
     biomet.level === 2 ? '#F43F5E' : biomet.level === 1 ? '#F59E0B' : '#10B981';
 
-  ctx.fillStyle = palette.isDark ? 'rgba(4, 8, 16, 0.72)' : 'rgba(15, 23, 42, 0.54)';
+  ctx.fillStyle = palette.isDark ? 'rgba(4, 8, 16, 0.85)' : 'rgba(10, 15, 28, 0.78)';
   ctx.fillRect(0, 0, w, h);
 
-  const cardW = clamp(w * 0.8, Math.min(w - 20, 300), 680);
-  const cardH = clamp(h * 0.56, Math.min(h - 24, 170), 255);
+  const cardW = clamp(w * 0.84, Math.min(w - 20, 300), 700);
+  const cardH = clamp(h * 0.58, Math.min(h - 24, 174), 265);
   const cardX = (w - cardW) * 0.5;
   const cardY = (h - cardH) * 0.5;
   const corner = clamp(m.u(20), 14, 26);
 
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
   drawRoundRect(ctx, cardX, cardY, cardW, cardH, corner);
   ctx.fillStyle = palette.isDark ? '#121824' : '#FFFFFF';
   ctx.fill();
+  ctx.restore();
+
+  drawRoundRect(ctx, cardX, cardY, cardW, cardH, corner);
   ctx.strokeStyle =
     biomet.level === 2
-      ? 'rgba(244, 63, 94, 0.42)'
+      ? 'rgba(244, 63, 94, 0.5)'
       : biomet.level === 1
-      ? 'rgba(245, 158, 11, 0.42)'
-      : 'rgba(16, 185, 129, 0.42)';
-  ctx.lineWidth = 1.5;
+      ? 'rgba(245, 158, 11, 0.5)'
+      : 'rgba(16, 185, 129, 0.5)';
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
   const padX = clamp(m.u(20), 14, 28);

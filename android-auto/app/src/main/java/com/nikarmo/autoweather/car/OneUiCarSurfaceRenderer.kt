@@ -1557,26 +1557,43 @@ class OneUiCarSurfaceRenderer(
             else -> Color.parseColor("#10B981")
         }
 
-        // Dimmed backdrop over dashboard
-        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDark) Color.argb(182, 4, 8, 16) else Color.argb(138, 15, 23, 42)
-        }
-        canvas.drawRect(safe, scrimPaint)
+        // Full-canvas edge-to-edge dimmed backdrop (avoids bright un-dimmed rim around safe insets)
+        canvas.drawColor(
+            if (theme.isDark) Color.argb(218, 4, 8, 16) else Color.argb(200, 10, 15, 28)
+        )
 
-        val cardW = (safe.width() * 0.80f).safeCoerceIn(min(safe.width() - m.u(20f), 320f), 740f)
-        val cardH = (safe.height() * 0.56f).safeCoerceIn(min(safe.height() - m.u(24f), 178f), 275f)
+        val cardW = (safe.width() * 0.84f).safeCoerceIn(min(safe.width() - m.u(20f), 320f), 760f)
+        val cardH = (safe.height() * 0.58f).safeCoerceIn(min(safe.height() - m.u(24f), 182f), 285f)
         val cx = safe.centerX()
         val cy = safe.centerY()
         val cardRect = RectF(cx - cardW * 0.5f, cy - cardH * 0.5f, cx + cardW * 0.5f, cy + cardH * 0.5f)
         val corner = m.u(22f).safeCoerceIn(16f, 28f)
 
+        // Soft layered elevation shadow behind the floating One UI card
+        val shadowOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(58, 0, 0, 0) }
+        val shadowInner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(72, 0, 0, 0) }
+        val sOffY = m.u(6f).coerceIn(4f, 10f)
+        val sSpread = m.u(6f).coerceIn(4f, 10f)
+        canvas.drawRoundRect(
+            RectF(cardRect.left - sSpread, cardRect.top - sSpread * 0.4f + sOffY, cardRect.right + sSpread, cardRect.bottom + sSpread + sOffY),
+            corner + sSpread * 0.6f,
+            corner + sSpread * 0.6f,
+            shadowOuter,
+        )
+        canvas.drawRoundRect(
+            RectF(cardRect.left - sSpread * 0.45f, cardRect.top + sOffY * 0.5f, cardRect.right + sSpread * 0.45f, cardRect.bottom + sSpread * 0.55f + sOffY * 0.5f),
+            corner + sSpread * 0.25f,
+            corner + sSpread * 0.25f,
+            shadowInner,
+        )
+
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (theme.isDark) Color.parseColor("#121824") else Color.parseColor("#FFFFFF")
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(if (theme.isDark) 110 else 90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            color = Color.argb(if (theme.isDark) 130 else 110, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
             style = Paint.Style.STROKE
-            strokeWidth = m.u(1.6f).coerceAtLeast(1.4f)
+            strokeWidth = m.u(1.8f).coerceAtLeast(1.5f)
         }
         canvas.drawRoundRect(cardRect, corner, corner, bgPaint)
         canvas.drawRoundRect(cardRect, corner, corner, borderPaint)
