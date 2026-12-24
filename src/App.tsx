@@ -850,16 +850,16 @@ export default function App() {
             <span className="font-display text-base min-[400px]:text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white truncate sm:shrink-0">
               Auto Weather
             </span>
-            <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
+            <span className="hidden sm:inline xl:hidden 2xl:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
               /
             </span>
-            <span className="hidden sm:inline text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+            <span className="hidden sm:inline xl:hidden 2xl:inline text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               {viewTitle}
             </span>
           </div>
 
-          {/* Zone 2: Quick City Switcher Strip (Desktop) */}
-          <div className="hidden xl:flex xl:ml-auto items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
+          {/* Zone 2: Quick City Switcher Strip (Desktop). Long city names shorten so the buttons stay visible */}
+          <div className="hidden xl:flex xl:ml-auto min-w-0 items-center gap-1 p-1 rounded-[16px] bg-white dark:bg-[#151A23] border border-slate-200/80 dark:border-white/[0.06]">
             {cities.slice(0, 4).map((c) => {
               const active = c.id === activeCity.id;
               return (
@@ -867,13 +867,15 @@ export default function App() {
                   key={c.id}
                   type="button"
                   onClick={() => handleSelectCity(c.id)}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  title={c.name}
+                  className={`min-h-[38px] min-w-0 px-3.5 py-1.5 rounded-[12px] text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1 cursor-pointer ${
                     active
                       ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {c.name} {hasLiveData(c) ? formatTemp(c.current.tempC, units) : '—'}
+                  <span className="truncate">{c.name}</span>
+                  <span className="shrink-0">{hasLiveData(c) ? formatTemp(c.current.tempC, units) : '—'}</span>
                 </button>
               );
             })}
