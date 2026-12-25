@@ -773,12 +773,12 @@ class OneUiCarSurfaceRenderer(
     /**
      * The surface below the side panel. Android Auto reports only the area next to the panel, not the
      * panel's height. Measured in a car: the same margin on every side, and 8.95 of those margins for a
-     * row with two lines. Null when the panel is not on the left.
+     * row with two lines, so about 6 for one line. Null when the panel is not on the left.
      */
     private fun areaUnderPanel(safe: RectF): RectF? {
         val margin = surfaceWidth - safe.right
         if (margin < 8f || safe.left < surfaceWidth * 0.3f) return null
-        return RectF(margin, safe.top + margin * 9.95f, safe.left - margin, safe.bottom)
+        return RectF(margin, safe.top + margin * 7f, safe.left - margin, safe.bottom)
     }
 
     private fun resolveLayoutRect(): RectF {

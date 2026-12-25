@@ -302,18 +302,17 @@ class WeatherDashboardScreen(
         val voiceActive = GeminiVoiceBriefingManager.isActive()
         lastRenderedVoiceActive = voiceActive
         val speakerIcon = tintedIcon(if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker)
-        return if (tilesBesidePanel) buildAudioPanel(voiceActive, speakerIcon) else buildSummaryPanel(speakerIcon)
+        return if (tilesBesidePanel) buildAudioPanel(speakerIcon) else buildSummaryPanel(speakerIcon)
     }
 
     /**
      * Android Auto requires a panel beside the tiles, so it is only a button that reads the forecast.
-     * OneUiCarSurfaceRenderer.areaUnderPanel counts on one row with two lines.
+     * OneUiCarSurfaceRenderer.areaUnderPanel counts on one row with one line.
      */
-    private fun buildAudioPanel(voiceActive: Boolean, speakerIcon: CarIcon): Template {
+    private fun buildAudioPanel(speakerIcon: CarIcon): Template {
         val button = Row.Builder()
             .setImage(speakerIcon, Row.IMAGE_TYPE_ICON)
             .setTitle(AppStrings.tr("Read forecast", "Czytaj prognozę"))
-            .addText(if (voiceActive) AppStrings.tr("Tap to stop", "Zatrzymaj") else AppStrings.tr("Tap to listen", "Posłuchaj"))
             .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
             .build()
         return MapWithContentTemplate.Builder()
