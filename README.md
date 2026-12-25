@@ -27,7 +27,7 @@ Weather for drivers: live conditions, a 60-minute rain forecast, a rain radar an
 
 ## Web app
 
-The [hosted version](https://nikarmo.github.io/Auto-Weather/) needs no account or API key, and you can install it from the browser. It is a static site without a server, so IMGW warnings, the Gemini briefing, and the OpenWeather and Google providers are not available there. They work when you run the server yourself.
+The [hosted version](https://nikarmo.github.io/Auto-Weather/) needs no account or API key, and you can install it from the browser. It is a static site without a server, so the Gemini briefing and the OpenWeather and Google providers are not available there. They work when you run the server yourself.
 
 ### Run it locally
 

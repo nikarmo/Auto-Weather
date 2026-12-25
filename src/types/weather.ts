@@ -210,6 +210,8 @@ export interface WeatherCityData {
   mapRoads: RadarRoadSegment[];
   waterPolygon?: Array<[number, number]>;
   imgwWarnings?: ImgwWarning[];
+  /** True when IMGW could not be asked, so an empty list does not mean there are no warnings. */
+  imgwWarningsUnavailable?: boolean;
   airQuality?: AirQualityInfo | null;
 }
 

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { matchImgwWarningsForLocation, type RawImgwWarningRecord } from '../server/imgwWarnings.ts';
+import { matchImgwWarningsForLocation } from '../server/imgwWarnings.ts';
 import { findCountyTeryt } from '../server/polandCounties.ts';
+import { parseImgwWarnings, type RawImgwWarningRecord } from '../src/utils/imgwWarnings.ts';
 
 function warning(teryt: string[], extra: Partial<RawImgwWarningRecord> = {}): RawImgwWarningRecord {
   return {
@@ -83,4 +84,18 @@ test('server and Android use identical county data covering all 380 counties', (
   );
   assert.equal(server, android);
   assert.equal(new Set(server.trim().split('\n').map((l) => l.split('|')[0])).size, 380);
+});
+
+test('the IMGW feed is read with Polish local time, also around the clock change', () => {
+  const read = (until: string) =>
+    parseImgwWarnings([
+      { id: 'a', nazwa_zdarzenia: 'Intensywne opady śniegu', stopien: '2', prawdopodobienstwo: '80', obowiazuje_do: until, teryt: ['2403', 'x'] },
+    ])?.[0];
+  assert.equal(read('2026-12-25 14:00:00')?.validToMs, Date.UTC(2026, 11, 25, 13));
+  assert.equal(read('2026-07-10 14:00:00')?.validToMs, Date.UTC(2026, 6, 10, 12));
+  assert.equal(read('2026-10-28 14:00:00')?.validToMs, Date.UTC(2026, 9, 28, 13));
+  assert.equal(read('2026-07-10 00:30:00')?.validToMs, Date.UTC(2026, 6, 9, 22, 30));
+  const w = read('2026-12-25 14:00:00');
+  assert.deepEqual([w?.level, w?.probability, w?.teryt, w?.validToShort], [2, 80, ['2403'], '25.12 14:00']);
+  assert.equal(parseImgwWarnings({ status: false }), null);
 });
