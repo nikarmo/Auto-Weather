@@ -943,7 +943,7 @@ export function AndroidAutoPreviewView({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Quick Canvas Mode Switcher */}
-          <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             {(
               [
                 { id: 'oneui', label: tr('Forecast', 'Prognoza') },
@@ -1013,7 +1013,7 @@ export function AndroidAutoPreviewView({
           )}
 
           {/* Head-Unit Resolution Preset Switcher */}
-          <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             {(
               [
                 { id: '1280x480', label: '1280×480' },
@@ -1037,8 +1037,8 @@ export function AndroidAutoPreviewView({
             ))}
           </div>
 
-          {/* Head-Unit Screen Layout Switcher */}
-          <div className="flex items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
+          {/* Head-Unit Screen Layout Switcher (the side columns it controls need a wider screen) */}
+          <div className="hidden md:flex flex-wrap items-center gap-1 p-1 rounded-[14px] bg-slate-100 dark:bg-white/[0.06]">
             <button
               type="button"
               onClick={() => setLayoutMode('cielo-widgets')}
@@ -1134,7 +1134,7 @@ export function AndroidAutoPreviewView({
               </span>
             </button>
 
-            <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
               <span className="px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 {tr('Threshold', 'Próg')}:
               </span>
@@ -1166,7 +1166,7 @@ export function AndroidAutoPreviewView({
           </div>
 
           {autoHighwayEnabled && (
-            <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
               <span className="whitespace-nowrap">
                 {tr('Test GPS speed', 'Test prędkości')}:{' '}
                 <strong className="font-mono text-sky-600 dark:text-sky-400">
@@ -1181,7 +1181,7 @@ export function AndroidAutoPreviewView({
                 value={simSpeedKmh}
                 onChange={(e) => setSimSpeedKmh(Number(e.target.value))}
                 aria-label={tr('Simulated GPS speed', 'Symulowana prędkość GPS')}
-                className="w-28 accent-blue-600 cursor-pointer"
+                className="w-28 min-w-0 accent-blue-600 cursor-pointer"
               />
             </div>
           )}
@@ -1259,7 +1259,7 @@ export function AndroidAutoPreviewView({
       {/* Realistic Android Auto Cielo 7-Inch / Ultrawide 1280×480 Head-Unit Simulator Frame */}
       <div className="w-full overflow-x-auto pb-1">
         <div
-          className={`mx-auto rounded-[32px] bg-[#04060A] p-3 sm:p-4 border border-slate-800/90 shadow-2xl transition-[max-width] duration-200 ${
+          className={`mx-auto rounded-[32px] bg-[#04060A] p-1.5 sm:p-4 border border-slate-800/90 shadow-2xl transition-[max-width] duration-200 ${
             screenPreset === '1280x480'
               ? 'w-[1312px]'
               : screenPreset === '800x480'
@@ -1283,7 +1283,7 @@ export function AndroidAutoPreviewView({
             {/* Android Auto Cielo Left Taskbar Dock (adapts to system-wide Light / Dark Mode + Quick Settings trigger) */}
             <div
               className={`${
-                screenPreset === '800x480' || screenPreset === '1280x480' ? 'w-[54px]' : 'w-[62px]'
+                screenPreset === '800x480' || screenPreset === '1280x480' ? 'w-[48px] sm:w-[54px]' : 'w-[48px] sm:w-[62px]'
               } shrink-0 border-r py-3.5 flex flex-col items-center justify-between select-none transition-colors ${
                 isDark
                   ? 'bg-[#0B0F17] border-white/[0.07]'
@@ -1377,7 +1377,7 @@ export function AndroidAutoPreviewView({
           {/* Cielo Quick Settings Overlay (toggled from dock clock/status pill) */}
           {quickSettingsOpen && (
             <div
-              className={`absolute left-[72px] top-3 z-30 w-64 rounded-[22px] p-3.5 border shadow-2xl backdrop-blur-xl flex flex-col gap-2.5 ${
+              className={`absolute left-2 right-2 sm:left-[72px] sm:right-auto top-3 z-30 sm:w-64 rounded-[22px] p-3.5 border shadow-2xl backdrop-blur-xl flex flex-col gap-2.5 ${
                 isDark
                   ? 'bg-[#121824]/95 border-white/15 text-white'
                   : 'bg-white/95 border-slate-900/12 text-slate-900'
@@ -1460,7 +1460,7 @@ export function AndroidAutoPreviewView({
 
           {/* Primary Android Auto App Viewport + Optional Coolwalk Map / Cielo Widgets Side Column */}
           <div
-            className={`flex-1 min-w-0 p-2.5 flex gap-2.5 transition-colors ${
+            className={`flex-1 min-w-0 p-1 sm:p-2.5 flex gap-2.5 transition-colors ${
               isDark ? 'bg-[#05070B]' : 'bg-[#DFE7F2]'
             }`}
           >
@@ -1499,8 +1499,8 @@ export function AndroidAutoPreviewView({
                         : 'opacity-0 pointer-events-none'
                     } ${
                       screenPreset === '800x480' || screenPreset === '1280x480'
-                        ? 'right-2.5 top-2 gap-1 px-1.5 py-1'
-                        : 'right-3.5 top-3.5 gap-1.5 px-2 py-1.5 rounded-[18px]'
+                        ? 'right-1.5 sm:right-2.5 top-2 gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-1'
+                        : 'right-1.5 sm:right-3.5 top-2 sm:top-3.5 gap-0.5 sm:gap-1.5 px-1 sm:px-2 py-1 sm:py-1.5 rounded-[18px]'
                     } ${stripShell}`}
                   >
                     {canvasMode === 'day-rain' || canvasMode === 'day-temp' ? (
@@ -1508,7 +1508,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('oneui')}
-                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                          className={`min-h-[38px] px-2 sm:px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           {tr('Forecast', 'Prognoza')}
                         </button>
@@ -1557,7 +1557,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('radar')}
-                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                          className={`min-h-[38px] px-2 sm:px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           Radar
                         </button>
@@ -1594,7 +1594,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('oneui')}
-                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                          className={`min-h-[38px] px-2 sm:px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           {tr('Forecast', 'Prognoza')}
                         </button>
@@ -1631,7 +1631,7 @@ export function AndroidAutoPreviewView({
                         <button
                           type="button"
                           onClick={() => setCanvasMode('oneui')}
-                          className={`min-h-[38px] px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
+                          className={`min-h-[38px] px-2 sm:px-3.5 rounded-[13px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${stripPrimaryBtn}`}
                         >
                           {tr('Forecast', 'Prognoza')}
                         </button>
@@ -2116,7 +2116,7 @@ export function AndroidAutoPreviewView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onSelectWidgetOpacity && (
-              <div className="flex items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-[12px] bg-slate-100 dark:bg-white/[0.06]">
                 {([100, 85, 65, 45, 25] as const).map((pct) => (
                   <button
                     key={pct}
