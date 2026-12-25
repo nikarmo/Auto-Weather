@@ -211,6 +211,19 @@
             </intent-filter>
         </service>
 
+        <!-- The same app as a weather app, which can sit next to the navigation. CarWindowMode enables one of the two. -->
+        <service
+            android:name=".car.WeatherBesideNavigationService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.WEATHER" />
+            </intent-filter>
+        </service>
+
         <!-- Samsung One UI 4x2 Home Screen Widget -->
         <receiver
             android:name=".widget.AutoWeatherWidgetProvider"

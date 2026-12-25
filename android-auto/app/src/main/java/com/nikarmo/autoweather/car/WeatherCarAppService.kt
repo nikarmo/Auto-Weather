@@ -13,7 +13,10 @@ import androidx.lifecycle.LifecycleOwner
 import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.MockWeatherRepository
 
-class WeatherCarAppService : CarAppService() {
+open class WeatherCarAppService : CarAppService() {
+    /** Radar and a short summary instead of the full-screen dashboard. */
+    protected open val besideNavigation = false
+
     override fun createHostValidator(): HostValidator {
         return HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
     }
@@ -27,14 +30,19 @@ class WeatherCarAppService : CarAppService() {
                 try {
                     MockWeatherRepository.init(carContext)
                     MockWeatherRepository.setCarSessionActive(true, carContext)
-                    MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD, triggerRefresh = false)
+                    // Only the radar fits next to the summary, so gestures must not switch views there
+                    MockWeatherRepository.lockedCanvasMode = if (besideNavigation) CarCanvasMode.RAIN_RADAR else null
+                    MockWeatherRepository.setCanvasMode(
+                        if (besideNavigation) CarCanvasMode.RAIN_RADAR else CarCanvasMode.ONE_UI_DASHBOARD,
+                        triggerRefresh = false,
+                    )
                     MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(carContext)
                 } catch (_: Throwable) {
                     // Never crash session startup if storage or network initialization throws
                 }
 
                 if (surfaceRenderer == null) {
-                    surfaceRenderer = OneUiCarSurfaceRenderer(carContext, lifecycle)
+                    surfaceRenderer = OneUiCarSurfaceRenderer(carContext, lifecycle, besideNavigation)
                     lifecycle.addObserver(object : DefaultLifecycleObserver {
                         override fun onStart(owner: LifecycleOwner) {
                             try {
@@ -74,7 +82,7 @@ class WeatherCarAppService : CarAppService() {
                         }
                     })
                 }
-                return WeatherDashboardScreen(carContext)
+                return WeatherDashboardScreen(carContext, besideNavigation)
             }
 
             override fun onNewIntent(intent: Intent) {

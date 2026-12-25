@@ -2048,6 +2048,10 @@ object MockWeatherRepository {
         }
     }
 
+    /** The only view allowed in the current car session, or null when all are. */
+    @Volatile
+    var lockedCanvasMode: CarCanvasMode? = null
+
     fun setCanvasMode(mode: CarCanvasMode, triggerRefresh: Boolean = true) {
         setCanvasModeInternal(mode, triggerRefresh = triggerRefresh, fromAuto = false)
     }
@@ -2057,6 +2061,7 @@ object MockWeatherRepository {
         triggerRefresh: Boolean,
         fromAuto: Boolean,
     ) {
+        if (mode != (lockedCanvasMode ?: mode)) return
         val prev = _canvasMode.value
         val changed = prev != mode
         if (!fromAuto && changed) {
