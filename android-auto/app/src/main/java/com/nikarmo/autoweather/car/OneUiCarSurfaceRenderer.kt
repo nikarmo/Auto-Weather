@@ -232,6 +232,8 @@ private data class CarUiTheme(
 class OneUiCarSurfaceRenderer(
     private val carContext: CarContext,
     lifecycle: Lifecycle,
+    /** A panel covers part of the surface, so drawing must stay inside the visible area. */
+    private val besidePanel: Boolean = false,
 ) : DefaultLifecycleObserver, SurfaceCallback {
 
     companion object {
@@ -773,6 +775,7 @@ class OneUiCarSurfaceRenderer(
         // like Spotify on the right) while reclaiming our own floating top ActionStrip and right
         // MapActionStrip insets so both button bars float cleanly OVER the full-bleed widgets.
         return when {
+            besidePanel && visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(visibleArea)
             visibleArea.width() > 64 && visibleArea.height() > 64 -> RectF(
                 visibleArea.left.toFloat(),
                 inferCoolwalkTopEdge(),

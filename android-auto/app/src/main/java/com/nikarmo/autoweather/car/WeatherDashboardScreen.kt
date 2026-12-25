@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
@@ -14,6 +15,7 @@ import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapWithContentTemplate
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -31,7 +33,10 @@ import com.nikarmo.autoweather.data.WeatherFormatters
 import com.nikarmo.autoweather.data.hasLiveData
 import com.nikarmo.autoweather.data.isFreshForAlerts
 
-class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
+class WeatherDashboardScreen(
+    carContext: CarContext,
+    private val besideNavigation: Boolean = false,
+) : Screen(carContext) {
 
     private enum class ActionStripGroup {
         ONE_UI,
@@ -58,6 +63,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     private var lastInvalidateMs: Long = 0L
     private var hasReturnedNavigationTemplate: Boolean = false
     private var lastAlertSignature: String = ""
+    private var lastBesideRows: List<Pair<String, String>> = emptyList()
     private var pendingClearAlertRunnable: Runnable? = null
 
     private val pendingInvalidateRunnable = Runnable {
@@ -87,7 +93,8 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
         mainHandler.post {
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
             val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
-            if (nextGroup != lastRenderedGroup) {
+            val changed = if (besideNavigation) currentBesideRows() != lastBesideRows else nextGroup != lastRenderedGroup
+            if (changed) {
                 requestSafeInvalidate()
             }
             evaluateInDriveAlertIfStarted()
@@ -189,6 +196,7 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun registerUserActivity(fromHostWake: Boolean = false) {
+        if (besideNavigation) return // No auto-hiding controls there
         if (fromHostWake && (System.currentTimeMillis() - lastAutoHideMs) < HOST_WAKE_COOLDOWN_MS) {
             return
         }
@@ -277,7 +285,47 @@ class WeatherDashboardScreen(carContext: CarContext) : Screen(carContext) {
             .build()
     }
 
+    private fun currentBesideRows() =
+        besideNavigationRows(MockWeatherRepository.selectedCity.value, MockWeatherRepository.units.value)
+
+    /** Radar with a short summary beside it, or the summary alone on cars without that layout. */
+    private fun buildBesideNavigationTemplate(): Template {
+        MockWeatherRepository.isMapActionStripVisible = false
+        val voiceActive = GeminiVoiceBriefingManager.isActive()
+        lastRenderedVoiceActive = voiceActive
+        val rows = currentBesideRows()
+        lastBesideRows = rows
+        val limit = runCatching {
+            carContext.getCarService(ConstraintManager::class.java)
+                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_PANE)
+        }.getOrDefault(rows.size)
+        val pane = Pane.Builder()
+        for ((title, text) in rows.take(limit.coerceAtLeast(1))) {
+            pane.addRow(Row.Builder().setTitle(title).addText(text).build())
+        }
+        val content = PaneTemplate.Builder(pane.build())
+            .applyHeaderCompat(
+                carContext = carContext,
+                title = "Auto Weather",
+                startAction = Action.APP_ICON,
+                endActions = listOf(
+                    Action.Builder()
+                        .setIcon(tintedIcon(if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker))
+                        .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
+                        .build(),
+                    Action.Builder()
+                        .setIcon(tintedIcon(R.drawable.ic_city))
+                        .setOnClickListener(safeClick { openLocationsSafely() })
+                        .build(),
+                ),
+            )
+            .build()
+        if (carContext.carAppApiLevel < 7) return content
+        return MapWithContentTemplate.Builder().setContentTemplate(content).build()
+    }
+
     override fun onGetTemplate(): Template {
+        if (besideNavigation) return buildBesideNavigationTemplate()
         return try {
             val tpl = buildFullScreenOneUiTemplate(includeMapActionStrip = true)
             hasReturnedNavigationTemplate = true

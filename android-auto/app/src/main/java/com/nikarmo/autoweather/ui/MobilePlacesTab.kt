@@ -1096,6 +1096,8 @@ fun MobilePlacesTab(
                 }
             }
 
+            CarWindowSetting(palette)
+
             // Android Auto Cielo Dynamic Wallpaper Colors (Material 3 / Android 12+)
             Row(
                 modifier = Modifier
