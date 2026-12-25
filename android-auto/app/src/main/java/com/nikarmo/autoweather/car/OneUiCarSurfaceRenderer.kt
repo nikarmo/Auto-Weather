@@ -772,13 +772,13 @@ class OneUiCarSurfaceRenderer(
 
     /**
      * The surface below the side panel. Android Auto reports only the area next to the panel, not the
-     * panel's height. In a car it left the same margin on every side, and a row with two lines took
-     * about 7.75 of those margins. Null when the panel is not on the left.
+     * panel's height. Measured in a car: the same margin on every side, and 8.95 of those margins for a
+     * row with two lines. Null when the panel is not on the left.
      */
     private fun areaUnderPanel(safe: RectF): RectF? {
         val margin = surfaceWidth - safe.right
         if (margin < 8f || safe.left < surfaceWidth * 0.3f) return null
-        return RectF(margin, safe.top + margin * 8.75f, safe.left - margin, safe.bottom)
+        return RectF(margin, safe.top + margin * 9.95f, safe.left - margin, safe.bottom)
     }
 
     private fun resolveLayoutRect(): RectF {
@@ -1575,15 +1575,15 @@ class OneUiCarSurfaceRenderer(
             val underPanel = if (totalH >= m.sp(480f)) areaUnderPanel(safe) else null
             // The same space everywhere: around the panel, between the columns and between the tiles
             val space = underPanel?.let { safe.left - it.right } ?: gap
-            fun split(area: RectF, topShare: Float): Pair<RectF, RectF> {
-                val cut = area.top + (area.height() - space) * topShare
-                return RectF(area.left, area.top, area.right, cut) to RectF(area.left, cut + space, area.right, area.bottom)
-            }
-            val (upper, lower) = split(safe, 0.5f)
+            val rowH = (safe.height() - space) * 0.5f
+            val upper = RectF(safe.left, safe.top, safe.right, safe.top + rowH)
+            val lower = RectF(safe.left, safe.bottom - rowH, safe.right, safe.bottom)
             bentoHourlyRect.setEmpty()
             bentoDrivingRect.setEmpty()
             if (underPanel != null) {
-                val (heroRect, drivingRect) = split(underPanel, 0.42f)
+                // Both columns break at the same height, so the weather tile fits between the panel and the lower row
+                val heroRect = RectF(underPanel.left, underPanel.top, underPanel.right, upper.bottom)
+                val drivingRect = RectF(underPanel.left, lower.top, underPanel.right, lower.bottom)
                 bentoHeroRect.set(heroRect)
                 bentoDrivingRect.set(drivingRect)
                 bentoNowcastRect.set(upper)
@@ -2003,7 +2003,10 @@ class OneUiCarSurfaceRenderer(
         val textColW = (innerW - iconSize - m.u(8f)).coerceAtLeast(innerW * 0.56f)
         val topImgwWarning: ImgwWarning? = city.imgwWarnings.firstOrNull()
 
-        if (topImgwWarning != null && compactImgwSubtitle && !isTallHero) {
+        val showWarning = topImgwWarning != null && compactImgwSubtitle && !isTallHero
+        // Beside the panel the tile is low, so the temperature gets the room of the region or GPS line
+        val showSubtitle = showWarning || !besidePanel
+        if (topImgwWarning != null && showWarning) {
             val extraTag = if (city.imgwWarnings.size > 1) " +${city.imgwWarnings.size - 1}" else ""
             val untilText = if (topImgwWarning.validToShort.isNotEmpty()) {
                 " · ${AppStrings.tr("to", "do")} ${topImgwWarning.validToShort}"
@@ -2021,7 +2024,7 @@ class OneUiCarSurfaceRenderer(
             }
             val compactWarn = "IMGW ${topImgwWarning.level}°: ${topImgwWarning.event}$untilText$extraTag"
             drawFittedText(canvas, compactWarn, tx, topY + subPaint.textSize * 1.28f, warnSubPaint, innerW, m.sp(12.5f, 11.5f))
-        } else {
+        } else if (showSubtitle) {
             drawFittedText(canvas, city.routeCorridor, tx, topY + subPaint.textSize * 1.28f, subPaint, innerW, m.sp(12.5f, 11.5f))
         }
 
@@ -2032,7 +2035,7 @@ class OneUiCarSurfaceRenderer(
 
         val hasDaylight = city.sunriseTime.isNotEmpty() && city.sunsetTime.isNotEmpty()
 
-        val subRowBottom = topY + subPaint.textSize * 1.38f
+        val subRowBottom = topY + subPaint.textSize * (if (showSubtitle) 1.38f else 0.3f)
 
         if (isTallHero) {
             val condPrimaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
