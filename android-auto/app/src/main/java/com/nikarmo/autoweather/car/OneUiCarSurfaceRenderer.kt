@@ -771,20 +771,14 @@ class OneUiCarSurfaceRenderer(
     }
 
     /**
-     * The surface below the one-row side panel. Android Auto reports only the area next to the panel,
-     * not the panel's height, so this leaves it the top 41%: a title bar and two lines take about 36%.
+     * The surface below the side panel. Android Auto reports only the area next to the panel, not the
+     * panel's height. In a car it left the same margin on every side, and a row with two lines took
+     * about 7.75 of those margins. Null when the panel is not on the left.
      */
     private fun areaUnderPanel(safe: RectF): RectF? {
-        val leftSpace = safe.left
-        val rightSpace = surfaceWidth - safe.right
-        val margin = min(leftSpace, rightSpace)
-        if (max(leftSpace, rightSpace) < surfaceWidth * 0.3f) return null
-        val top = safe.top + safe.height() * 0.41f
-        return if (leftSpace > rightSpace) {
-            RectF(margin, top, safe.left - margin * 0.5f, safe.bottom)
-        } else {
-            RectF(safe.right + margin * 0.5f, top, surfaceWidth - margin, safe.bottom)
-        }
+        val margin = surfaceWidth - safe.right
+        if (margin < 8f || safe.left < surfaceWidth * 0.3f) return null
+        return RectF(margin, safe.top + margin * 8.75f, safe.left - margin, safe.bottom)
     }
 
     private fun resolveLayoutRect(): RectF {
@@ -1578,33 +1572,31 @@ class OneUiCarSurfaceRenderer(
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = true)
         } else if (besidePanel) {
-            val roomy = totalH >= m.sp(480f)
-            val underPanel = if (roomy) areaUnderPanel(safe) else null
-            // Without room under the panel, the driving tiles go last; a short window keeps only the first two
-            val shares = when {
-                underPanel != null -> listOf(0.34f, 0.29f, 0.37f)
-                roomy -> listOf(0.25f, 0.23f, 0.24f, 0.28f)
-                else -> listOf(0.5f, 0.5f)
+            val underPanel = if (totalH >= m.sp(480f)) areaUnderPanel(safe) else null
+            // The same space everywhere: around the panel, between the columns and between the tiles
+            val space = underPanel?.let { safe.left - it.right } ?: gap
+            fun split(area: RectF, topShare: Float): Pair<RectF, RectF> {
+                val cut = area.top + (area.height() - space) * topShare
+                return RectF(area.left, area.top, area.right, cut) to RectF(area.left, cut + space, area.right, area.bottom)
             }
-            var y = top
-            val rects = shares.map { share ->
-                RectF(left, y, right, y + (totalH - gap * (shares.size - 1)) * share).also { y = it.bottom + gap }
-            }
-            val drivingRect = underPanel ?: rects.getOrNull(3)
-            bentoHeroRect.set(rects[0])
-            bentoNowcastRect.set(rects[1])
+            val (upper, lower) = split(safe, 0.5f)
             bentoHourlyRect.setEmpty()
             bentoDrivingRect.setEmpty()
-
-            drawHeroTile(canvas, rects[0], corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
-            drawNowcastTile(canvas, rects[1], corner, city, units, theme, m)
-            rects.getOrNull(2)?.let {
-                bentoHourlyRect.set(it)
-                drawHourlyTile(canvas, it, corner, city, units, theme, m, showAdvisory = underPanel != null)
-            }
-            drivingRect?.let {
-                bentoDrivingRect.set(it)
-                drawDrivingTilesGrid(canvas, it, corner, gap * 0.75f, city, units, theme, m)
+            if (underPanel != null) {
+                val (heroRect, drivingRect) = split(underPanel, 0.42f)
+                bentoHeroRect.set(heroRect)
+                bentoDrivingRect.set(drivingRect)
+                bentoNowcastRect.set(upper)
+                bentoHourlyRect.set(lower)
+                drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
+                drawDrivingTilesGrid(canvas, drivingRect, corner, space, city, units, theme, m)
+                drawNowcastTile(canvas, upper, corner, city, units, theme, m)
+                drawHourlyTile(canvas, lower, corner, city, units, theme, m, showAdvisory = true)
+            } else {
+                bentoHeroRect.set(upper)
+                bentoNowcastRect.set(lower)
+                drawHeroTile(canvas, upper, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
+                drawNowcastTile(canvas, lower, corner, city, units, theme, m)
             }
         } else {
             val h1 = (totalH - gap * 2f) * 0.37f

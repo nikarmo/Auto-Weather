@@ -30,30 +30,19 @@ class BesideNavigationTest {
         daily = emptyList(), lastUpdatedMs = updatedMs,
     )
 
-    private fun rows(city: WeatherCityData, withTiles: Boolean) =
-        besideNavigationRows(city, UnitSystem.METRIC, withTiles, now)
+    private fun rows(city: WeatherCityData) = besideNavigationRows(city, UnitSystem.METRIC, now)
 
     @Test
     fun titlesStayTheSameSoUpdatesDoNotUseUpTheTemplateLimit() {
-        for (withTiles in listOf(true, false)) {
-            val rows = listOf(city(4, "Wet", now), city(-3, "Icy", now), city(0, "Dry", 0L)).map { rows(it, withTiles) }
-            assertEquals(1, rows.map { r -> r.map { it.first } }.distinct().size)
-            assertTrue(rows.flatten().none { it.second.isBlank() })
-        }
-    }
-
-    @Test
-    fun panelIsOneRowBesideTheTilesAndASummaryOnItsOwn() {
-        assertEquals(1, rows(city(4, "Wet", now), withTiles = true).size)
-        val summary = rows(city(4, "Wet", now), withTiles = false)
-        assertEquals(4, summary.size)
-        assertTrue(summary[0].second.startsWith("4°C"))
+        val rows = listOf(city(4, "Wet", now), city(-3, "Icy", now), city(0, "Dry", 0L)).map(::rows)
+        assertEquals(1, rows.map { r -> r.map { it.first } }.distinct().size)
+        assertEquals(3, rows.distinct().size)
+        assertTrue(rows[0][0].second.startsWith("4°C"))
+        assertTrue(rows.flatten().none { it.second.isBlank() })
     }
 
     @Test
     fun placeholderNumbersAreNeverShown() {
-        for (withTiles in listOf(true, false)) {
-            assertTrue(rows(city(21, "Dry", 0L), withTiles).none { it.second.contains("21") })
-        }
+        assertTrue(rows(city(21, "Dry", 0L)).none { it.second.contains("21") })
     }
 }

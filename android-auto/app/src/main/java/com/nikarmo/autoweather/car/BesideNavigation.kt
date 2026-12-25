@@ -38,29 +38,21 @@ object CarWindowMode {
 }
 
 /**
- * Rows of the panel. Android Auto requires one, so beside the dashboard tiles it is a single row;
- * on its own ([withTiles] is false) it sums up the weather. Titles and row count never change:
- * Android Auto allows only a few template changes in a row, and updates that keep them do not count.
+ * Rows of the panel on cars that cannot show the dashboard tiles beside it. Titles and row count
+ * never change: Android Auto allows only a few template changes in a row, and updates that keep
+ * them do not count.
  */
 internal fun besideNavigationRows(
     city: WeatherCityData,
     units: UnitSystem,
-    withTiles: Boolean,
     nowMs: Long = System.currentTimeMillis(),
 ): List<Pair<String, String>> {
-    val departure = AppStrings.tr("Best departure", "Kiedy wyjechać") to
-        DeparturePlanner.plan(city, units, nowMs)?.headline.orEmpty()
-    val rows = if (withTiles) {
-        listOf(departure)
-    } else {
-        listOf(
-            AppStrings.nowLabel() to "${WeatherFormatters.formatTemp(city.tempC, units)} · " +
-                "${AppStrings.conditionLabel(city.condition, city.conditionLabel)} · ${city.name}",
-            AppStrings.tr("Rain", "Deszcz") to AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
-            AppStrings.tr("On the road", "Na drodze") to city.drivingAdvisory,
-            departure,
-        )
-    }
     val noData = AppStrings.tr("No forecast yet", "Brak prognozy")
-    return rows.map { (title, text) -> title to if (city.hasLiveData && text.isNotBlank()) text else noData }
+    return listOf(
+        AppStrings.nowLabel() to "${WeatherFormatters.formatTemp(city.tempC, units)} · " +
+            "${AppStrings.conditionLabel(city.condition, city.conditionLabel)} · ${city.name}",
+        AppStrings.tr("Rain", "Deszcz") to AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+        AppStrings.tr("On the road", "Na drodze") to city.drivingAdvisory,
+        AppStrings.tr("Best departure", "Kiedy wyjechać") to DeparturePlanner.plan(city, units, nowMs)?.headline.orEmpty(),
+    ).map { (title, text) -> title to if (city.hasLiveData && text.isNotBlank()) text else noData }
 }

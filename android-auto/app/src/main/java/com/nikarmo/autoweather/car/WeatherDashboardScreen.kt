@@ -10,6 +10,8 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
@@ -93,7 +95,11 @@ class WeatherDashboardScreen(
         mainHandler.post {
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
             val nextGroup = stripGroupFor(MockWeatherRepository.canvasMode.value)
-            val changed = if (besideNavigation) currentBesideRows() != lastBesideRows else nextGroup != lastRenderedGroup
+            val changed = when {
+                !besideNavigation -> nextGroup != lastRenderedGroup
+                tilesBesidePanel -> false // The tiles redraw themselves
+                else -> currentBesideRows() != lastBesideRows
+            }
             if (changed) {
                 requestSafeInvalidate()
             }
@@ -287,17 +293,35 @@ class WeatherDashboardScreen(
 
     private val tilesBesidePanel get() = carContext.carAppApiLevel >= 7
 
-    private fun currentBesideRows() = besideNavigationRows(
-        MockWeatherRepository.selectedCity.value,
-        MockWeatherRepository.units.value,
-        withTiles = tilesBesidePanel,
-    )
+    private fun currentBesideRows() =
+        besideNavigationRows(MockWeatherRepository.selectedCity.value, MockWeatherRepository.units.value)
 
-    /** Dashboard tiles with a panel beside them, or the panel alone on cars without that layout. */
+    /** Dashboard tiles with a panel beside them, or a panel alone on cars without that layout. */
     private fun buildBesideNavigationTemplate(): Template {
         MockWeatherRepository.isMapActionStripVisible = false
         val voiceActive = GeminiVoiceBriefingManager.isActive()
         lastRenderedVoiceActive = voiceActive
+        val speakerIcon = tintedIcon(if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker)
+        return if (tilesBesidePanel) buildAudioPanel(voiceActive, speakerIcon) else buildSummaryPanel(speakerIcon)
+    }
+
+    /**
+     * Android Auto requires a panel beside the tiles, so it is only a button that reads the forecast.
+     * OneUiCarSurfaceRenderer.areaUnderPanel counts on one row with two lines.
+     */
+    private fun buildAudioPanel(voiceActive: Boolean, speakerIcon: CarIcon): Template {
+        val button = Row.Builder()
+            .setImage(speakerIcon, Row.IMAGE_TYPE_ICON)
+            .setTitle(AppStrings.tr("Read forecast", "Czytaj prognozę"))
+            .addText(if (voiceActive) AppStrings.tr("Tap to stop", "Zatrzymaj") else AppStrings.tr("Tap to listen", "Posłuchaj"))
+            .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
+            .build()
+        return MapWithContentTemplate.Builder()
+            .setContentTemplate(ListTemplate.Builder().setSingleList(ItemList.Builder().addItem(button).build()).build())
+            .build()
+    }
+
+    private fun buildSummaryPanel(speakerIcon: CarIcon): Template {
         val rows = currentBesideRows()
         lastBesideRows = rows
         val limit = runCatching {
@@ -308,14 +332,14 @@ class WeatherDashboardScreen(
         for ((title, text) in rows.take(limit.coerceAtLeast(1))) {
             pane.addRow(Row.Builder().setTitle(title).addText(text).build())
         }
-        val content = PaneTemplate.Builder(pane.build())
+        return PaneTemplate.Builder(pane.build())
             .applyHeaderCompat(
                 carContext = carContext,
                 title = AppStrings.tr("Weather", "Pogoda"),
                 startAction = Action.APP_ICON,
                 endActions = listOf(
                     Action.Builder()
-                        .setIcon(tintedIcon(if (voiceActive) R.drawable.ic_speaker_stop else R.drawable.ic_speaker))
+                        .setIcon(speakerIcon)
                         .setOnClickListener(safeClick { toggleVoiceBriefingSafely() })
                         .build(),
                     Action.Builder()
@@ -325,8 +349,6 @@ class WeatherDashboardScreen(
                 ),
             )
             .build()
-        if (!tilesBesidePanel) return content
-        return MapWithContentTemplate.Builder().setContentTemplate(content).build()
     }
 
     override fun onGetTemplate(): Template {
