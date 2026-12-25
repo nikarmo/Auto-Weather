@@ -1,14 +1,19 @@
 name: Deploy Web PWA to GitHub Pages
 
 on:
-  workflow_dispatch:
-  push:
+  # The site includes the APK, so a change on main is published once the APK is built
+  workflow_run:
+    workflows: ['Build Android Auto APK & AAB']
+    types: [completed]
     branches: [main, master]
+  push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -18,10 +23,15 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v7
@@ -73,6 +83,43 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
+
+      - name: Add the newest APK and version.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          # Such keys end up inside the APK, which must then not be published
+          HAS_API_KEYS: ${{ secrets.OPENWEATHER_API_KEY != '' || secrets.GOOGLE_MAPS_API_KEY != '' || secrets.GEMINI_API_KEY != '' }}
+        run: |
+          if [ "$HAS_API_KEYS" = "true" ]; then
+            echo "::warning::API key secrets are set and would be readable in the APK, so it is not published. In-app updates stop until they are removed."
+            exit 0
+          fi
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build-android-auto-apk.yml/runs?branch=${BRANCH}&status=success&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event != "pull_request")][0].id // empty')"
+          fi
+          mkdir -p "${RUNNER_TEMP}/apk"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'AutoWeather-android-*' --dir "${RUNNER_TEMP}/apk"
+
+          # The privately signed APK when there is one
+          APK="$(find "${RUNNER_TEMP}/apk" -name '*-release.apk' | head -n 1)"
+          APK="${APK:-$(find "${RUNNER_TEMP}/apk" -name '*-debug.apk' | head -n 1)}"
+
+          # Installed apps read version.json and download the file with the version in its name
+          AAPT="$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          VERSION_CODE="$(sed -nE "s/^package:.* versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          VERSION_NAME="$(sed -nE "s/^package:.* versionName='([^']+)'.*/\1/p" <<< "$BADGING")"
+          if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not read the version from the APK."
+            exit 1
+          fi
+          cp "$APK" dist/AutoWeather.apk
+          cp "$APK" "dist/AutoWeather-${VERSION_CODE}.apk"
+          jq -n --argjson code "$VERSION_CODE" --arg name "$VERSION_NAME" \
+            '{versionCode: $code, versionName: $name, apk: "AutoWeather-\($code).apk"}' | tee dist/version.json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

@@ -4,8 +4,11 @@ import { Download, X, Share, Smartphone, Monitor } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { tr } from '../i18n/translations';
 
+// Always the newest APK, published with the site by .github/workflows/deploy-github-pages.yml
+const APK_URL = 'https://nikarmo.github.io/Auto-Weather/AutoWeather.apk';
+
 export function PWAInstallButton() {
-  const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isAndroid, isInIframe, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
   // Suppress button when already running as an installed standalone PWA
@@ -14,7 +17,8 @@ export function PWAInstallButton() {
   }
 
   const handleClick = async () => {
-    if (isInstallable) {
+    // On Android the dialog also offers the native app
+    if (isInstallable && !isAndroid) {
       await install();
       return;
     }
@@ -93,6 +97,26 @@ export function PWAInstallButton() {
                 </div>
               ) : (
                 <>
+                  {isAndroid && (
+                    <div className="pb-4 border-b border-slate-100 dark:border-white/[0.06] space-y-2.5">
+                      <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
+                        <Download className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                        <span>{tr('Android app', 'Aplikacja na Androida')}</span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {tr(
+                          'With home screen widgets and alerts. It tells you about new versions. Open the downloaded file to install it.',
+                          'Ma widżety na ekran główny i alerty, a o nowych wersjach sama powiadomi. Po pobraniu otwórz plik, aby ją zainstalować.'
+                        )}
+                      </p>
+                      <a
+                        href={APK_URL}
+                        className="min-h-[48px] rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center transition-colors"
+                      >
+                        {tr('Download APK (12 MB)', 'Pobierz APK (12 MB)')}
+                      </a>
+                    </div>
+                  )}
                   {isInIframe && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                       {tr(
@@ -105,38 +129,55 @@ export function PWAInstallButton() {
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                       <Smartphone className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                      <span>Android (Chrome / Samsung Internet)</span>
+                      <span>
+                        {isAndroid ? tr('Web app', 'Aplikacja webowa') : 'Android (Chrome / Samsung Internet)'}
+                      </span>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {tr(
-                        'Open the app URL in Chrome or Samsung Internet, tap the menu button, and choose ',
-                        'Otwórz aplikację w Chrome lub Samsung Internet, dotknij menu i wybierz '
-                      )}
-                      <strong className="text-slate-900 dark:text-white">
-                        {tr('Install app', 'Zainstaluj aplikację')}
-                      </strong>
-                      {tr(' or ', ' lub ')}
-                      <strong className="text-slate-900 dark:text-white">
-                        {tr('Add to Home screen', 'Dodaj do ekranu głównego')}
-                      </strong>
-                      .
-                    </p>
+                    {isInstallable ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowGuide(false);
+                          void install();
+                        }}
+                        className="w-full min-h-[48px] rounded-[16px] bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-slate-900 dark:text-white text-sm font-semibold transition-colors cursor-pointer"
+                      >
+                        {tr('Install without a download', 'Zainstaluj bez pobierania pliku')}
+                      </button>
+                    ) : (
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {tr(
+                          'Open the app URL in Chrome or Samsung Internet, tap the menu button, and choose ',
+                          'Otwórz aplikację w Chrome lub Samsung Internet, dotknij menu i wybierz '
+                        )}
+                        <strong className="text-slate-900 dark:text-white">
+                          {tr('Install app', 'Zainstaluj aplikację')}
+                        </strong>
+                        {tr(' or ', ' lub ')}
+                        <strong className="text-slate-900 dark:text-white">
+                          {tr('Add to Home screen', 'Dodaj do ekranu głównego')}
+                        </strong>
+                        .
+                      </p>
+                    )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
-                    <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-                      <Monitor className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                      <span>{tr('Desktop (Chrome / Edge)', 'Komputer (Chrome / Edge)')}</span>
+                  {!isAndroid && (
+                    <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
+                      <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
+                        <Monitor className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                        <span>{tr('Desktop (Chrome / Edge)', 'Komputer (Chrome / Edge)')}</span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {tr(
+                          'Open in a standalone browser tab and click the ',
+                          'Otwórz w osobnej karcie przeglądarki i kliknij ikonę '
+                        )}
+                        <strong className="text-slate-900 dark:text-white">{tr('Install', 'Zainstaluj')}</strong>
+                        {tr(' icon on the right side of the address bar.', ' po prawej stronie paska adresu.')}
+                      </p>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {tr(
-                        'Open in a standalone browser tab and click the ',
-                        'Otwórz w osobnej karcie przeglądarki i kliknij ikonę '
-                      )}
-                      <strong className="text-slate-900 dark:text-white">{tr('Install', 'Zainstaluj')}</strong>
-                      {tr(' icon on the right side of the address bar.', ' po prawej stronie paska adresu.')}
-                    </p>
-                  </div>
+                  )}
                 </>
               )}
             </div>
@@ -144,9 +185,13 @@ export function PWAInstallButton() {
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="mt-6 w-full min-h-[48px] rounded-[16px] bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+              className={`mt-6 w-full min-h-[48px] rounded-[16px] text-sm font-semibold transition-colors cursor-pointer ${
+                isAndroid
+                  ? 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07]'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+              }`}
             >
-              {tr('Got it', 'Rozumiem')}
+              {isAndroid ? tr('Close', 'Zamknij') : tr('Got it', 'Rozumiem')}
             </button>
           </div>
         </div>,
