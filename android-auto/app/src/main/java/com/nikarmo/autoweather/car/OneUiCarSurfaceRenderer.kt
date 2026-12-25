@@ -770,6 +770,23 @@ class OneUiCarSurfaceRenderer(
         return rawRight.toFloat()
     }
 
+    /**
+     * The surface below the one-row side panel. Android Auto reports only the area next to the panel,
+     * not the panel's height, so this leaves it the top 41%: a title bar and two lines take about 36%.
+     */
+    private fun areaUnderPanel(safe: RectF): RectF? {
+        val leftSpace = safe.left
+        val rightSpace = surfaceWidth - safe.right
+        val margin = min(leftSpace, rightSpace)
+        if (max(leftSpace, rightSpace) < surfaceWidth * 0.3f) return null
+        val top = safe.top + safe.height() * 0.41f
+        return if (leftSpace > rightSpace) {
+            RectF(margin, top, safe.left - margin * 0.5f, safe.bottom)
+        } else {
+            RectF(safe.right + margin * 0.5f, top, surfaceWidth - margin, safe.bottom)
+        }
+    }
+
     private fun resolveLayoutRect(): RectF {
         // Honor Android Auto's visibleArea on left and bottom (and Coolwalk split-screen apps
         // like Spotify on the right) while reclaiming our own floating top ActionStrip and right
@@ -1561,12 +1578,19 @@ class OneUiCarSurfaceRenderer(
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = true)
         } else if (besidePanel) {
-            // The panel already has the road advice, so a short window keeps only the first two tiles
-            val shares = if (totalH >= m.sp(480f)) listOf(0.25f, 0.23f, 0.24f, 0.28f) else listOf(0.5f, 0.5f)
+            val roomy = totalH >= m.sp(480f)
+            val underPanel = if (roomy) areaUnderPanel(safe) else null
+            // Without room under the panel, the driving tiles go last; a short window keeps only the first two
+            val shares = when {
+                underPanel != null -> listOf(0.34f, 0.29f, 0.37f)
+                roomy -> listOf(0.25f, 0.23f, 0.24f, 0.28f)
+                else -> listOf(0.5f, 0.5f)
+            }
             var y = top
             val rects = shares.map { share ->
                 RectF(left, y, right, y + (totalH - gap * (shares.size - 1)) * share).also { y = it.bottom + gap }
             }
+            val drivingRect = underPanel ?: rects.getOrNull(3)
             bentoHeroRect.set(rects[0])
             bentoNowcastRect.set(rects[1])
             bentoHourlyRect.setEmpty()
@@ -1574,11 +1598,13 @@ class OneUiCarSurfaceRenderer(
 
             drawHeroTile(canvas, rects[0], corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
             drawNowcastTile(canvas, rects[1], corner, city, units, theme, m)
-            if (rects.size > 2) {
-                bentoHourlyRect.set(rects[2])
-                bentoDrivingRect.set(rects[3])
-                drawHourlyTile(canvas, rects[2], corner, city, units, theme, m, showAdvisory = false)
-                drawDrivingTilesGrid(canvas, rects[3], corner, gap * 0.75f, city, units, theme, m)
+            rects.getOrNull(2)?.let {
+                bentoHourlyRect.set(it)
+                drawHourlyTile(canvas, it, corner, city, units, theme, m, showAdvisory = underPanel != null)
+            }
+            drivingRect?.let {
+                bentoDrivingRect.set(it)
+                drawDrivingTilesGrid(canvas, it, corner, gap * 0.75f, city, units, theme, m)
             }
         } else {
             val h1 = (totalH - gap * 2f) * 0.37f

@@ -38,8 +38,8 @@ object CarWindowMode {
 }
 
 /**
- * Rows of the panel. Beside the dashboard tiles it adds what they do not show; on its own
- * ([withTiles] is false) it starts with the current weather. Titles and row count never change:
+ * Rows of the panel. Android Auto requires one, so beside the dashboard tiles it is a single row;
+ * on its own ([withTiles] is false) it sums up the weather. Titles and row count never change:
  * Android Auto allows only a few template changes in a row, and updates that keep them do not count.
  */
 internal fun besideNavigationRows(
@@ -48,27 +48,16 @@ internal fun besideNavigationRows(
     withTiles: Boolean,
     nowMs: Long = System.currentTimeMillis(),
 ): List<Pair<String, String>> {
-    fun day(index: Int) = city.daily.getOrNull(index)?.let {
-        "${WeatherFormatters.formatTempShort(it.highC, units)} / ${WeatherFormatters.formatTempShort(it.lowC, units)} · " +
-            "${AppStrings.conditionLabel(it.condition, it.conditionLabel)} · ${it.rainChance}%"
-    }.orEmpty()
-
     val departure = AppStrings.tr("Best departure", "Kiedy wyjechać") to
         DeparturePlanner.plan(city, units, nowMs)?.headline.orEmpty()
-    val road = AppStrings.tr("On the road", "Na drodze") to city.drivingAdvisory
     val rows = if (withTiles) {
-        listOf(
-            departure,
-            road,
-            AppStrings.tr("Tomorrow", "Jutro") to day(1),
-            AppStrings.tr("Day after tomorrow", "Pojutrze") to day(2),
-        )
+        listOf(departure)
     } else {
         listOf(
             AppStrings.nowLabel() to "${WeatherFormatters.formatTemp(city.tempC, units)} · " +
                 "${AppStrings.conditionLabel(city.condition, city.conditionLabel)} · ${city.name}",
             AppStrings.tr("Rain", "Deszcz") to AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
-            road,
+            AppStrings.tr("On the road", "Na drodze") to city.drivingAdvisory,
             departure,
         )
     }
