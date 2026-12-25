@@ -285,10 +285,15 @@ class WeatherDashboardScreen(
             .build()
     }
 
-    private fun currentBesideRows() =
-        besideNavigationRows(MockWeatherRepository.selectedCity.value, MockWeatherRepository.units.value)
+    private val tilesBesidePanel get() = carContext.carAppApiLevel >= 7
 
-    /** Radar with a short summary beside it, or the summary alone on cars without that layout. */
+    private fun currentBesideRows() = besideNavigationRows(
+        MockWeatherRepository.selectedCity.value,
+        MockWeatherRepository.units.value,
+        withTiles = tilesBesidePanel,
+    )
+
+    /** Dashboard tiles with a panel beside them, or the panel alone on cars without that layout. */
     private fun buildBesideNavigationTemplate(): Template {
         MockWeatherRepository.isMapActionStripVisible = false
         val voiceActive = GeminiVoiceBriefingManager.isActive()
@@ -306,7 +311,7 @@ class WeatherDashboardScreen(
         val content = PaneTemplate.Builder(pane.build())
             .applyHeaderCompat(
                 carContext = carContext,
-                title = "Auto Weather",
+                title = AppStrings.tr("Weather", "Pogoda"),
                 startAction = Action.APP_ICON,
                 endActions = listOf(
                     Action.Builder()
@@ -320,7 +325,7 @@ class WeatherDashboardScreen(
                 ),
             )
             .build()
-        if (carContext.carAppApiLevel < 7) return content
+        if (!tilesBesidePanel) return content
         return MapWithContentTemplate.Builder().setContentTemplate(content).build()
     }
 

@@ -38,32 +38,40 @@ object CarWindowMode {
 }
 
 /**
- * Rows of the panel beside the radar. Titles and row count never change: Android Auto allows only
- * a few template changes in a row, and updates that keep the titles do not count.
+ * Rows of the panel. Beside the dashboard tiles it adds what they do not show; on its own
+ * ([withTiles] is false) it starts with the current weather. Titles and row count never change:
+ * Android Auto allows only a few template changes in a row, and updates that keep them do not count.
  */
 internal fun besideNavigationRows(
     city: WeatherCityData,
     units: UnitSystem,
+    withTiles: Boolean,
     nowMs: Long = System.currentTimeMillis(),
 ): List<Pair<String, String>> {
-    val live = city.hasLiveData
+    fun day(index: Int) = city.daily.getOrNull(index)?.let {
+        "${WeatherFormatters.formatTempShort(it.highC, units)} / ${WeatherFormatters.formatTempShort(it.lowC, units)} · " +
+            "${AppStrings.conditionLabel(it.condition, it.conditionLabel)} · ${it.rainChance}%"
+    }.orEmpty()
+
+    val departure = AppStrings.tr("Best departure", "Kiedy wyjechać") to
+        DeparturePlanner.plan(city, units, nowMs)?.headline.orEmpty()
+    val road = AppStrings.tr("On the road", "Na drodze") to city.drivingAdvisory
+    val rows = if (withTiles) {
+        listOf(
+            departure,
+            road,
+            AppStrings.tr("Tomorrow", "Jutro") to day(1),
+            AppStrings.tr("Day after tomorrow", "Pojutrze") to day(2),
+        )
+    } else {
+        listOf(
+            AppStrings.nowLabel() to "${WeatherFormatters.formatTemp(city.tempC, units)} · " +
+                "${AppStrings.conditionLabel(city.condition, city.conditionLabel)} · ${city.name}",
+            AppStrings.tr("Rain", "Deszcz") to AppStrings.localizeRainHeadline(city.rainSummaryHeadline),
+            road,
+            departure,
+        )
+    }
     val noData = AppStrings.tr("No forecast yet", "Brak prognozy")
-    val departure = DeparturePlanner.plan(city, units, nowMs)?.headline
-    return listOf(
-        AppStrings.nowLabel() to if (live) {
-            "${WeatherFormatters.formatTemp(city.tempC, units)} · " +
-                "${AppStrings.conditionLabel(city.condition, city.conditionLabel)} · ${city.name}"
-        } else {
-            noData
-        },
-        AppStrings.tr("Road", "Droga") to if (live) {
-            "${AppStrings.roadCondition(city.roadCondition)} · " +
-                "${AppStrings.tr("visibility", "widoczność")} ${WeatherFormatters.formatDistance(city.visibilityKm, units)}"
-        } else {
-            noData
-        },
-        AppStrings.tr("Rain", "Deszcz") to if (live) AppStrings.localizeRainHeadline(city.rainSummaryHeadline) else noData,
-        AppStrings.tr("Next hours", "Najbliższe godziny") to
-            (departure ?: AppStrings.tr("No hourly forecast", "Brak prognozy godzinowej")),
-    )
+    return rows.map { (title, text) -> title to if (city.hasLiveData && text.isNotBlank()) text else noData }
 }

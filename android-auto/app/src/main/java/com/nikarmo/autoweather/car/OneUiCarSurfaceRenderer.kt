@@ -1560,6 +1560,26 @@ class OneUiCarSurfaceRenderer(
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = true)
+        } else if (besidePanel) {
+            // The panel already has the road advice, so a short window keeps only the first two tiles
+            val shares = if (totalH >= m.sp(480f)) listOf(0.25f, 0.23f, 0.24f, 0.28f) else listOf(0.5f, 0.5f)
+            var y = top
+            val rects = shares.map { share ->
+                RectF(left, y, right, y + (totalH - gap * (shares.size - 1)) * share).also { y = it.bottom + gap }
+            }
+            bentoHeroRect.set(rects[0])
+            bentoNowcastRect.set(rects[1])
+            bentoHourlyRect.setEmpty()
+            bentoDrivingRect.setEmpty()
+
+            drawHeroTile(canvas, rects[0], corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
+            drawNowcastTile(canvas, rects[1], corner, city, units, theme, m)
+            if (rects.size > 2) {
+                bentoHourlyRect.set(rects[2])
+                bentoDrivingRect.set(rects[3])
+                drawHourlyTile(canvas, rects[2], corner, city, units, theme, m, showAdvisory = false)
+                drawDrivingTilesGrid(canvas, rects[3], corner, gap * 0.75f, city, units, theme, m)
+            }
         } else {
             val h1 = (totalH - gap * 2f) * 0.37f
             val h2 = (totalH - gap * 2f) * 0.33f
