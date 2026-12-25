@@ -104,9 +104,7 @@ internal fun AppUpdateContent(state: AppUpdateState, palette: MobilePalette, isN
             val offered = available?.let { AppStrings.tr("\nAvailable: ", "\nDostępna: ") + it.versionName }.orEmpty()
             Text(text = installed + offered, fontSize = 13.sp, lineHeight = 18.sp, color = palette.textSecondary)
         }
-        val status = statusText(state)
-            ?: AppStrings.tr("Your places and settings will stay.", "Twoje miejsca i ustawienia zostaną.").takeIf { available != null }
-        if (status != null) {
+        statusText(state)?.let { status ->
             Text(text = status, fontSize = 13.sp, lineHeight = 18.sp, color = palette.textSecondary)
         }
         if (available != null && state.mayLeaveAndroidAuto) {
