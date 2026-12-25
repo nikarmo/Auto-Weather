@@ -12,7 +12,7 @@ After a build on `main`, the website deployment publishes the APK as `AutoWeathe
 
 - Setting any of the API key secrets below stops this, because the keys could be read from the public APK.
 - After you add signing secrets, the signed release APK is published instead. Android refuses to update an app signed with another key, so uninstall the debug build once and install the new one. Keep a copy of the keystore: without it, installed apps can no longer be updated.
-- An app installed with `adb install -i com.android.vending` may disappear from Android Auto after an in-app update. Install new versions with `adb` to keep it there.
+- An app installed with `adb install -i com.android.vending` may disappear from Android Auto after an in-app update. To keep it there, install new versions with [AAEnabler](https://github.com/malebuffy/aaenabler) on the phone, or from a computer with `adb install -r -i com.android.vending AutoWeather.apk`.
 
 ### Optional GitHub Repository Secrets
 

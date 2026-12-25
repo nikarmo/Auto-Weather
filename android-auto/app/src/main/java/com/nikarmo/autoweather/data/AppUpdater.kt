@@ -24,7 +24,10 @@ import org.json.JSONObject
 
 data class AppUpdateInfo(val versionCode: Long, val versionName: String, val apkUrl: String)
 
-enum class UpdateStep { IDLE, CHECKING, UP_TO_DATE, CHECK_FAILED, DOWNLOADING, NEEDS_PERMISSION, CONFIRM, FAILED }
+enum class UpdateStep { IDLE, CHECKING, UP_TO_DATE, OFFLINE, CHECK_FAILED, DOWNLOADING, NEEDS_PERMISSION, CONFIRM, FAILED }
+
+/** The project page answered, but not with a usable update, so the phone's connection is not to blame. */
+internal class BadResponseException(message: String) : IOException(message)
 
 data class AppUpdateState(
     val available: AppUpdateInfo? = null,
@@ -100,7 +103,7 @@ object AppUpdater {
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _state.update { it.copy(step = UpdateStep.CHECK_FAILED) }
+                _state.update { it.copy(step = failedStep(e)) }
             }
         }
     }
@@ -153,6 +156,9 @@ object AppUpdater {
         }
     }
 
+    internal fun failedStep(e: Exception): UpdateStep =
+        if (e is IOException && e !is BadResponseException) UpdateStep.OFFLINE else UpdateStep.CHECK_FAILED
+
     /** False when a check or download is already running. */
     @Synchronized
     private fun start(step: UpdateStep): Boolean {
@@ -189,7 +195,7 @@ object AppUpdater {
 
     /** The published build when it is newer, null when up to date. */
     internal fun newerThan(installedCode: Long, code: Long, name: String, apk: String): AppUpdateInfo? {
-        if (!APK_NAME.matches(apk)) throw IOException("Unexpected file name")
+        if (!APK_NAME.matches(apk)) throw BadResponseException("Unexpected file name")
         return if (code > installedCode) AppUpdateInfo(code, name, PAGE_URL + apk) else null
     }
 
@@ -230,9 +236,10 @@ object AppUpdater {
         conn.connectTimeout = 15_000
         conn.readTimeout = 20_000
         conn.useCaches = false
-        if (conn.responseCode != 200) {
+        val status = conn.responseCode
+        if (status != 200) {
             conn.disconnect()
-            throw IOException("HTTP ${conn.responseCode}")
+            throw BadResponseException("HTTP $status")
         }
         return conn
     }

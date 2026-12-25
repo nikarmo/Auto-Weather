@@ -44,6 +44,17 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun onlyConnectionProblemsBlameTheConnection() {
+        val target = File(System.getProperty("java.io.tmpdir"), "unused.apk")
+        fun stepFor(url: String) = AppUpdater.failedStep(
+            assertThrows(IOException::class.java) { AppUpdater.download(url, target) {} },
+        )
+        serve("404 Not Found", 0, ByteArray(0)) { assertEquals(UpdateStep.CHECK_FAILED, stepFor(it)) }
+        val closedPort = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        assertEquals(UpdateStep.OFFLINE, stepFor("http://127.0.0.1:$closedPort/a.apk"))
+    }
+
+    @Test
     fun onlyACompleteDownloadGetsItsFinalName() {
         val dir = Files.createTempDirectory("updates").toFile()
         val target = File(dir, "AutoWeather-109.apk")

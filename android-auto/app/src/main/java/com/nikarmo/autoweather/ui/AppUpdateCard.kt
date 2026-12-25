@@ -1,5 +1,7 @@
 package com.nikarmo.autoweather.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,11 +24,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.BuildConfig
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.AppUpdateInfo
 import com.nikarmo.autoweather.data.AppUpdateState
 import com.nikarmo.autoweather.data.AppUpdater
 import com.nikarmo.autoweather.data.UpdateStep
@@ -34,9 +39,13 @@ private fun statusText(state: AppUpdateState): String? = when (state.step) {
     UpdateStep.IDLE -> null
     UpdateStep.CHECKING -> AppStrings.tr("Checking…", "Sprawdzam…")
     UpdateStep.UP_TO_DATE -> AppStrings.tr("You have the latest version.", "Masz najnowszą wersję.")
+    UpdateStep.OFFLINE -> AppStrings.tr(
+        "Could not connect. Check your internet connection.",
+        "Nie udało się połączyć. Sprawdź połączenie z internetem.",
+    )
     UpdateStep.CHECK_FAILED -> AppStrings.tr(
-        "Could not check. Check your internet connection.",
-        "Nie udało się sprawdzić. Sprawdź połączenie z internetem.",
+        "The update page is not working right now. Try again later.",
+        "Strona z aktualizacjami teraz nie działa. Spróbuj później.",
     )
     UpdateStep.DOWNLOADING -> AppStrings.tr("Downloading… ${state.percent}%", "Pobieranie… ${state.percent}%")
     UpdateStep.NEEDS_PERMISSION -> AppStrings.tr(
@@ -95,22 +104,11 @@ internal fun AppUpdateContent(state: AppUpdateState, palette: MobilePalette, isN
             val offered = available?.let { AppStrings.tr("\nAvailable: ", "\nDostępna: ") + it.versionName }.orEmpty()
             Text(text = installed + offered, fontSize = 13.sp, lineHeight = 18.sp, color = palette.textSecondary)
         }
-        val status = statusText(state)
-            ?: AppStrings.tr("Your places and settings will stay.", "Twoje miejsca i ustawienia zostaną.").takeIf { available != null }
-        if (status != null) {
+        statusText(state)?.let { status ->
             Text(text = status, fontSize = 13.sp, lineHeight = 18.sp, color = palette.textSecondary)
         }
         if (available != null && state.mayLeaveAndroidAuto) {
-            Text(
-                text = AppStrings.tr(
-                    "After this update the app may disappear from Android Auto. To keep it there, install the new version with adb.",
-                    "Po tej aktualizacji aplikacja może zniknąć z Android Auto. Żeby tam została, zainstaluj nową wersję przez adb.",
-                ),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = palette.accentAmber,
-            )
+            AndroidAutoHelp(available, palette)
         }
         Row(
             modifier = Modifier.padding(top = 6.dp),
@@ -130,6 +128,61 @@ internal fun AppUpdateContent(state: AppUpdateState, palette: MobilePalette, isN
                 UpdateButton(label, palette.slotBg, palette.textPrimary, !state.busy) { AppUpdater.check(context) }
             }
         }
+    }
+}
+
+/** Two ways to install the new version so that Android Auto keeps showing the app. */
+@Composable
+private fun AndroidAutoHelp(update: AppUpdateInfo, palette: MobilePalette) {
+    val context = LocalContext.current
+    val command = "adb install -r -i com.android.vending ${update.apkUrl.substringAfterLast('/')}"
+    Text(
+        text = AppStrings.tr(
+            "After a normal update the app may disappear from Android Auto. To keep it there, use one of these instead of the Update button:",
+            "Po zwykłej aktualizacji aplikacja może zniknąć z Android Auto. Żeby tam została, zamiast przycisku „Aktualizuj” użyj jednego z tych sposobów:",
+        ),
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+        color = palette.accentAmber,
+    )
+    Text(
+        text = AppStrings.tr(
+            "On the phone: download the APK, then open AAEnabler and choose the file.",
+            "W telefonie: pobierz APK, potem otwórz AAEnabler i wybierz ten plik.",
+        ),
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        color = palette.textPrimary,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    UpdateButton(AppStrings.tr("Download APK", "Pobierz APK"), palette.slotBg, palette.textPrimary, true) {
+        // The browser saves it in Downloads, where AAEnabler can open it
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.apkUrl))) }
+    }
+    Text(
+        text = AppStrings.tr(
+            "From a computer: download the same file there and run:",
+            "Z komputera: pobierz tam ten sam plik i uruchom:",
+        ),
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        color = palette.textPrimary,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    SelectionContainer {
+        Text(
+            text = command,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = FontFamily.Monospace,
+            color = palette.textPrimary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.slotBg)
+                .padding(12.dp),
+        )
     }
 }
 
