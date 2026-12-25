@@ -641,7 +641,10 @@ fun MobileNowTab(
             }
         }
 
-        // 3. Compact Live Rain Radar Preview Card
+        // 3. Best time to leave
+        DepartureCard(city, units, palette)
+
+        // 4. Compact Live Rain Radar Preview Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()

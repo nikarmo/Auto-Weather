@@ -27,6 +27,7 @@ import {
 import { WeatherIcon } from './WeatherIcon';
 import { RainNowcastCard } from './RainNowcastCard';
 import { RainRadarCanvas } from './RainRadarCanvas';
+import { DepartureCard } from './DepartureCard';
 import { DriverAdvisories } from './DriverAdvisories';
 import {
   cleanRegionName,
@@ -348,13 +349,14 @@ export function DashboardView({
           <DriverAdvisories city={city} units={units} />
         </section>
 
-        {/* Primary Rain Nowcast Panel */}
-        <div className="xl:col-span-7 flex flex-col">
+        {/* Primary Rain Nowcast Panel + best time to leave */}
+        <div className="xl:col-span-7 flex flex-col gap-5">
           <RainNowcastCard
             city={city}
             units={units}
             onOpenRadar={() => onNavigate('radar')}
           />
+          <DepartureCard city={city} units={units} />
         </div>
       </div>
 

@@ -168,6 +168,11 @@ function mapGoogleWeatherType(
   return { condition, label: pretty || translateCondition(condition, fallback) };
 }
 
+/** Reads a number the provider may leave out, without turning a gap into 0. */
+function optionalNumber(value: unknown, convert: (n: number) => number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? convert(value) : undefined;
+}
+
 function computeHourlyEvapMm(
   tempC: number,
   humidity: number,
@@ -410,6 +415,8 @@ function normalizeOpenMeteo(
     weather_code?: number[];
     wind_speed_10m?: number[];
     is_day?: number[];
+    wind_gusts_10m?: number[];
+    visibility?: number[];
   };
   const dy = (raw.daily || {}) as {
     time?: string[];
@@ -481,6 +488,8 @@ function normalizeOpenMeteo(
       rainChance: Math.round(Number(hr.precipitation_probability?.[idx] ?? 0)),
       rainMm: Number(Number(hr.precipitation?.[idx] ?? 0).toFixed(1)),
       windKmh: Math.round(Number(hr.wind_speed_10m?.[idx] ?? windKmh)),
+      gustKmh: optionalNumber(hr.wind_gusts_10m?.[idx], Math.round),
+      visibilityKm: optionalNumber(hr.visibility?.[idx], (m) => Math.round(m / 100) / 10),
     });
   }
 
@@ -574,24 +583,34 @@ function normalizeOpenMeteo(
     };
   });
 
+  /** Water left on the road after one more hour of rain and drying, and whether it is damp. */
+  const advanceRoadFilm = (filmMm: number, idx: number): { filmMm: number; damp: boolean } => {
+    const precipMm = Math.max(0, Number(hr.precipitation?.[idx] ?? 0));
+    const hTemp = Number(hr.temperature_2m?.[idx] ?? tempC);
+    const hRh = Number(hr.relative_humidity_2m?.[idx] ?? humidity);
+    const hDew = Number(hr.dew_point_2m?.[idx] ?? computeDewPointC(Math.round(hTemp), Math.round(hRh)));
+    const hWind = Number(hr.wind_speed_10m?.[idx] ?? windKmh);
+    const hIsDay = Number(hr.is_day?.[idx] ?? (isDay ? 1 : 0)) === 1;
+    const hCode = Number(hr.weather_code?.[idx] ?? 3);
+
+    const wetted = precipMm > 0 ? Math.min(2.5, filmMm + precipMm) : filmMm;
+    const condensation = !hIsDay && hRh >= 92 && hTemp - hDew <= 1 && hTemp <= 6;
+    const evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode);
+    return { filmMm: Math.max(0, wetted - evapMm), damp: wetted >= 0.06 || condensation };
+  };
+
   let surfaceFilmMm = 0;
   const pastStart = Math.max(0, startHrIdx - 12);
   for (let pIdx = pastStart; pIdx < startHrIdx; pIdx++) {
     if (pIdx >= (hr.precipitation?.length ?? 0)) break;
-    const precipMm = Math.max(0, Number(hr.precipitation?.[pIdx] ?? 0));
-    const hTemp = Number(hr.temperature_2m?.[pIdx] ?? tempC);
-    const hRh = Number(hr.relative_humidity_2m?.[pIdx] ?? humidity);
-    const hDew = Number(hr.dew_point_2m?.[pIdx] ?? computeDewPointC(Math.round(hTemp), Math.round(hRh)));
-    const hWind = Number(hr.wind_speed_10m?.[pIdx] ?? windKmh);
-    const hIsDay = Number(hr.is_day?.[pIdx] ?? (isDay ? 1 : 0)) === 1;
-    const hCode = Number(hr.weather_code?.[pIdx] ?? 3);
-
-    if (precipMm > 0) {
-      surfaceFilmMm = Math.min(2.5, surfaceFilmMm + precipMm);
-    }
-    const evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode);
-    surfaceFilmMm = Math.max(0, surfaceFilmMm - evapMm);
+    surfaceFilmMm = advanceRoadFilm(surfaceFilmMm, pIdx).filmMm;
   }
+  let futureFilmMm = surfaceFilmMm;
+  hourly.forEach((item, i) => {
+    const next = advanceRoadFilm(futureFilmMm, startHrIdx + i);
+    futureFilmMm = next.filmMm;
+    item.roadWet = next.damp;
+  });
 
   const roadCondition = deriveRoadCondition(
     currentRainMmH,
@@ -734,6 +753,8 @@ function normalizeOpenWeatherOneCall(
       rainChance: Math.round(Number(h.pop ?? 0) * 100),
       rainMm: Number((Number(rObj?.['1h'] ?? 0) + Number(sObj?.['1h'] ?? 0)).toFixed(1)),
       windKmh: Math.round(Number(h.wind_speed ?? 3) * 3.6),
+      gustKmh: optionalNumber(h.wind_gust, (ms) => Math.round(ms * 3.6)),
+      visibilityKm: optionalNumber(h.visibility, (m) => Math.round(m / 100) / 10),
     };
   });
 
@@ -1228,7 +1249,8 @@ function normalizeGoogleWeather(
       qpf?: { quantity?: number };
       snowQpf?: { quantity?: number };
     };
-    const hw = (h.wind || {}) as { speed?: { value?: number } };
+    const hw = (h.wind || {}) as { speed?: { value?: number }; gust?: { value?: number } };
+    const hv = (h.visibility || {}) as { distance?: number };
     const mm = Math.max(Number(hp.qpf?.quantity ?? 0), Number(hp.snowQpf?.quantity ?? 0));
     return {
       time: i === 0 ? 'Now' : `${hh}:00`,
@@ -1237,6 +1259,8 @@ function normalizeGoogleWeather(
       rainChance: Math.round(Number(hp.probability?.percent ?? 0)),
       rainMm: Number(mm.toFixed(1)),
       windKmh: Math.round(Number(hw.speed?.value ?? windKmh)),
+      gustKmh: optionalNumber(hw.gust?.value, Math.round),
+      visibilityKm: optionalNumber(hv.distance, (km) => Math.round(km * 10) / 10),
     };
   });
 

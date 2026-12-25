@@ -133,6 +133,9 @@ object WeatherSnapshotCache {
                     put("rainChance", hr.rainChance)
                     put("rainMm", hr.rainMm)
                     put("windKmh", hr.windKmh)
+                    hr.gustKmh?.let { put("gustKmh", it) }
+                    hr.visibilityKm?.let { put("visibilityKm", it) }
+                    hr.roadWet?.let { put("roadWet", it) }
                 }
             )
         }
@@ -270,6 +273,9 @@ object WeatherSnapshotCache {
                             rainChance = h.optInt("rainChance", 0),
                             rainMm = h.optDouble("rainMm", 0.0),
                             windKmh = h.optInt("windKmh", 14),
+                            gustKmh = if (h.has("gustKmh")) h.optInt("gustKmh") else null,
+                            visibilityKm = if (h.has("visibilityKm")) h.optDouble("visibilityKm") else null,
+                            roadWet = if (h.has("roadWet")) h.optBoolean("roadWet") else null,
                         )
                     )
                 }
