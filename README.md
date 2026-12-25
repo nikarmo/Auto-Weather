@@ -17,6 +17,7 @@ Weather for drivers: live conditions, a 60-minute rain forecast, a rain radar an
 
 - **Rain:** when it starts or stops within the next hour, and an animated radar map
 - **Driving hints:** storm and hail risk, road surface, sun glare, fogged windows, morning frost, and driver fatigue linked to weather
+- **Best time to leave:** the next 12 hours rated for rain, ice, visibility and wind
 - **Forecast:** hourly and 7-day, plus good days for a car wash
 - **Air quality**
 - **Warnings for Poland:** official IMGW warnings matched to your county

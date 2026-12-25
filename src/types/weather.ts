@@ -87,6 +87,10 @@ export interface HourlyForecastItem {
   rainChance: number;
   rainMm: number;
   windKmh: number;
+  gustKmh?: number;
+  visibilityKm?: number;
+  /** Estimated from rain, drying and condensation; missing when the provider lacks the data. */
+  roadWet?: boolean;
 }
 
 export interface DailyForecastItem {

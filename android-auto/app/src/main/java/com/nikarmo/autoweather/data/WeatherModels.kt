@@ -84,6 +84,10 @@ data class HourlyForecastItem(
     val rainChance: Int,
     val rainMm: Double,
     val windKmh: Int = 14,
+    val gustKmh: Int? = null,
+    val visibilityKm: Double? = null,
+    /** Estimated from rain, drying and condensation; null when the provider lacks the data. */
+    val roadWet: Boolean? = null,
 )
 
 data class DailyForecastItem(

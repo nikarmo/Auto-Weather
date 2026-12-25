@@ -12,6 +12,7 @@ export const OPEN_METEO_HOURLY_FIELDS = [
   'precipitation',
   'weather_code',
   'wind_speed_10m',
+  'wind_gusts_10m',
   'visibility',
   'is_day',
   'cape',

@@ -1010,7 +1010,7 @@ object LiveWeatherApiClient {
             append("&timezone=auto&forecast_days=7&past_hours=12")
             append("&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,is_day")
             append("&minutely_15=precipitation,weather_code&forecast_minutely_15=8")
-            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day,cape")
+            append("&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,visibility,is_day,cape")
             append("&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset")
         }
 
@@ -1074,6 +1074,8 @@ object LiveWeatherApiClient {
         val hrProb = hr.optJSONArray("precipitation_probability") ?: JSONArray()
         val hrCodes = hr.optJSONArray("weather_code") ?: JSONArray()
         val hrWind = hr.optJSONArray("wind_speed_10m") ?: JSONArray()
+        val hrGust = hr.optJSONArray("wind_gusts_10m") ?: JSONArray()
+        val hrVisibility = hr.optJSONArray("visibility") ?: JSONArray()
         val hrHumidity = hr.optJSONArray("relative_humidity_2m") ?: JSONArray()
         val hrDewPoint = hr.optJSONArray("dew_point_2m") ?: JSONArray()
         val hrPressure = hr.optJSONArray("pressure_msl") ?: JSONArray()
@@ -1103,6 +1105,8 @@ object LiveWeatherApiClient {
                     rainChance = hrProb.optInt(idx, 0),
                     rainMm = max(0.0, hrPrecip.optDouble(idx, 0.0)),
                     windKmh = hrWind.optDouble(idx, windKmh.toDouble()).roundToInt(),
+                    gustKmh = hrGust.optDouble(idx).finiteOrNull()?.roundToInt(),
+                    visibilityKm = hrVisibility.optDouble(idx).finiteOrNull()?.let { it / 1000.0 },
                 )
             )
         }
@@ -1203,23 +1207,33 @@ object LiveWeatherApiClient {
             )
         }
 
+        // Water left on the road after one more hour of rain and drying, and whether it is damp
+        fun advanceRoadFilm(filmMm: Double, idx: Int): Pair<Double, Boolean> {
+            val precipMm = max(0.0, hrPrecip.optDouble(idx, 0.0))
+            val hTemp = hrTemps.optDouble(idx, tempC.toDouble())
+            val hRh = hrHumidity.optDouble(idx, humidity.toDouble())
+            val hDew = hrDewPoint.optDouble(idx, computeDewPointC(hTemp.roundToInt(), hRh.roundToInt()).toDouble())
+            val hWind = hrWind.optDouble(idx, windKmh.toDouble())
+            val hIsDay = hrIsDay.optInt(idx, if (isDay) 1 else 0) == 1
+            val hCode = hrCodes.optInt(idx, 3)
+
+            val wetted = if (precipMm > 0.0) min(2.5, filmMm + precipMm) else filmMm
+            val condensation = !hIsDay && hRh >= 92 && hTemp - hDew <= 1 && hTemp <= 6
+            val evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode)
+            return max(0.0, wetted - evapMm) to (wetted >= 0.06 || condensation)
+        }
+
         var surfaceFilmMm = 0.0
         val pastStart = (startHrIdx - 12).coerceAtLeast(0)
         for (pIdx in pastStart until startHrIdx) {
             if (pIdx >= hrPrecip.length()) break
-            val precipMm = max(0.0, hrPrecip.optDouble(pIdx, 0.0))
-            val hTemp = hrTemps.optDouble(pIdx, tempC.toDouble())
-            val hRh = hrHumidity.optDouble(pIdx, humidity.toDouble())
-            val hDew = hrDewPoint.optDouble(pIdx, computeDewPointC(hTemp.roundToInt(), hRh.roundToInt()).toDouble())
-            val hWind = hrWind.optDouble(pIdx, windKmh.toDouble())
-            val hIsDay = hrIsDay.optInt(pIdx, if (isDay) 1 else 0) == 1
-            val hCode = hrCodes.optInt(pIdx, 3)
-
-            if (precipMm > 0.0) {
-                surfaceFilmMm = min(2.5, surfaceFilmMm + precipMm)
-            }
-            val evapMm = computeHourlyEvapMm(hTemp, hRh, hDew, hWind, hIsDay, hCode)
-            surfaceFilmMm = max(0.0, surfaceFilmMm - evapMm)
+            surfaceFilmMm = advanceRoadFilm(surfaceFilmMm, pIdx).first
+        }
+        var futureFilmMm = surfaceFilmMm
+        for (i in hourly.indices) {
+            val (filmMm, damp) = advanceRoadFilm(futureFilmMm, startHrIdx + i)
+            futureFilmMm = filmMm
+            hourly[i] = hourly[i].copy(roadWet = damp)
         }
 
         val road = deriveRoadCondition(
@@ -1397,6 +1411,8 @@ object LiveWeatherApiClient {
                     rainMm = (h.optJSONObject("rain")?.optDouble("1h", 0.0) ?: 0.0) +
                         (h.optJSONObject("snow")?.optDouble("1h", 0.0) ?: 0.0),
                     windKmh = (h.optDouble("wind_speed", windMs) * 3.6).roundToInt(),
+                    gustKmh = h.optDouble("wind_gust").finiteOrNull()?.let { (it * 3.6).roundToInt() },
+                    visibilityKm = h.optDouble("visibility").finiteOrNull()?.let { it / 1000.0 },
                 )
             )
         }
@@ -1993,6 +2009,9 @@ object LiveWeatherApiClient {
                         rainMm = (hMm * 10.0).roundToInt() / 10.0,
                         windKmh = h.optJSONObject("wind")?.optJSONObject("speed")?.optDouble("value", windKmh.toDouble())?.roundToInt()
                             ?: windKmh,
+                        gustKmh = h.optJSONObject("wind")?.optJSONObject("gust")?.optDouble("value")
+                            ?.finiteOrNull()?.roundToInt(),
+                        visibilityKm = h.optJSONObject("visibility")?.optDouble("distance")?.finiteOrNull(),
                     )
                 )
             }
@@ -2445,6 +2464,8 @@ object LiveWeatherApiClient {
         val windFactor = (0.65 + windKmh.coerceAtLeast(0.0) * 0.025).coerceIn(0.65, 1.60)
         return tempFactor * rhFactor * sunFactor * windFactor
     }
+
+    private fun Double.finiteOrNull(): Double? = takeIf { it.isFinite() }
 
     private fun deriveRoadCondition(
         curRate: Double,
