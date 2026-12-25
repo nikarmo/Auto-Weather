@@ -14,7 +14,7 @@ import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.MockWeatherRepository
 
 open class WeatherCarAppService : CarAppService() {
-    /** Radar and a short summary instead of the full-screen dashboard. */
+    /** The dashboard tiles next to a panel, instead of the full-screen dashboard. */
     protected open val besideNavigation = false
 
     override fun createHostValidator(): HostValidator {
@@ -30,12 +30,9 @@ open class WeatherCarAppService : CarAppService() {
                 try {
                     MockWeatherRepository.init(carContext)
                     MockWeatherRepository.setCarSessionActive(true, carContext)
-                    // Only the radar fits next to the summary, so gestures must not switch views there
-                    MockWeatherRepository.lockedCanvasMode = if (besideNavigation) CarCanvasMode.RAIN_RADAR else null
-                    MockWeatherRepository.setCanvasMode(
-                        if (besideNavigation) CarCanvasMode.RAIN_RADAR else CarCanvasMode.ONE_UI_DASHBOARD,
-                        triggerRefresh = false,
-                    )
+                    // There are no buttons to come back from other views there, so gestures must not switch them
+                    MockWeatherRepository.lockedCanvasMode = if (besideNavigation) CarCanvasMode.ONE_UI_DASHBOARD else null
+                    MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD, triggerRefresh = false)
                     MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(carContext)
                 } catch (_: Throwable) {
                     // Never crash session startup if storage or network initialization throws

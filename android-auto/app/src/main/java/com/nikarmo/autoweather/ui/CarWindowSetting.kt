@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.car.CarWindowMode
 import com.nikarmo.autoweather.data.AppStrings
 
-/** Full-screen car app, or a radar and a short summary that can sit next to the navigation. */
+/** Full-screen car app, or a smaller dashboard that can sit next to the navigation. */
 @Composable
 fun CarWindowSetting(palette: MobilePalette) {
     val context = LocalContext.current
@@ -55,8 +55,8 @@ fun CarWindowSetting(palette: MobilePalette) {
             )
             Text(
                 text = AppStrings.tr(
-                    "Test feature. Shows the radar and a short summary, and leaves the map window to your navigation app. Reconnect the phone to the car after changing this.",
-                    "Funkcja testowa. Pokazuje radar i krótkie podsumowanie, a okno mapy zostawia nawigacji. Po zmianie podłącz telefon do auta ponownie.",
+                    "Shows a smaller dashboard and leaves the other window to your navigation app. Reconnect the phone to the car after changing this.",
+                    "Pokazuje mniejszy pulpit, a drugie okno zostawia nawigacji. Po zmianie podłącz telefon do auta ponownie.",
                 ),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
