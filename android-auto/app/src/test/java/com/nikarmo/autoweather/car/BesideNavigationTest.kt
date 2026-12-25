@@ -1,6 +1,5 @@
 package com.nikarmo.autoweather.car
 
-import com.nikarmo.autoweather.data.DailyForecastItem
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
 import com.nikarmo.autoweather.data.WeatherCondition
@@ -28,7 +27,7 @@ class BesideNavigationTest {
         windKmh = 10, windGustKmh = 17, windDirection = "N", humidity = 60, dewPointC = 5,
         nowcast60m = emptyList(),
         hourly = emptyList(),
-        daily = List(3) { DailyForecastItem("", "", WeatherCondition.CLOUDY, "Overcast", tempC, 9 + it, 10, 0.0, "") }, lastUpdatedMs = updatedMs,
+        daily = emptyList(), lastUpdatedMs = updatedMs,
     )
 
     private fun rows(city: WeatherCityData, withTiles: Boolean) =
@@ -39,17 +38,16 @@ class BesideNavigationTest {
         for (withTiles in listOf(true, false)) {
             val rows = listOf(city(4, "Wet", now), city(-3, "Icy", now), city(0, "Dry", 0L)).map { rows(it, withTiles) }
             assertEquals(1, rows.map { r -> r.map { it.first } }.distinct().size)
-            assertEquals(3, rows.distinct().size)
             assertTrue(rows.flatten().none { it.second.isBlank() })
         }
     }
 
     @Test
-    fun panelShowsTheRightDaysAndOnItsOwnTheCurrentWeather() {
-        val beside = rows(city(4, "Wet", now), withTiles = true)
-        assertTrue(beside[2].second.startsWith("10° / 4°"))
-        assertTrue(beside[3].second.startsWith("11° / 4°"))
-        assertTrue(rows(city(4, "Wet", now), withTiles = false)[0].second.startsWith("4°C"))
+    fun panelIsOneRowBesideTheTilesAndASummaryOnItsOwn() {
+        assertEquals(1, rows(city(4, "Wet", now), withTiles = true).size)
+        val summary = rows(city(4, "Wet", now), withTiles = false)
+        assertEquals(4, summary.size)
+        assertTrue(summary[0].second.startsWith("4°C"))
     }
 
     @Test
