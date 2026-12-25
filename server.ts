@@ -7,11 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { createBriefingLimiter, readLimit } from './server/briefingLimiter.ts';
 import { OPEN_METEO_HOURLY_FIELDS } from './src/data/openMeteoFields.ts';
+import { matchImgwWarningsForLocation } from './server/imgwWarnings.ts';
+import type { ImgwWarning } from './src/types/weather.ts';
 import {
-  matchImgwWarningsForLocation,
-  type PublicImgwWarning,
+  IMGW_WARNINGS_URL,
+  isInsidePolandBounds,
+  parseImgwWarnings,
   type RawImgwWarningRecord,
-} from './server/imgwWarnings.ts';
+} from './src/utils/imgwWarnings.ts';
 
 const GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
 const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
@@ -74,7 +77,6 @@ const OWM_TILE_BASE = 'https://tile.openweathermap.org/map/precipitation_new';
 const NOMINATIM_SEARCH_BASE = 'https://nominatim.openstreetmap.org/search';
 const NOMINATIM_REVERSE_BASE = 'https://nominatim.openstreetmap.org/reverse';
 const IMGW_METEO_URL = 'https://danepubliczne.imgw.pl/api/data/meteo';
-const IMGW_WARNINGS_URL = 'https://danepubliczne.imgw.pl/api/data/warningsmeteo';
 const IMGW_TMS_XML_URL = 'https://tilesources-a.imgw.pl/vector/tms.xml';
 const IMGW_GRS_BASE_URL = 'https://modele.imgw.pl/wp-content/uploads/production/GRS';
 const OPEN_METEO_AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -191,74 +193,21 @@ async function getImgwStationsCached(): Promise<ImgwStationRecord[]> {
   return cachedImgwStations;
 }
 
-function parseImgwTimestampMs(raw: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(raw.trim());
-  if (!m) return 0;
-  // IMGW timestamps are in Europe/Warsaw local time (UTC+1 winter / UTC+2 summer)
-  const month = Number(m[2]);
-  const tzOffsetHours = month >= 4 && month <= 10 ? 2 : 1;
-  return Date.UTC(
-    Number(m[1]),
-    month - 1,
-    Number(m[3]),
-    Number(m[4]) - tzOffsetHours,
-    Number(m[5]),
-    Number(m[6] || '0')
-  );
-}
-
-function formatImgwShortTime(raw: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(raw.trim());
-  if (!m) return raw.slice(0, 16);
-  return `${m[3]}.${m[2]} ${m[4]}:${m[5]}`;
-}
-
 async function getImgwWarningsCached(): Promise<RawImgwWarningRecord[]> {
   const now = Date.now();
-  if (cachedImgwWarnings.length > 0 && now - cachedImgwWarningsAt < 300_000) {
+  if (cachedImgwWarningsAt > 0 && now - cachedImgwWarningsAt < 300_000) {
     return cachedImgwWarnings;
   }
-  const upstream = await fetchJsonWithTimeout(IMGW_WARNINGS_URL, 9000);
-  if (upstream.status >= 200 && upstream.status < 300 && Array.isArray(upstream.data)) {
-    const parsed: RawImgwWarningRecord[] = [];
-    for (const item of upstream.data as Array<Record<string, unknown>>) {
-      const event = sanitizeShortText(item.nazwa_zdarzenia, 80);
-      if (!event) continue;
-      const rawLevel = Number(item.stopien);
-      const level: 1 | 2 | 3 = rawLevel >= 3 ? 3 : rawLevel === 2 ? 2 : 1;
-      const probability = Math.max(0, Math.min(100, Math.round(Number(item.prawdopodobienstwo) || 0)));
-      const validFrom = sanitizeShortText(item.obowiazuje_od, 32);
-      const validTo = sanitizeShortText(item.obowiazuje_do, 32);
-      const terytRaw = Array.isArray(item.teryt) ? item.teryt : [];
-      const teryt = terytRaw
-        .map((code) => (typeof code === 'string' ? code.trim() : ''))
-        .filter((code) => /^\d{4}$/.test(code));
-      if (teryt.length === 0) continue;
-      parsed.push({
-        id: sanitizeShortText(item.id, 48) || `${event}-${validFrom}`,
-        event,
-        level,
-        probability,
-        validFrom,
-        validTo,
-        validFromShort: formatImgwShortTime(validFrom),
-        validToShort: formatImgwShortTime(validTo),
-        validFromMs: parseImgwTimestampMs(validFrom),
-        validToMs: parseImgwTimestampMs(validTo),
-        description: sanitizeShortText(item.tresc, 320),
-        comment: sanitizeShortText(item.komentarz, 180),
-        office: sanitizeShortText(item.biuro, 120),
-        teryt,
-      });
-    }
+  const upstream = await fetchJsonWithTimeout(IMGW_WARNINGS_URL, 9000).catch(() => null);
+  const parsed =
+    upstream && upstream.status >= 200 && upstream.status < 300 ? parseImgwWarnings(upstream.data) : null;
+  if (parsed) {
     cachedImgwWarnings = parsed;
     cachedImgwWarningsAt = now;
+  } else if (now - cachedImgwWarningsAt > 3_600_000) {
+    throw new Error('IMGW warnings are unavailable.');
   }
   return cachedImgwWarnings;
-}
-
-function isInsidePolandBounds(lat: number, lng: number): boolean {
-  return lat >= 48.9 && lat <= 55.0 && lng >= 14.0 && lng <= 24.3;
 }
 
 async function getImgwRadarManifestCached() {
@@ -665,10 +614,11 @@ async function startServer() {
     }
 
 
-    const imgwWarningsPromise: Promise<PublicImgwWarning[]> = isInsidePolandBounds(lat, lng)
+    // null means the warnings could not be checked, which is not the same as no warnings
+    const imgwWarningsPromise: Promise<ImgwWarning[] | null> = isInsidePolandBounds(lat, lng)
       ? getImgwWarningsCached()
           .then((all) => matchImgwWarningsForLocation(all, lat, lng))
-          .catch(() => [])
+          .catch(() => null)
       : Promise.resolve([]);
 
     const airQualityPromise: Promise<PublicAirQuality | null> = fetchAirQualityForLocation(lat, lng).catch(

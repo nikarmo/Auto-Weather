@@ -99,6 +99,13 @@ export function DriverAdvisories({ city, units }: { city: WeatherCityData; units
             .join(' · ')}
         />
       )}
+      {city.imgwWarningsUnavailable && (
+        <AdvisoryRow
+          icon={<AlertTriangle className="w-4 h-4 text-slate-300" />}
+          title={tr('IMGW warnings not checked', 'Nie sprawdzono ostrzeżeń IMGW')}
+          detail={tr('IMGW is not responding. See meteo.imgw.pl', 'IMGW nie odpowiada. Zajrzyj na meteo.imgw.pl')}
+        />
+      )}
       {storm && (
         <AdvisoryRow
           icon={<CloudLightning className={`w-4 h-4 ${storm.level >= 2 ? 'text-red-300' : 'text-amber-300'}`} />}
