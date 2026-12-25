@@ -106,6 +106,8 @@ fun MobileNowTab(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        AppUpdateNotice(palette)
+
         // 1. One UI Atmospheric Weather Hero Card
         Box(
             modifier = Modifier

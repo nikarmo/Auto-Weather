@@ -61,11 +61,11 @@ Leave a variable empty if you don't have a key for it.
 
 Requires Android 8.0 or newer.
 
-1. Sign in to GitHub and open the [Android builds](https://github.com/nikarmo/Auto-Weather/actions/workflows/build-android-auto-apk.yml?query=branch%3Amain+is%3Asuccess).
-2. Open the newest one and download the file under **Artifacts**. Builds are kept for 30 days.
-3. Unzip it and install the APK on your phone.
+Download the [newest APK](https://nikarmo.github.io/Auto-Weather/AutoWeather.apk) on your phone and open it to install.
 
-These are debug builds meant for testing. Android Auto hides apps installed this way by default; [the Android guide](android-auto/README.md#testing-on-android-auto) explains how to test in a car or on a simulator, and how to build the app yourself.
+The app checks for a new version when you open it, at most every 12 hours, and shows an **Update** button. You can also check under **Places**. Android always asks you to confirm the installation.
+
+These are debug builds meant for testing, signed with a key that is public in this repository, so download them only from the link above. Android Auto hides apps installed this way by default; [the Android guide](android-auto/README.md#testing-on-android-auto) explains how to test in a car or on a simulator, and how to build the app yourself.
 
 ## Project layout
 
@@ -76,7 +76,7 @@ These are debug builds meant for testing. Android Auto hides apps installed this
 | `android-auto/` | Android phone app, widgets and Android Auto app (Kotlin) |
 | `tests/` | Tests for the web app and server |
 
-Every push to `main` publishes the web app and builds a new APK.
+Every push to `main` builds a new APK, then publishes it together with the web app.
 
 ## Data sources
 

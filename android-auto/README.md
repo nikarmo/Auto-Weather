@@ -8,6 +8,12 @@ This folder is a complete Android Studio project (`com.nikarmo.autoweather`) usi
 2. Open the **Actions** tab → select **Build Android Auto APK & AAB** → click **Run workflow** (it also runs automatically whenever `android-auto/` changes on `main`/`master`).
 3. Download **auto-weather-debug-apk** (always built) and/or **auto-weather-release-aab** (built automatically when signing secrets are configured) from the workflow run's **Artifacts** section.
 
+After a build on `main`, the website deployment publishes the APK as `AutoWeather.apk` and describes it in `version.json`, which installed apps check for updates.
+
+- Setting any of the API key secrets below stops this, because the keys could be read from the public APK.
+- After you add signing secrets, the signed release APK is published instead. Android refuses to update an app signed with another key, so uninstall the debug build once and install the new one. Keep a copy of the keystore: without it, installed apps can no longer be updated.
+- An app installed with `adb install -i com.android.vending` may disappear from Android Auto after an in-app update. Install new versions with `adb` to keep it there.
+
 ### Optional GitHub Repository Secrets
 
 Go to **Settings → Secrets and variables → Actions** to configure:

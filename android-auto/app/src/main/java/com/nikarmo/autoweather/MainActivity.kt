@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.AppUpdater
 import com.nikarmo.autoweather.data.GeminiVoiceBriefingManager
 import com.nikarmo.autoweather.data.MockWeatherRepository
 import com.nikarmo.autoweather.data.UnitSystem
@@ -148,9 +149,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         runCatching { MockWeatherRepository.setPhoneActivityForeground(true, this) }
         runCatching { MockWeatherRepository.registerAutoRefreshClient(this) }
+        runCatching { AppUpdater.onAppVisible(this) }
     }
 
     override fun onStop() {
+        AppUpdater.onAppHidden()
         runCatching { MockWeatherRepository.unregisterAutoRefreshClient() }
         runCatching { MockWeatherRepository.setPhoneActivityForeground(false, this) }
         super.onStop()
