@@ -53,6 +53,13 @@ export function formatRainAmount(mm: number, units: UnitSystem): string {
   return `${mm.toFixed(1)} mm`;
 }
 
+/** A daily total for a chart bar: whole millimetres, empty when it stays dry. */
+export function formatRainBar(mm: number, units: UnitSystem): string {
+  if (mm < 0.1) return '';
+  if (units === 'imperial') return mm < 2.54 ? '<0.1 in' : `${(mm / 25.4).toFixed(1)} in`;
+  return mm < 1 ? '<1 mm' : `${Math.round(mm)} mm`;
+}
+
 export function formatSpeed(kmh: number, units: UnitSystem): string {
   if (units === 'imperial') {
     return `${Math.round(kmh * 0.621371)} mph`;

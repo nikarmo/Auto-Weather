@@ -93,6 +93,16 @@ object AppStrings {
         }
     }
 
+    /** What a daily total in millimetres means, in one word. */
+    fun rainAmountWord(totalMm: Double): String = when {
+        totalMm < 0.1 -> tr("Dry", "Sucho")
+        totalMm < 1.0 -> tr("Almost none", "Prawie nic")
+        totalMm < 4.0 -> tr("A little", "Mało")
+        totalMm < 10.0 -> tr("Moderate", "Umiarkowanie")
+        totalMm < 20.0 -> tr("A lot", "Dużo")
+        else -> tr("Very much", "Bardzo dużo")
+    }
+
     fun rainIntensity(label: String): String {
         if (!isPolish) {
             return if (label == "Dry") "No rain" else label
