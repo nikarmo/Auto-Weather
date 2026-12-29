@@ -16,7 +16,7 @@ After a build on `main`, the website deployment publishes the APK as `AutoWeathe
 
 ### Beside navigation
 
-By default the car app registers as a navigation app, which lets it draw the full-screen dashboard but takes the place of the map. **Places → Beside navigation (Android Auto)** in the phone app switches to a second service registered as a weather app, with the same dashboard tiles and a button that reads the forecast aloud. Android Auto decides whether to show it next to the map, depending on the screen. Reconnect the phone after switching.
+By default the car app registers as a navigation app, which lets it draw the full-screen dashboard but takes the place of the map. **Places → Beside navigation (Android Auto)** in the phone app switches to a second service registered as a weather app, with the same dashboard tiles and a button that reads the forecast aloud. Tabs switch between the current weather, daily rain, daily temperature and the 7-day forecast. Android Auto decides whether to show it next to the map, depending on the screen. Reconnect the phone after switching.
 
 ### Optional GitHub Repository Secrets
 

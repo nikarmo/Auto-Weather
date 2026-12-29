@@ -546,7 +546,7 @@ class OneUiCarSurfaceRenderer(
     override fun onClick(x: Float, y: Float) {
         try {
             MockWeatherRepository.notifyCarUserInteraction()
-            val mode = MockWeatherRepository.canvasMode.value
+            val mode = shownMode()
             if (!MockWeatherRepository.selectedCity.value.hasLiveData) {
                 // No tiles are drawn yet, so a tap anywhere retries the download
                 val now = System.currentTimeMillis()
@@ -555,14 +555,26 @@ class OneUiCarSurfaceRenderer(
                 MockWeatherRepository.refreshActiveCity()
                 return
             }
-            if (mode == CarCanvasMode.ONE_UI_DASHBOARD) {
+            val besideViews = besideViewArea()
+            if (besideViews != null && !showBiometOverlay) {
+                besideTabRects(besideViews).firstOrNull { (_, tab) -> tab.contains(x, y) }?.let { (view, _) ->
+                    MockWeatherRepository.setCanvasMode(view)
+                    return
+                }
+                val content = besideContentRect(besideViews)
+                if (mode != CarCanvasMode.ONE_UI_DASHBOARD && content.contains(x, y)) {
+                    if (mode != CarCanvasMode.RAIN_OUTLOOK) selectDayAt(content, x, y)
+                    return
+                }
+            }
+            if (mode == CarCanvasMode.ONE_UI_DASHBOARD || besideViews != null) {
                 val now = System.currentTimeMillis()
                 if (now - lastGestureActionMs < 320L) return
                 val layoutRect = resolveLayoutRect()
                 val m = CarMetrics(layoutRect, dpi)
                 // Leave generous clearance around the floating top-right ••• menu button
                 val menuGuard = m.u(86f).coerceIn(68f, 130f)
-                if (x >= layoutRect.right - menuGuard && y <= layoutRect.top + menuGuard) {
+                if (!besidePanel && x >= layoutRect.right - menuGuard && y <= layoutRect.top + menuGuard) {
                     return
                 }
                 if (showBiometOverlay) {
@@ -637,27 +649,29 @@ class OneUiCarSurfaceRenderer(
                 return
             }
             if (mode != CarCanvasMode.DAY_RAIN && mode != CarCanvasMode.DAY_TEMP) return
-            val days = MockWeatherRepository.selectedCity.value.daily
-            if (days.isEmpty()) return
-
-            val layoutRect = resolveLayoutRect()
-            if (layoutRect.width() < 64f || layoutRect.height() < 64f) return
-            val m = CarMetrics(layoutRect, dpi)
-            val pad = m.u(3f).safeCoerceIn(2f, 6f)
-            val left = layoutRect.left + pad
-            val right = layoutRect.right - pad
-            val top = m.contentTop(layoutRect, pad)
-            val totalH = (layoutRect.bottom - pad - top).coerceAtLeast(160f)
-            val stripH = m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
-
-            if (x in left..right && y in top..(top + stripH + m.u(8f))) {
-                val idx = (((x - left) / (right - left).coerceAtLeast(1f)) * days.size).toInt()
-                if (idx in days.indices) {
-                    MockWeatherRepository.selectDay(idx)
-                }
-            }
+            selectDayAt(resolveLayoutRect(), x, y)
         } catch (_: Throwable) {
             // Never let surface tap callback crash CarAppService
+        }
+    }
+
+    /** Selects the day under a tap on the day strip at the top of the day views. */
+    private fun selectDayAt(area: RectF, x: Float, y: Float) {
+        val days = MockWeatherRepository.selectedCity.value.daily
+        if (days.isEmpty() || area.width() < 64f || area.height() < 64f) return
+        val m = CarMetrics(area, dpi)
+        val pad = viewPad(m)
+        val left = area.left + pad
+        val right = area.right - pad
+        val top = viewTop(m, area, pad)
+        val totalH = (area.bottom - pad - top).coerceAtLeast(160f)
+        val stripH = if (besidePanel) besideTabHeight(area) else m.u(55f).safeCoerceIn(44f, totalH * 0.17f)
+
+        if (x in left..right && y in top..(top + stripH + m.u(8f))) {
+            val idx = (((x - left) / (right - left).coerceAtLeast(1f)) * days.size).toInt()
+            if (idx in days.indices) {
+                MockWeatherRepository.selectDay(idx)
+            }
         }
     }
 
@@ -780,6 +794,39 @@ class OneUiCarSurfaceRenderer(
         if (margin < 8f || safe.left < surfaceWidth * 0.3f) return null
         return RectF(margin, safe.top + margin * 9.35f, safe.left - margin, safe.bottom)
     }
+
+    /** The space Android Auto leaves around the panel; the tiles beside navigation keep the same one. */
+    private fun besideSpace(safe: RectF): Float = (surfaceWidth - safe.right).coerceAtLeast(8f)
+
+    /** The column with tabs next to the panel, or null in the full-screen app and in windows too small for tabs. */
+    private fun besideViewArea(): RectF? {
+        if (!besidePanel) return null
+        val safe = resolveLayoutRect()
+        val tallEnough = safe.height() >= CarMetrics(safe, dpi).sp(480f) && safe.height() > safe.width()
+        return safe.takeIf { tallEnough && areaUnderPanel(it) != null }
+    }
+
+    private fun shownMode(): CarCanvasMode =
+        if (besidePanel && besideViewArea() == null) CarCanvasMode.ONE_UI_DASHBOARD else MockWeatherRepository.canvasMode.value
+
+    private fun besideTabHeight(column: RectF): Float = besideSpace(column) * 3.3f
+
+    private fun besideContentRect(column: RectF) =
+        RectF(column.left, column.top + besideTabHeight(column) + besideSpace(column), column.right, column.bottom)
+
+    private fun besideTabRects(column: RectF): List<Pair<CarCanvasMode, RectF>> {
+        val tabW = column.width() / BESIDE_NAVIGATION_VIEWS.size
+        return BESIDE_NAVIGATION_VIEWS.mapIndexed { i, view ->
+            val x = column.left + i * tabW
+            view to RectF(x, column.top, x + tabW, column.top + besideTabHeight(column))
+        }
+    }
+
+    // Beside navigation there are no floating buttons to keep clear of, and the tabs replace the title
+    private fun viewPad(m: CarMetrics): Float = if (besidePanel) 0f else m.u(3f).safeCoerceIn(2f, 6f)
+
+    private fun viewTop(m: CarMetrics, safe: RectF, pad: Float): Float =
+        if (besidePanel) safe.top else m.contentTop(safe, pad)
 
     private fun resolveLayoutRect(): RectF {
         // Honor Android Auto's visibleArea on left and bottom (and Coolwalk split-screen apps
@@ -1131,18 +1178,24 @@ class OneUiCarSurfaceRenderer(
             if (canvas != null) {
                 val city = MockWeatherRepository.selectedCity.value
                 val units = MockWeatherRepository.units.value
-                val mode = MockWeatherRepository.canvasMode.value
+                val mode = shownMode()
+                val besideViews = besideViewArea()
                 val theme = resolveCachedTheme(
                     isDark = carContext.isDarkMode,
                     useDynamicCielo = MockWeatherRepository.dynamicCieloColorsEnabled.value,
                 )
 
-                if (mode != CarCanvasMode.ONE_UI_DASHBOARD && showBiometOverlay) {
+                if (mode != CarCanvasMode.ONE_UI_DASHBOARD && besideViews == null && showBiometOverlay) {
                     showBiometOverlay = false
                 }
 
                 if (!city.hasLiveData) {
                     drawNoLiveData(canvas, layoutRect, city, theme)
+                } else if (besideViews != null) {
+                    drawBesideNavigation(canvas, besideViews, mode, city, units, theme)
+                    if (showBiometOverlay) {
+                        drawBiometOverlayCard(canvas, layoutRect, city, units, theme)
+                    }
                 } else when (mode) {
                     CarCanvasMode.ONE_UI_DASHBOARD -> {
                         drawOneUiBentoDashboard(canvas, layoutRect, city, units, theme)
@@ -1572,32 +1625,16 @@ class OneUiCarSurfaceRenderer(
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.8f, city, units, theme, m)
             drawHourlyTile(canvas, hourlyRect, corner, city, units, theme, m, showAdvisory = true)
         } else if (besidePanel) {
-            val underPanel = if (totalH >= m.sp(480f)) areaUnderPanel(safe) else null
-            // The same space everywhere: around the panel, between the columns and between the tiles
-            val space = underPanel?.let { safe.left - it.right } ?: gap
-            val rowH = (safe.height() - space) * 0.5f
-            val upper = RectF(safe.left, safe.top, safe.right, safe.top + rowH)
-            val lower = RectF(safe.left, safe.bottom - rowH, safe.right, safe.bottom)
+            // A short window has room for two tiles
+            val rowH = (safe.height() - gap) * 0.5f
+            val heroRect = RectF(safe.left, safe.top, safe.right, safe.top + rowH)
+            val nowcastRect = RectF(safe.left, safe.bottom - rowH, safe.right, safe.bottom)
+            bentoHeroRect.set(heroRect)
+            bentoNowcastRect.setEmpty()
             bentoHourlyRect.setEmpty()
             bentoDrivingRect.setEmpty()
-            if (underPanel != null) {
-                // Both columns break at the same height, so the weather tile fits between the panel and the lower row
-                val heroRect = RectF(underPanel.left, underPanel.top, underPanel.right, upper.bottom)
-                val drivingRect = RectF(underPanel.left, lower.top, underPanel.right, lower.bottom)
-                bentoHeroRect.set(heroRect)
-                bentoDrivingRect.set(drivingRect)
-                bentoNowcastRect.set(upper)
-                bentoHourlyRect.set(lower)
-                drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
-                drawDrivingTilesGrid(canvas, drivingRect, corner, space, city, units, theme, m)
-                drawNowcastTile(canvas, upper, corner, city, units, theme, m)
-                drawHourlyTile(canvas, lower, corner, city, units, theme, m, showAdvisory = true)
-            } else {
-                bentoHeroRect.set(upper)
-                bentoNowcastRect.set(lower)
-                drawHeroTile(canvas, upper, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
-                drawNowcastTile(canvas, lower, corner, city, units, theme, m)
-            }
+            drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
+            drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
         } else {
             val h1 = (totalH - gap * 2f) * 0.37f
             val h2 = (totalH - gap * 2f) * 0.33f
@@ -1613,6 +1650,80 @@ class OneUiCarSurfaceRenderer(
             drawHeroTile(canvas, heroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
             drawNowcastTile(canvas, nowcastRect, corner, city, units, theme, m)
             drawDrivingTilesGrid(canvas, drivingRect, corner, gap * 0.75f, city, units, theme, m)
+        }
+    }
+
+    /**
+     * The view beside navigation: weather and driving tiles under the panel, and next to it a column
+     * with tabs that switch between the current weather and the forecast views.
+     */
+    private fun drawBesideNavigation(
+        canvas: Canvas,
+        column: RectF,
+        mode: CarCanvasMode,
+        city: WeatherCityData,
+        units: UnitSystem,
+        theme: CarUiTheme,
+    ) {
+        val underPanel = areaUnderPanel(column) ?: return
+        val content = besideContentRect(column)
+        val m = CarMetrics(column, dpi)
+        val corner = m.u(18f).coerceIn(12f, 32f)
+        val space = besideSpace(column)
+        bentoAdvisoryRect.setEmpty()
+        bentoNowcastRect.setEmpty()
+        bentoHourlyRect.setEmpty()
+
+        // Both columns break at the middle of the window
+        val rowH = (column.height() - space) * 0.5f
+        val upperBottom = column.top + rowH
+        val lowerTop = column.bottom - rowH
+        val dayIndex = MockWeatherRepository.selectedDayIndex.value
+        // These views clear the whole canvas, so they go first
+        when (mode) {
+            CarCanvasMode.DAY_RAIN -> drawDayRainDashboard(canvas, content, city, units, dayIndex, theme)
+            CarCanvasMode.DAY_TEMP -> drawDayTempDashboard(canvas, content, city, units, dayIndex, theme)
+            CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, content, city, units, theme)
+            else -> {
+                canvas.drawColor(theme.bg)
+                bentoNowcastRect.set(content.left, content.top, content.right, upperBottom)
+                bentoHourlyRect.set(content.left, lowerTop, content.right, content.bottom)
+                drawNowcastTile(canvas, bentoNowcastRect, corner, city, units, theme, m)
+                drawHourlyTile(canvas, bentoHourlyRect, corner, city, units, theme, m, showAdvisory = true)
+            }
+        }
+
+        bentoHeroRect.set(underPanel.left, underPanel.top, underPanel.right, upperBottom)
+        bentoDrivingRect.set(underPanel.left, lowerTop, underPanel.right, underPanel.bottom)
+        drawHeroTile(canvas, bentoHeroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
+        drawDrivingTilesGrid(canvas, bentoDrivingRect, corner, space, city, units, theme, m)
+        drawBesideTabs(canvas, column, mode, theme, m)
+    }
+
+    private fun drawBesideTabs(canvas: Canvas, column: RectF, mode: CarCanvasMode, theme: CarUiTheme, m: CarMetrics) {
+        val tabs = besideTabRects(column)
+        val bar = RectF(column.left, column.top, column.right, tabs.first().second.bottom)
+        val corner = bar.height() * 0.3f
+        drawOneUiSurfaceCard(canvas, bar, corner, theme)
+        val inset = bar.height() * 0.09f
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        for ((view, tab) in tabs) {
+            val selected = view == mode
+            if (selected) {
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
+                val pill = RectF(tab).apply { inset(inset, inset) }
+                canvas.drawRoundRect(pill, corner - inset, corner - inset, fill)
+            }
+            labelPaint.color = if (selected) Color.WHITE else theme.textSecondary
+            labelPaint.typeface = if (selected) semiBoldTypeface else mediumTypeface
+            labelPaint.textSize = m.sp(17f, 14f)
+            val label = when (view) {
+                CarCanvasMode.DAY_RAIN -> AppStrings.tr("Rain", "Opady")
+                CarCanvasMode.DAY_TEMP -> AppStrings.tr("Temp", "Temp.")
+                CarCanvasMode.RAIN_OUTLOOK -> AppStrings.tr("7 days", "7 dni")
+                else -> AppStrings.nowLabel()
+            }
+            drawFittedText(canvas, label, tab.centerX(), tab.centerY() + labelPaint.textSize * 0.35f, labelPaint, tab.width() - inset * 4f, 12f)
         }
     }
 
@@ -2952,12 +3063,12 @@ class OneUiCarSurfaceRenderer(
         canvas.drawColor(theme.bg)
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(3f).safeCoerceIn(2f, 6f)
-        val gap = m.u(7f).safeCoerceIn(5f, 12f)
+        val pad = viewPad(m)
+        val gap = if (besidePanel) besideSpace(safe) else m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = m.contentTop(safe, pad)
+        val top = viewTop(m, safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
@@ -3014,7 +3125,7 @@ class OneUiCarSurfaceRenderer(
             val volRect = RectF(left, top, right, top + topH)
             val listRect = RectF(left, volRect.bottom + gap, right, bottom)
             drawRainfallVolumeCard(canvas, volRect, corner, city, units, theme, m)
-            drawSevenDayTempCard(canvas, listRect, corner, city, units, 5, theme, m)
+            drawSevenDayTempCard(canvas, listRect, corner, city, units, if (besidePanel) 7 else 5, theme, m)
         }
     }
 
@@ -3392,12 +3503,12 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(3f).safeCoerceIn(2f, 6f)
-        val gap = m.u(7f).safeCoerceIn(5f, 12f)
+        val pad = viewPad(m)
+        val gap = if (besidePanel) besideSpace(safe) else m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = m.contentTop(safe, pad)
+        val top = viewTop(m, safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
@@ -3440,7 +3551,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip
-        val stripH = m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
+        val stripH = if (besidePanel) besideTabHeight(safe) else m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
@@ -3736,12 +3847,12 @@ class OneUiCarSurfaceRenderer(
         if (timeline.isEmpty()) return
 
         val m = CarMetrics(safe, dpi)
-        val pad = m.u(3f).safeCoerceIn(2f, 6f)
-        val gap = m.u(7f).safeCoerceIn(5f, 12f)
+        val pad = viewPad(m)
+        val gap = if (besidePanel) besideSpace(safe) else m.u(7f).safeCoerceIn(5f, 12f)
 
         val left = safe.left + pad
         val right = safe.right - pad
-        val top = m.contentTop(safe, pad)
+        val top = viewTop(m, safe, pad)
         val bottom = safe.bottom - pad
         val totalW = (right - left).coerceAtLeast(160f)
         val totalH = (bottom - top).coerceAtLeast(160f)
@@ -3784,7 +3895,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         // 1) 7-Day Selector Strip with High / Low
-        val stripH = m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
+        val stripH = if (besidePanel) besideTabHeight(safe) else m.u(60f).safeCoerceIn(46f, totalH * 0.175f)
         val stripRect = RectF(left, top, right, top + stripH)
         val chipGap = m.u(6f).coerceIn(4f, 14f)
         val chipCount = days.size.coerceAtLeast(1)
@@ -3916,7 +4027,8 @@ class OneUiCarSurfaceRenderer(
         val minT = (day.lowC - 1).toFloat()
         val maxT = (day.highC + 1).toFloat()
         val spanT = (maxT - minT).coerceAtLeast(4f)
-        val insetX = m.u(18f).coerceIn(14f, 24f)
+        // Half a step on each side in the narrow column, so the first and last labels stay inside the card
+        val insetX = if (besidePanel) chartInnerW / (timeline.size * 2f) else m.u(18f).coerceIn(14f, 24f)
         val usableW = (chartInnerW - insetX * 2f).coerceAtLeast(40f)
         val stepX = usableW / (timeline.size - 1).coerceAtLeast(1)
 

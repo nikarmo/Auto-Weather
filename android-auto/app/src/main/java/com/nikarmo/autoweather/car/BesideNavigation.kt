@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import com.nikarmo.autoweather.data.AppStrings
+import com.nikarmo.autoweather.data.CarCanvasMode
 import com.nikarmo.autoweather.data.DeparturePlanner
 import com.nikarmo.autoweather.data.UnitSystem
 import com.nikarmo.autoweather.data.WeatherCityData
@@ -17,6 +18,14 @@ import com.nikarmo.autoweather.data.hasLiveData
 class WeatherBesideNavigationService : WeatherCarAppService() {
     override val besideNavigation = true
 }
+
+/** Views that fit next to the panel, in the order of their tabs. */
+internal val BESIDE_NAVIGATION_VIEWS = listOf(
+    CarCanvasMode.ONE_UI_DASHBOARD,
+    CarCanvasMode.DAY_RAIN,
+    CarCanvasMode.DAY_TEMP,
+    CarCanvasMode.RAIN_OUTLOOK,
+)
 
 /** Chooses which of the two car services Android Auto can see. Exactly one is enabled at a time. */
 object CarWindowMode {
