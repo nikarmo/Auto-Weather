@@ -30,8 +30,7 @@ open class WeatherCarAppService : CarAppService() {
                 try {
                     MockWeatherRepository.init(carContext)
                     MockWeatherRepository.setCarSessionActive(true, carContext)
-                    // There are no buttons to come back from other views there, so gestures must not switch them
-                    MockWeatherRepository.lockedCanvasMode = if (besideNavigation) CarCanvasMode.ONE_UI_DASHBOARD else null
+                    MockWeatherRepository.allowedCanvasModes = if (besideNavigation) BESIDE_NAVIGATION_VIEWS else CarCanvasMode.entries
                     MockWeatherRepository.setCanvasMode(CarCanvasMode.ONE_UI_DASHBOARD, triggerRefresh = false)
                     MockWeatherRepository.triggerStartupGpsRefreshIfEnabled(carContext)
                 } catch (_: Throwable) {
