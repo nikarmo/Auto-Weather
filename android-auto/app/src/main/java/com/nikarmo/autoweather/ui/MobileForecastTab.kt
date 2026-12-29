@@ -656,7 +656,7 @@ private fun DayDetailChartCard(
             ) {
                 MiniStatBox(
                     modifier = Modifier.weight(1f),
-                    label = AppStrings.tr("Total Rain", "Suma opadów"),
+                    label = AppStrings.tr("Expected rain", "Ile spadnie"),
                     value = WeatherFormatters.formatRainTotal(selectedDay.rainTotalMm, units),
                     palette = palette,
                     highlight = true,

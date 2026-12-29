@@ -218,6 +218,14 @@ object WeatherFormatters {
         }
     }
 
+    /** A daily total for a chart bar: whole millimetres, empty when it stays dry. */
+    fun formatRainBar(mm: Double, units: UnitSystem): String = when {
+        mm < 0.1 -> ""
+        units == UnitSystem.IMPERIAL -> if (mm < 2.54) "<0.1 in" else String.format("%.1f in", mm / 25.4)
+        mm < 1.0 -> "<1 mm"
+        else -> String.format("%.0f mm", mm)
+    }
+
     fun formatRainTotal(mm: Double, units: UnitSystem): String {
         return if (units == UnitSystem.IMPERIAL) {
             String.format("%.2f in", mm / 25.4)

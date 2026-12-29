@@ -186,6 +186,16 @@ export function translateHourLabel(label: string): string {
   return label.toLowerCase() === 'now' ? 'Teraz' : label;
 }
 
+/** What a daily total in millimetres means, in one word. */
+export function rainAmountWord(totalMm: number): string {
+  if (totalMm < 0.1) return tr('Dry', 'Sucho');
+  if (totalMm < 1) return tr('Almost none', 'Prawie nic');
+  if (totalMm < 4) return tr('A little', 'Mało');
+  if (totalMm < 10) return tr('Moderate', 'Umiarkowanie');
+  if (totalMm < 20) return tr('A lot', 'Dużo');
+  return tr('Very much', 'Bardzo dużo');
+}
+
 export function translateRainWindow(windowText: string): string {
   if (!isPolishLocale()) return windowText;
   const lower = windowText.toLowerCase();

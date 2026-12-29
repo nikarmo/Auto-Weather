@@ -3328,12 +3328,14 @@ class OneUiCarSurfaceRenderer(
         }
 
         val headerY = rect.top + p + titlePaint.textSize * 0.86f
-        val totalText = "${WeatherFormatters.formatRainTotal(totalRainMm, units)} ${AppStrings.tr("wk", "tydz.")}"
+        val totalText = "${AppStrings.tr("Total", "Razem")} ${WeatherFormatters.formatRainTotal(totalRainMm, units)}"
         val totalTextW = min(totalPaint.measureText(totalText), innerW * 0.42f)
-        drawFittedText(canvas, AppStrings.tr("Rainfall Volume", "Suma opadów"), left, headerY, titlePaint, (innerW - totalTextW - m.u(8f)).coerceAtLeast(50f), m.sp(14f, 13f))
+        drawFittedText(canvas, AppStrings.tr("Rain each day", "Ile spadnie każdego dnia"), left, headerY, titlePaint, (innerW - totalTextW - m.u(8f)).coerceAtLeast(50f), m.sp(14f, 13f))
         drawFittedText(canvas, totalText, right, headerY, totalPaint, totalTextW + m.u(4f), m.sp(12.5f, 11.5f))
 
-        val chartTop = headerY + m.u(21f).coerceAtLeast(17f)
+        val valSize = (h * 0.096f).coerceIn(m.sp(13f, 12f), m.sp(16.5f, 13.5f))
+        // Room for the amount above the tallest bar, clear of the header
+        val chartTop = headerY + titlePaint.textSize * 0.3f + valSize + m.u(8f).coerceAtLeast(6f)
         val chartBottom = (rect.bottom - p - metaPaint.textSize * 1.45f).coerceAtLeast(chartTop + 22f)
         val chartH = (chartBottom - chartTop).coerceAtLeast(20f)
 
@@ -3351,7 +3353,7 @@ class OneUiCarSurfaceRenderer(
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textDetail
-            textSize = (h * 0.096f).coerceIn(m.sp(13f, 12f), m.sp(16.5f, 13.5f))
+            textSize = valSize
             typeface = regularTypeface
             textAlign = Paint.Align.CENTER
         }
@@ -3370,13 +3372,9 @@ class OneUiCarSurfaceRenderer(
             val barTop = chartBottom - bh
             canvas.drawRoundRect(RectF(bx, barTop, bx + barW, chartBottom), barR, barR, barPaint)
 
-            if (day.rainTotalMm >= 0.4) {
-                val shortVol = if (units == UnitSystem.IMPERIAL) {
-                    String.format("%.1f\"", day.rainTotalMm / 25.4)
-                } else {
-                    String.format("%.0f", day.rainTotalMm)
-                }
-                canvas.drawText(shortVol, bx + barW * 0.5f, barTop - m.u(4f).coerceAtLeast(3f), valPaint)
+            val amount = WeatherFormatters.formatRainBar(day.rainTotalMm, units)
+            if (amount.isNotEmpty()) {
+                drawFittedText(canvas, amount, bx + barW * 0.5f, barTop - m.u(4f).coerceAtLeast(3f), valPaint, barW + barGap * 0.8f, 9.5f)
             }
 
             val locDay = AppStrings.localizeDayName(day.day)
@@ -3767,7 +3765,11 @@ class OneUiCarSurfaceRenderer(
         }
 
         val tiles = listOf(
-            Triple(AppStrings.tr("Total Rain", "Suma opadów"), WeatherFormatters.formatRainTotal(day.rainTotalMm, units), dayCond) to Color.WHITE,
+            Triple(
+                AppStrings.tr("Expected rain", "Ile spadnie"),
+                WeatherFormatters.formatRainTotal(day.rainTotalMm, units),
+                AppStrings.rainAmountWord(day.rainTotalMm),
+            ) to Color.WHITE,
             Triple(AppStrings.tr("Rain Chance", "Szansa opadów"), "${day.rainChance}%", probDesc) to theme.rainAccent,
             Triple(AppStrings.tr("Rain Window", "Godziny opadów"), displayWindow, peakHourText) to theme.textPrimary,
             Triple(AppStrings.tr("Road Surface", "Nawierzchnia"), roadStatus, dayGlassRisk) to roadTileAccent,

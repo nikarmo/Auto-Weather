@@ -48,6 +48,7 @@ import type {
 import {
   formatDistance,
   formatRainAmount,
+  formatRainBar,
   formatRainRate,
   formatSpeed,
   formatTemp,
@@ -55,6 +56,7 @@ import {
 } from '../data/weatherData';
 import { drawLiveMapAndRadarTiles } from '../services/radarTiles';
 import {
+  rainAmountWord,
   tr,
   translateCondition,
   translateDayName,
@@ -4579,19 +4581,21 @@ function drawRainfallVolumeCard(
   const metaSize = clamp(h * 0.078, m.sp(11, 10.5), m.sp(13, 11.5));
 
   const headerY = y + p + titleSize * 0.86;
-  const totalText = `${formatRainAmount(totalMm, units)} ${tr('wk', 'tydz.')}`;
+  const totalText = `${tr('Total', 'Razem')} ${formatRainAmount(totalMm, units)}`;
   ctx.font = `500 ${metaSize}px "JetBrains Mono", monospace`;
   const totalW = Math.min(ctx.measureText(totalText).width, innerW * 0.4);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textPrimary;
-  drawFittedText(ctx, tr('Rainfall Volume', 'Suma opadów'), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(50, innerW - totalW - 8), m.sp(11.5, 11));
+  drawFittedText(ctx, tr('Rain each day', 'Ile spadnie każdego dnia'), left, headerY, 600, titleSize, '"Outfit", sans-serif', Math.max(50, innerW - totalW - 8), m.sp(11.5, 11));
 
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.rainAccent;
   drawFittedText(ctx, totalText, right, headerY, 500, metaSize, '"JetBrains Mono", monospace', totalW + 4, m.sp(10, 10));
 
-  const chartTop = headerY + Math.max(14, m.u(18));
+  const valSize = clamp(h * 0.072, m.sp(10.5, 10), m.sp(12, 11));
+  // Room for the amount above the tallest bar, clear of the header
+  const chartTop = headerY + titleSize * 0.3 + valSize + Math.max(6, m.u(8));
   const chartBottom = Math.max(chartTop + 22, y + h - p - metaSize * 1.45);
   const chartH = Math.max(20, chartBottom - chartTop);
 
@@ -4608,7 +4612,6 @@ function drawRainfallVolumeCard(
   const gap = clamp(m.u(6), 4, 10);
   const bw = Math.max(8, (innerW - gap * (days.length - 1)) / days.length);
   const br = Math.min(6, bw * 0.42);
-  const valSize = clamp(h * 0.072, m.sp(10.5, 10), m.sp(12, 11));
 
   days.forEach((day, idx) => {
     const frac = day.rainTotalMm < 0.2 ? 0.09 : Math.min(1, Math.max(0.18, day.rainTotalMm / maxMm));
@@ -4627,15 +4630,11 @@ function drawRainfallVolumeCard(
     drawRoundRect(ctx, bx, barTop, bw, bh, br);
     ctx.fill();
 
-    if (day.rainTotalMm >= 0.4) {
-      const shortVol =
-        units === 'imperial'
-          ? `${(day.rainTotalMm / 25.4).toFixed(1)}"`
-          : `${Math.round(day.rainTotalMm)}`;
+    const amount = formatRainBar(day.rainTotalMm, units);
+    if (amount) {
       ctx.textAlign = 'center';
       ctx.fillStyle = palette.textDetail;
-      ctx.font = `400 ${valSize}px "JetBrains Mono", monospace`;
-      ctx.fillText(shortVol, bx + bw / 2, barTop - 4);
+      drawFittedText(ctx, amount, bx + bw / 2, barTop - 4, 400, valSize, '"JetBrains Mono", monospace', bw + gap * 0.8, 8.5);
     }
 
     const locDay = translateDayName(day.day);
@@ -5030,9 +5029,9 @@ function drawDayRainCanvas(
 
   const tiles = [
     {
-      label: tr('Total Rain', 'Suma opadów'),
+      label: tr('Expected rain', 'Ile spadnie'),
       value: formatRainAmount(day.rainTotalMm, units),
-      detail: translateCondition(day.condition, day.conditionLabel),
+      detail: rainAmountWord(day.rainTotalMm),
       valColor: '#FFFFFF',
       hero: true,
     },
