@@ -787,12 +787,14 @@ class OneUiCarSurfaceRenderer(
     /**
      * The surface below the side panel. Android Auto reports only the area next to the panel, not the
      * panel's height. Measured in a car: the same margin on every side, and 8.35 of those margins for a
-     * row with one line. Null when the panel is not on the left.
+     * row with one line. On a smaller screen the button keeps its size, so the panel never counts as lower
+     * than 116 dp. Null when the panel is not on the left.
      */
     private fun areaUnderPanel(safe: RectF): RectF? {
         val margin = surfaceWidth - safe.right
         if (margin < 8f || safe.left < surfaceWidth * 0.3f) return null
-        return RectF(margin, safe.top + margin * 9.35f, safe.left - margin, safe.bottom)
+        val panelH = max(margin * 8.35f, dpi / 160f * 116f)
+        return RectF(margin, safe.top + panelH + margin, safe.left - margin, safe.bottom)
     }
 
     /** The space Android Auto leaves around the panel; the tiles beside navigation keep the same one. */
@@ -802,8 +804,16 @@ class OneUiCarSurfaceRenderer(
     private fun besideViewArea(): RectF? {
         if (!besidePanel) return null
         val safe = resolveLayoutRect()
-        val tallEnough = safe.height() >= CarMetrics(safe, dpi).sp(480f) && safe.height() > safe.width()
-        return safe.takeIf { tallEnough && areaUnderPanel(it) != null }
+        val m = CarMetrics(safe, dpi)
+        val underPanel = areaUnderPanel(safe) ?: return null
+        return safe.takeIf { it.height() >= m.sp(260f) && underPanel.height() >= m.sp(95f) }
+    }
+
+    /** A window as low as on an 800x480 screen: each view keeps its chart and leaves out the smaller tiles. */
+    private fun isBesideCompact(): Boolean {
+        if (!besidePanel) return false
+        val safe = resolveLayoutRect()
+        return safe.height() < CarMetrics(safe, dpi).sp(480f) || safe.height() <= safe.width()
     }
 
     private fun shownMode(): CarCanvasMode =
@@ -1674,6 +1684,7 @@ class OneUiCarSurfaceRenderer(
         bentoNowcastRect.setEmpty()
         bentoHourlyRect.setEmpty()
 
+        val compact = isBesideCompact()
         // Both columns break at the middle of the window
         val rowH = (column.height() - space) * 0.5f
         val upperBottom = column.top + rowH
@@ -1686,17 +1697,31 @@ class OneUiCarSurfaceRenderer(
             CarCanvasMode.RAIN_OUTLOOK -> drawRainOutlookDashboard(canvas, content, city, units, theme)
             else -> {
                 canvas.drawColor(theme.bg)
-                bentoNowcastRect.set(content.left, content.top, content.right, upperBottom)
-                bentoHourlyRect.set(content.left, lowerTop, content.right, content.bottom)
+                // The hours need more height than the rain bars to fit their icons
+                val compactSplit = content.top + (content.height() - space) * 0.44f
+                bentoNowcastRect.set(content.left, content.top, content.right, if (compact) compactSplit else upperBottom)
+                bentoHourlyRect.set(content.left, if (compact) compactSplit + space else lowerTop, content.right, content.bottom)
                 drawNowcastTile(canvas, bentoNowcastRect, corner, city, units, theme, m)
-                drawHourlyTile(canvas, bentoHourlyRect, corner, city, units, theme, m, showAdvisory = true)
+                drawHourlyTile(canvas, bentoHourlyRect, corner, city, units, theme, m, showAdvisory = !compact)
             }
         }
 
-        bentoHeroRect.set(underPanel.left, underPanel.top, underPanel.right, upperBottom)
-        bentoDrivingRect.set(underPanel.left, lowerTop, underPanel.right, underPanel.bottom)
+        // A low window has room under the panel for one row of driving tiles, or none
+        val drivingH = if (compact) m.sp(70f) else rowH
+        val drivingFits = !compact || underPanel.height() >= drivingH + space + m.sp(105f)
+        val heroBottom = when {
+            !compact -> upperBottom
+            drivingFits -> underPanel.bottom - drivingH - space
+            else -> underPanel.bottom
+        }
+        bentoHeroRect.set(underPanel.left, underPanel.top, underPanel.right, heroBottom)
         drawHeroTile(canvas, bentoHeroRect, corner, city, units, theme, m, showAdvisory = false, compactImgwSubtitle = true)
-        drawDrivingTilesGrid(canvas, bentoDrivingRect, corner, space, city, units, theme, m)
+        bentoDrivingRect.setEmpty()
+        bentoBiometTileRect.setEmpty()
+        if (drivingFits) {
+            bentoDrivingRect.set(underPanel.left, underPanel.bottom - drivingH, underPanel.right, underPanel.bottom)
+            drawDrivingTilesGrid(canvas, bentoDrivingRect, corner, space, city, units, theme, m, rows = if (compact) 1 else 2)
+        }
         drawBesideTabs(canvas, column, mode, theme, m)
     }
 
@@ -2572,9 +2597,10 @@ class OneUiCarSurfaceRenderer(
         units: UnitSystem,
         theme: CarUiTheme,
         m: CarMetrics,
+        rows: Int = 2,
     ) {
         val tileW = ((rect.width() - gap) * 0.5f).coerceAtLeast(40f)
-        val tileH = ((rect.height() - gap) * 0.5f).coerceAtLeast(36f)
+        val tileH = ((rect.height() - gap * (rows - 1)) / rows).coerceAtLeast(36f)
         val subCorner = (corner * 0.85f).coerceAtMost(min(tileW, tileH) * 0.28f)
 
         val roadAccent = when (city.roadCondition) {
@@ -2645,7 +2671,7 @@ class OneUiCarSurfaceRenderer(
             ) to humidityAccent,
         )
 
-        tiles.forEachIndexed { idx, (info, accent) ->
+        tiles.take(rows * 2).forEachIndexed { idx, (info, accent) ->
             val col = idx % 2
             val row = idx / 2
             val tx = rect.left + col * (tileW + gap)
@@ -3109,7 +3135,9 @@ class OneUiCarSurfaceRenderer(
 
         val isUltraWideOutlook = totalW >= 880f && (totalW / totalH) >= 2.20f
         val isWide = totalW >= totalH * 1.12f && totalW >= 540f
-        if (isWide) {
+        if (isBesideCompact()) {
+            drawSevenDayTempCard(canvas, RectF(left, top, right, bottom), corner, city, units, 7, theme, m)
+        } else if (isWide) {
             val leftColW = (totalW - gap) * (if (isUltraWideOutlook) 0.52f else 0.58f)
             val rightTopH = (totalH - gap) * 0.56f
 
@@ -3599,7 +3627,8 @@ class OneUiCarSurfaceRenderer(
         // 2) Main Hourly Rain Bar Chart Card (side-by-side with 2x2 metrics on 1280x480 ultrawide)
         val remainTop = stripRect.bottom + gap
         val remainH = (bottom - remainTop).coerceAtLeast(120f)
-        val isSideBySide = totalW >= 880f && (totalW / totalH) >= 2.20f
+        val compact = isBesideCompact()
+        val isSideBySide = !compact && totalW >= 880f && (totalW / totalH) >= 2.20f
         val isWideTiles = !isSideBySide && totalW >= 540f && totalW >= totalH * 1.10f
         val chartRect: RectF
         val metricsRect: RectF
@@ -3608,7 +3637,7 @@ class OneUiCarSurfaceRenderer(
             chartRect = RectF(left, remainTop, left + chartW, bottom)
             metricsRect = RectF(chartRect.right + gap, remainTop, right, bottom)
         } else {
-            val chartCardH = (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
+            val chartCardH = if (compact) bottom - remainTop else (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
             chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
             metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
         }
@@ -3643,11 +3672,14 @@ class OneUiCarSurfaceRenderer(
         val dayCond = AppStrings.conditionLabel(day.condition, day.conditionLabel)
         val dayWindow = AppStrings.localizeRainWindow(day.rainWindow)
         val rainHeadline = if (day.rainTotalMm < 0.1 && day.rainChance <= 20) {
-            AppStrings.tr("No Significant Rain Expected", "Brak istotnych opadów deszczu")
+            if (compact) AppStrings.tr("No rain", "Bez deszczu") else AppStrings.tr("No Significant Rain Expected", "Brak istotnych opadów deszczu")
         } else {
-            "$dayCond · $dayWindow"
+            if (compact) dayWindow else "$dayCond · $dayWindow"
         }
-        val peakText = "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)} · ${WeatherFormatters.formatRainTotal(day.rainTotalMm, units)}"
+        // Without the tiles below, the chart's header is the only place for the daily total
+        val peakText = if (compact) {
+            "${AppStrings.tr("Expected", "Spadnie")} ${WeatherFormatters.formatRainTotal(day.rainTotalMm, units)}"
+        } else "${AppStrings.tr("Peak", "Maks.")} ${WeatherFormatters.formatRainRate(peakRate, units)} · ${WeatherFormatters.formatRainTotal(day.rainTotalMm, units)}"
         val peakTextW = min(peakPaint.measureText(peakText), chartInnerW * 0.44f)
         drawFittedText(canvas, rainHeadline, cLeft, headerY, titlePaint, (chartInnerW - peakTextW - m.u(10f)).coerceAtLeast(60f), m.sp(15f, 14f))
         drawFittedText(canvas, peakText, cRight, headerY, peakPaint, peakTextW + m.u(4f), m.sp(13f, 12f))
@@ -3723,6 +3755,7 @@ class OneUiCarSurfaceRenderer(
         val cols = if (isWideTiles) 4 else 2
         val rows = if (isWideTiles) 1 else 2
         val mGap = gap * 0.85f
+        if (compact) return
         val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
         val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
         val subCorner = (corner * 0.85f).safeCoerceIn(12f, min(tileW, tileH) * 0.28f)
@@ -3955,7 +3988,8 @@ class OneUiCarSurfaceRenderer(
         // 2) Full-Width or Ultrawide Side-by-Side 24-Hour Smooth Temperature Curve Card
         val remainTop = stripRect.bottom + gap
         val remainH = (bottom - remainTop).coerceAtLeast(120f)
-        val isSideBySide = totalW >= 880f && (totalW / totalH) >= 2.20f
+        val compact = isBesideCompact()
+        val isSideBySide = !compact && totalW >= 880f && (totalW / totalH) >= 2.20f
         val isWideTiles = !isSideBySide && totalW >= 540f && totalW >= totalH * 1.10f
         val chartRect: RectF
         val metricsRect: RectF
@@ -3964,7 +3998,7 @@ class OneUiCarSurfaceRenderer(
             chartRect = RectF(left, remainTop, left + chartW, bottom)
             metricsRect = RectF(chartRect.right + gap, remainTop, right, bottom)
         } else {
-            val chartCardH = (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
+            val chartCardH = if (compact) bottom - remainTop else (remainH - gap) * (if (isWideTiles) 0.61f else 0.54f)
             chartRect = RectF(left, remainTop, right, remainTop + chartCardH)
             metricsRect = RectF(left, chartRect.bottom + gap, right, bottom)
         }
@@ -4001,7 +4035,7 @@ class OneUiCarSurfaceRenderer(
         }
 
         val headerY = chartRect.top + p + titlePaint.textSize * 0.85f
-        val leftHeader = "${AppStrings.tr("Temp", "Temp.")} · ${AppStrings.tr("H", "Max")} ${WeatherFormatters.formatTempShort(day.highC, units)} / ${AppStrings.tr("L", "Min")} ${WeatherFormatters.formatTempShort(day.lowC, units)}"
+        val leftHeader = (if (compact) "" else "${AppStrings.tr("Temp", "Temp.")} · ") + "${AppStrings.tr("H", "Max")} ${WeatherFormatters.formatTempShort(day.highC, units)} / ${AppStrings.tr("L", "Min")} ${WeatherFormatters.formatTempShort(day.lowC, units)}"
         val rightHeader = "${AppStrings.tr("Feels", "Odczuw.")} ${WeatherFormatters.formatTempShort(feelsMin, units)}–${WeatherFormatters.formatTempShort(feelsMax, units)} · Δ$swingDisplay°"
         val rightHeaderW = min(rangePaint.measureText(rightHeader), chartInnerW * 0.46f)
         drawFittedText(canvas, leftHeader, cLeft, headerY, titlePaint, (chartInnerW - rightHeaderW - m.u(10f)).coerceAtLeast(60f), m.sp(15f, 14f))
@@ -4130,6 +4164,7 @@ class OneUiCarSurfaceRenderer(
         val cols = if (isWideTiles) 4 else 2
         val rows = if (isWideTiles) 1 else 2
         val mGap = gap * 0.85f
+        if (compact) return
         val tileW = ((metricsRect.width() - mGap * (cols - 1)) / cols).coerceAtLeast(60f)
         val tileH = ((metricsRect.height() - mGap * (rows - 1)) / rows).coerceAtLeast(48f)
         val subCorner = (corner * 0.85f).safeCoerceIn(12f, min(tileW, tileH) * 0.28f)
